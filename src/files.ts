@@ -1,7 +1,15 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
-import { applyCommand, isTauriRuntime, openScore, saveScore } from "./bridge";
-import type { EditorFrame } from "./types";
+import {
+  applyCommand,
+  exportPdf,
+  isTauriRuntime,
+  openScore,
+  printLayout,
+  saveScore,
+} from "./bridge";
+import { clearPrintView, preparePrintView } from "./print";
+import type { EditorFrame, MusicFontId, PaperSize } from "./types";
 
 /** The first filter is the default. Rust picks the format from the extension. */
 const SAVE_FILTERS = [
@@ -21,6 +29,7 @@ interface FileHost {
   frame(): EditorFrame | null;
   update(frame: EditorFrame): void;
   toast(text: string): void;
+  printSettings(): { paper: PaperSize; musicFont: MusicFontId };
   /** Lists what an opened file had that the score could not keep. Hides the list when empty. */
   showUnsupported(fileName: string, unsupported: string[]): void;
 }
@@ -30,7 +39,7 @@ export function basename(filePath: string): string {
   return parts[parts.length - 1] || filePath;
 }
 
-/** New, Open, Save, Save As and closing, with the system's own file pickers. */
+/** New, Open, Save, Save As, printing and closing, with the system's own file pickers. */
 export function createFileActions(host: FileHost) {
   // Shortcuts still reach the page while a system dialog is open, so allow one action at a time.
   let busy = false;
@@ -131,6 +140,34 @@ export function createFileActions(host: FileHost) {
         newName = path.replace(/\.[^./\\]+$/, ".musicxml");
         host.toast(`Opened ${basename(path)}`);
         host.showUnsupported(basename(path), frame.unsupported);
+      }),
+
+    print: () =>
+      run(async () => {
+        const { paper, musicFont } = host.printSettings();
+        await preparePrintView(await printLayout(paper), paper, musicFont);
+        // The view stays in place: the print dialog may still redraw it after this returns.
+        window.print();
+      }),
+
+    exportPdf: () =>
+      run(async () => {
+        const { paper, musicFont } = host.printSettings();
+        const job = await printLayout(paper);
+        const current = host.frame()?.file_path;
+        const name = job.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").trim() || "Score";
+        const path = await save({
+          title: "Export as PDF",
+          defaultPath: current ? current.replace(/(\.[^./\\]+)?$/, ".pdf") : `${name}.pdf`,
+          filters: [{ name: "PDF", extensions: ["pdf"] }],
+        });
+        if (path === null) return;
+        await preparePrintView(job, paper, musicFont);
+        try {
+          host.toast(`Exported to ${await exportPdf(path, paper)}`);
+        } finally {
+          clearPrintView();
+        }
       }),
 
     close: () =>

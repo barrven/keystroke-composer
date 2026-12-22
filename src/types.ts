@@ -20,6 +20,8 @@ export type ClefType = "Treble" | "Bass" | "Alto" | "Tenor" | "Percussion";
 export type MusicFontId = "Leland" | "Bravura" | "Petaluma";
 export type ThemeMode = "light" | "dark";
 
+export type PaperSize = "Letter" | "A4";
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -131,6 +133,27 @@ export interface LayoutScene {
   primitives: DrawPrimitive[];
   /** Marks at the start of bars with the wrong number of beats. */
   bar_warnings: DrawPrimitive[];
+}
+
+/** Primitives with their own origin and scale: one system, or the text around the music. */
+export interface PrintBlock {
+  x: number;
+  y: number;
+  scale: number;
+  primitives: DrawPrimitive[];
+}
+
+/** A score laid out on pages. All sizes are in points. */
+export interface PrintLayout {
+  width: number;
+  height: number;
+  staff_space: number;
+  pages: { blocks: PrintBlock[] }[];
+}
+
+export interface PrintJob {
+  title: string;
+  layout: PrintLayout;
 }
 
 export interface StatusSnapshot {

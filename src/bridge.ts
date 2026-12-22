@@ -1,5 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EditorCommand, EditorFrame, PlaybackStart, SaveOutcome } from "./types";
+import type {
+  EditorCommand,
+  EditorFrame,
+  PaperSize,
+  PlaybackStart,
+  PrintJob,
+  SaveOutcome,
+} from "./types";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -25,6 +32,15 @@ export async function saveScore(path: string, allowLoss: boolean): Promise<SaveO
 
 export async function openScore(path: string): Promise<EditorFrame> {
   return invoke<EditorFrame>("open_score", { path });
+}
+
+export async function printLayout(paper: PaperSize): Promise<PrintJob> {
+  return invoke<PrintJob>("print_layout", { paper });
+}
+
+/** Saves the prepared print view as a PDF. Returns the path written. */
+export async function exportPdf(path: string, paper: PaperSize): Promise<string> {
+  return invoke<string>("export_pdf", { path, paper });
 }
 
 export async function play(fromCursor: boolean): Promise<PlaybackStart> {
