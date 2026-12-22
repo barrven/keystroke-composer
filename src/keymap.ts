@@ -1,3 +1,4 @@
+import type { SignatureKind } from "./signatures";
 import type { EditorCommand } from "./types";
 
 export type KeyAction =
@@ -6,12 +7,13 @@ export type KeyAction =
   | { kind: "save"; as: boolean }
   | { kind: "open" }
   | { kind: "settings" }
+  | { kind: "signature"; which: SignatureKind }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
 
 /**
  * NoteWorthy-style single-keystroke bindings.
- * Note: `3` selects Quarter duration; `t`/`T` toggles Triplet.
+ * Note: `3` selects Quarter duration; `t` toggles Triplet and `Shift+T` sets the tempo.
  */
 export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   const ctrl = e.ctrlKey || e.metaKey;
@@ -86,7 +88,18 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       return { kind: "editor", cmd: { action: "ToggleDot" } };
     case "t":
     case "T":
+      // Shift is checked on its own, so Caps Lock doesn't turn T into Shift+T.
+      if (e.shiftKey) return { kind: "signature", which: "tempo" };
       return { kind: "editor", cmd: { action: "ToggleTriplet" } };
+    case "c":
+    case "C":
+      return { kind: "signature", which: "clef" };
+    case "k":
+    case "K":
+      return { kind: "signature", which: "key" };
+    case "m":
+    case "M":
+      return { kind: "signature", which: "time" };
     case "b":
     case "B":
       return { kind: "editor", cmd: { action: "CycleBeamMode" } };

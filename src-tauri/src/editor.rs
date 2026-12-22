@@ -5,6 +5,7 @@ use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
     Duration, DurationBase, NoteEvent, Score, StaffItem,
 };
+use crate::signatures::{self, SignatureChange};
 
 const MAX_UNDO_DEPTH: usize = 200;
 const MIN_CURSOR_POS: i32 = -12;
@@ -52,6 +53,12 @@ pub struct StatusSnapshot {
     pub tenuto: bool,
     /// Beaming of the note at the cursor; `None` when there is no beamable note there.
     pub beam_mode: Option<BeamMode>,
+    pub key_fifths: i8,
+    pub time_numerator: u8,
+    pub time_denominator: u8,
+    pub tempo_bpm: u16,
+    /// Something the user should know about the last command.
+    pub notice: Option<String>,
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -88,6 +95,13 @@ pub enum EditorCommand {
     ToggleTenuto,
     SetBeamMode { mode: BeamMode },
     CycleBeamMode,
+    SetSignature {
+        change: SignatureChange,
+        /// Change the start of the score instead of the cursor position.
+        at_start: bool,
+        /// Key and time signatures only: change every staff at the same bar.
+        all_staves: bool,
+    },
     Undo,
     Redo,
     NewScore,
@@ -105,6 +119,7 @@ impl EditorCommand {
                 | EditorCommand::InsertBarline
                 | EditorCommand::DeleteBefore
                 | EditorCommand::DeleteAt
+                | EditorCommand::SetSignature { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
                 | EditorCommand::NewScore
@@ -126,6 +141,7 @@ pub struct EditorState {
     pub file_path: Option<String>,
     /// What the file at `file_path` has that the score could not keep.
     pub unsupported: Vec<String>,
+    notice: Option<String>,
     undo_stack: Vec<UndoSnapshot>,
     redo_stack: Vec<UndoSnapshot>,
 }
@@ -151,6 +167,7 @@ impl EditorState {
             dirty: false,
             file_path: None,
             unsupported: Vec::new(),
+            notice: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
@@ -169,6 +186,7 @@ impl EditorState {
         self.dirty = false;
         self.file_path = file_path;
         self.unsupported.clear();
+        self.notice = None;
     }
 
     pub fn load_document(&mut self, document: LoadedDocument) {
@@ -199,6 +217,7 @@ impl EditorState {
             .filter(|item| matches!(item, StaffItem::Barline(_)))
             .count()
             + 1;
+        let in_effect = signatures::in_effect(&self.score, &self.cursor);
         let pitch_label = pitch_name(clef, self.cursor.pos, self.entry.accidental);
         let accidental_label = match self.entry.accidental {
             Some(a) => a.symbol().to_string(),
@@ -225,6 +244,11 @@ impl EditorState {
             accent: self.entry.articulations.accent,
             tenuto: self.entry.articulations.tenuto,
             beam_mode: self.beam_target().map(|i| staff.items[i].beam_mode()),
+            key_fifths: in_effect.key,
+            time_numerator: in_effect.time.0,
+            time_denominator: in_effect.time.1,
+            tempo_bpm: in_effect.bpm,
+            notice: self.notice.clone(),
             dirty: self.dirty,
             can_undo: !self.undo_stack.is_empty(),
             can_redo: !self.redo_stack.is_empty(),
@@ -232,6 +256,7 @@ impl EditorState {
     }
 
     pub fn apply(&mut self, cmd: EditorCommand) {
+        self.notice = None;
         match cmd {
             EditorCommand::MoveUp => {
                 self.cursor.pos = (self.cursor.pos + 1).clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
@@ -418,6 +443,11 @@ impl EditorState {
                     self.set_beam_mode(current.next());
                 }
             }
+            EditorCommand::SetSignature {
+                change,
+                at_start,
+                all_staves,
+            } => self.set_signature(change, signatures::Target { at_start, all_staves }),
             EditorCommand::Undo => {
                 if let Some(prev) = self.undo_stack.pop() {
                     self.redo_stack.push(UndoSnapshot {
@@ -504,6 +534,25 @@ impl EditorState {
         }
         self.push_undo();
         self.score.staves[staff_index].items[idx].set_beam_mode(mode);
+        self.dirty = true;
+    }
+
+    fn set_signature(&mut self, change: SignatureChange, target: signatures::Target) {
+        let mut score = self.score.clone();
+        let mut cursor = self.cursor;
+        let skipped = signatures::apply(&mut score, &mut cursor, change, target);
+        if !skipped.is_empty() {
+            self.notice = Some(format!(
+                "Not changed on {}, which doesn't reach this bar yet",
+                skipped.join(", ")
+            ));
+        }
+        if score == self.score {
+            return;
+        }
+        self.push_undo();
+        self.score = score;
+        self.cursor = cursor;
         self.dirty = true;
     }
 
