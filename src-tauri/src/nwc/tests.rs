@@ -76,7 +76,13 @@ fn binary_song(version: u16) -> Vec<u8> {
     b.extend((-2i16).to_le_bytes());
     b.extend([90, 0, 64, 0]);
     b.extend([0; 3]);
-    b.extend([0; 4]); // no lyrics
+    b.extend(1u16.to_le_bytes()); // one verse
+    b.extend([0; 4]);
+    let verse = b"\0\0Hel-\0lo\0\0";
+    b.extend((verse.len() as u16).to_le_bytes());
+    b.extend([0; 2]);
+    b.extend(verse);
+    b.extend([0; 4]);
 
     let objects: [&[u8]; 7] = [
         &[3, 0, 0, 0x81, 0], // 1st ending, also after a D.C.
@@ -165,6 +171,29 @@ fn endings_are_kept() {
 }
 
 #[test]
+fn syllables_go_under_the_notes_that_sing_them() {
+    let text = "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"A\"\n|Lyrics|Placement:Bottom\n\
+        |Lyric1|Text:\"1._Glo-ri-a\\nin ex\"\n|Lyric2|Text:\"a b c\"\n|Clef|Type:Treble\n\
+        |Note|Dur:4th,Slur|Pos:0\n|Note|Dur:4th|Pos:1\n|Rest|Dur:4th\n|Note|Dur:8th,Grace|Pos:1\n\
+        |Chord|Dur:4th|Pos:0,2^\n|Bar\n|Note|Dur:4th|Pos:2\n|Note|Dur:4th|Pos:2|Opts:Lyric=Never\n\
+        |Note|Dur:4th|Pos:2\n|Note|Dur:4th|Pos:2\n|Note|Dur:4th|Pos:2\n";
+    let import = import_nwc(text.as_bytes()).unwrap();
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let sung: Vec<_> = import.score.staves[0]
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| !item.lyrics().is_empty())
+        .map(|(i, item)| {
+            let words: Vec<&str> = item.lyrics().iter().map(|l| l.text.as_str()).collect();
+            (i, words.join("/"))
+        })
+        .collect();
+    let expected = [(1, "1. Glo/a"), (5, "ri/b"), (9, "a/c"), (10, "in"), (11, "ex")];
+    assert_eq!(sung, expected.map(|(i, words)| (i, words.to_string())));
+}
+
+#[test]
 fn compressed_file_with_embedded_text_matches_plain_text() {
     let file = [binary::MAGIC, b"\x4B\x02binary header\0", SONG.as_bytes()].concat();
     let plain = import_nwc(SONG.as_bytes()).unwrap();
@@ -191,6 +220,8 @@ fn reads_binary_versions() {
             );
             let ending = crate::endings::EndingPasses { numbers: 1, after_jump: true };
             assert!(staff.items.contains(&StaffItem::Ending(ending)));
+            let syllables = staff.items.iter().flat_map(|i| i.lyrics()).map(|l| (&*l.text, l.hyphen));
+            assert_eq!(syllables.collect::<Vec<_>>(), [("Hel", true), ("lo", false)]);
             // The whole rest fills the 2/4 bar.
             assert!(staff.items.contains(&StaffItem::Rest(duration(DurationBase::Half, 0))));
             // This flag only means a hairpin from 2.00 on.
@@ -203,12 +234,12 @@ fn reads_binary_versions() {
 #[test]
 fn reports_what_it_cannot_keep() {
     let text = "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"A\"\n|Lyrics|Placement:Bottom\n\
-        |Lyric1|Text:\"la\"\n|Clef|Type:Treble\n|Note|Dur:8th,Grace|Pos:0\n\
+        |Lyric1|Text:\"la la la\"\n|Clef|Type:Treble\n|Note|Dur:8th,Grace|Pos:0\n\
         |Note|Dur:8th,Grace|Pos:1\n|Ending|Endings:1\n|Mystery|Dur:4th\n|Note|Dur:4th|Pos:0\n";
     assert_eq!(
         import_nwc(text.as_bytes()).unwrap().unsupported,
         [
-            "lyrics",
+            "lyrics that have no note to go under (2)",
             "items that could not be read (1)"
         ]
     );

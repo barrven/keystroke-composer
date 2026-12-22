@@ -5,6 +5,7 @@
 //! before them.
 
 use crate::beaming::{item_ticks, Meter};
+use crate::lyrics::LyricRoom;
 use crate::model::{Duration, DurationBase, Staff, StaffItem};
 use crate::signatures::items_for_spacing;
 
@@ -20,6 +21,7 @@ struct Lane<'a> {
     tick: u32,
     /// Where the staff's own content ends so far.
     end_x: f32,
+    lyrics: LyricRoom,
     done: bool,
 }
 
@@ -55,6 +57,7 @@ pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
             xs: Vec::with_capacity(items.len() + 1),
             tick: 0,
             end_x: start_x,
+            lyrics: LyricRoom::default(),
             done: false,
         })
         .collect();
@@ -94,7 +97,11 @@ pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
             if p.len() > 1 { lane.end_x } else { start }
         };
         for (lane, p) in now.iter().zip(&parts) {
-            x = x.max(own_start(lane, p) + width(p[p.len() - 1]));
+            let tail = p[p.len() - 1];
+            x = x.max(own_start(lane, p) + width(tail));
+            if let Some(item) = lane.items.get(lane.xs.len() + tail.len()) {
+                x = x.max(lane.lyrics.earliest_x(item));
+            }
         }
         for (lane, p) in now.iter_mut().zip(&parts) {
             let tail = p[p.len() - 1];
@@ -113,6 +120,7 @@ pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
             lane.xs.push(x);
             match item {
                 Some(item) => {
+                    lane.lyrics.place(item, x);
                     lane.end_x = x + item_advance(item);
                     lane.tick += item_ticks(item);
                 }

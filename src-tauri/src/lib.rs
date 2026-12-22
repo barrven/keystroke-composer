@@ -5,6 +5,7 @@ pub mod editor;
 pub mod endings;
 pub mod ksc;
 pub mod layout;
+pub mod lyrics;
 pub mod model;
 pub mod musicxml;
 pub mod nwc;
