@@ -30,6 +30,10 @@ const MAX_LAST_STRETCH: f32 = 1.5;
 /// Layout units from the left end of the staff lines to the first item, as in the editor.
 const FIRST_ITEM_X: f32 = 16.0;
 const STAFF_NAME_SIZE: f32 = 26.0;
+const BAR_NUMBER_SIZE: f32 = 20.0;
+/// Tempo marks, triplet numbers and the like are sized for the screen and need this on paper.
+const SMALL_TEXT: f32 = 14.0;
+const SMALL_TEXT_SCALE: f32 = 1.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PaperSize {
@@ -272,17 +276,12 @@ fn possible_breaks(staves: &[Staff]) -> Vec<Cut> {
             .zip(staves)
             .map(|(lane, staff)| {
                 let at = match lane.bars.binary_search_by_key(&moment, |b| b.0) {
-                    // A repeat starts on the new line.
-                    Ok(n) => match staff.items[lane.bars[n].1] {
-                        StaffItem::Barline(BarlineType::RepeatStart) => lane.bars[n].1,
-                        _ => lane.bars[n].1 + 1,
-                    },
+                    Ok(n) => break_at(staff, lane.bars[n].1),
                     // This staff has already ended.
                     Err(n) if n == lane.bars.len() && lane.ticks <= moment.0 => staff.items.len(),
                     Err(_) => return None,
                 };
-                let splits_beam = |g: &Vec<usize>| g[0] < at && at <= g[g.len() - 1];
-                (!lane.beams.iter().any(splits_beam)).then_some(at)
+                (!splits_beam(&lane.beams, at)).then_some(at)
             })
             .collect();
         if let Some(cut) = cut {
@@ -310,6 +309,53 @@ fn with_items(staff: &Staff, items: Vec<StaffItem>) -> Staff {
 
 fn is_barline(item: &StaffItem) -> bool {
     matches!(item, StaffItem::Barline(_))
+}
+
+/// Where a line break at a barline falls: after it, but a repeat starts on the new line.
+fn break_at(staff: &Staff, barline: usize) -> usize {
+    match staff.items[barline] {
+        StaffItem::Barline(BarlineType::RepeatStart) => barline,
+        _ => barline + 1,
+    }
+}
+
+fn splits_beam(beams: &[Vec<usize>], at: usize) -> bool {
+    beams.iter().any(|g| g[0] < at && at <= g[g.len() - 1])
+}
+
+/// Adds breaks where the staves have no common barline for longer than a line. That happens after
+/// a bar with the wrong number of beats on one staff. These breaks go by bar instead of by beat,
+/// so the staves are together again on the new line.
+fn add_uneven_breaks(staves: &[Staff], cuts: Vec<Cut>, width: f32) -> Vec<Cut> {
+    let mut out: Vec<Cut> = Vec::new();
+    for end in cuts {
+        if let Some(start) = out.last().cloned() {
+            let openings: Vec<_> = staves.iter().zip(&start).map(|(s, &at)| opening(s, at)).collect();
+            if Line::new(staves, &openings, &end).right > width {
+                let bars: Vec<Vec<usize>> = staves
+                    .iter()
+                    .zip(start.iter().zip(&end))
+                    .map(|(staff, (&from, &to))| {
+                        let barlines = (from..to).filter(|&i| is_barline(&staff.items[i]));
+                        let mut at: Vec<_> = barlines.map(|i| break_at(staff, i)).collect();
+                        at.dedup();
+                        at.retain(|&i| i > from);
+                        at
+                    })
+                    .collect();
+                let beams: Vec<_> = staves.iter().map(beamed_items).collect();
+                for n in 0..bars.iter().map(Vec::len).max().unwrap_or(0) {
+                    let cut: Cut = bars.iter().zip(&end).map(|(b, &to)| *b.get(n).unwrap_or(&to)).collect();
+                    let whole = !beams.iter().zip(&cut).any(|(b, &at)| splits_beam(b, at));
+                    if whole && has_music(staves, &out[out.len() - 1], &cut) && has_music(staves, &cut, &end) {
+                        out.push(cut);
+                    }
+                }
+            }
+        }
+        out.push(end);
+    }
+    out
 }
 
 /// Notes and rests, also grace notes, which take no time.
@@ -497,7 +543,7 @@ fn layout_systems(score: &Score, width: f32) -> Vec<System> {
     if staves.is_empty() {
         return Vec::new();
     }
-    let cuts = possible_breaks(staves);
+    let cuts = add_uneven_breaks(staves, possible_breaks(staves), width);
     let last = cuts.len() - 1;
     let indent = name_indent(staves, width);
     let room = |start: usize| if start == 0 { width - indent } else { width };
@@ -565,12 +611,25 @@ fn layout_systems(score: &Score, width: f32) -> Vec<System> {
             } else {
                 let resume = openings[start][0].resume;
                 let number = bar_number(&staves[0], resume).to_string();
-                system.primitives.push(text(0.0, -22.0, &number, 20.0, "italic", "left"));
+                let y = bar_number_y(&system.primitives);
+                system.primitives.push(text(0.0, y, &number, BAR_NUMBER_SIZE, "italic", "left"));
             }
             (system.ink_top, system.ink_bottom) = ink_extent(&system.primitives);
             system
         })
         .collect()
+}
+
+/// Baseline of the bar number: just over the clef, or over an ending bracket that comes in from
+/// the line before.
+fn bar_number_y(primitives: &[DrawPrimitive]) -> f32 {
+    let brackets = primitives.iter().filter_map(|p| match p {
+        DrawPrimitive::Line { x1, y1, y2, .. } if *x1 <= 0.0 && y1 == y2 && *y1 < 0.0 => {
+            Some(y1 - 6.0)
+        }
+        _ => None,
+    });
+    brackets.fold(-22.0, f32::min)
 }
 
 fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) -> System {
@@ -629,6 +688,14 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
         let ranges: Vec<_> = closing.iter().map(|c| 0..c.len()).collect();
         let x = line.right - barline_right(BarlineType::Single);
         add(draw(&only(closing), &ranges, &vec![vec![x; 2]; ranges.len()]));
+    }
+
+    for primitive in &mut primitives {
+        if let DrawPrimitive::Text { size, .. } = primitive {
+            if *size < SMALL_TEXT {
+                *size *= SMALL_TEXT_SCALE;
+            }
+        }
     }
 
     System {
@@ -776,6 +843,18 @@ mod tests {
     }
 
     #[test]
+    fn a_miscounted_bar_does_not_stop_lines_from_breaking() {
+        let mut score = piano(60);
+        score.staves[0].items.insert(3, note(DurationBase::Quarter)); // never in step again
+        let layout = paginate(&score, "", PaperSize::A4);
+        let lines: Vec<_> = systems(&layout).collect();
+        assert!(lines.len() > 5);
+        assert!(lines.iter().all(|l| (l.scale - FULL_SCALE).abs() < 0.001));
+        let heads: usize = lines.iter().map(|s| count_text(s, "\u{E0A4}")).sum();
+        assert_eq!(heads, 60 * 4 + 1);
+    }
+
+    #[test]
     fn beams_across_a_barline_are_not_broken() {
         let mut score = piano(0);
         score.staves.truncate(1);
@@ -840,6 +919,26 @@ mod tests {
         let mut empty = Score::new_starter();
         empty.staves.clear();
         assert_eq!(paginate(&empty, "", PaperSize::A4).pages.len(), 1);
+    }
+
+    #[test]
+    fn bar_numbers_clear_a_continued_ending() {
+        let mut score = piano(40);
+        let end = score.staves[0].items.len() - 1;
+        score.staves[0].items[end] = StaffItem::Barline(BarlineType::RepeatEnd);
+        let ending = StaffItem::Ending(crate::endings::EndingPasses::from_numbers([1]));
+        score.staves[0].items.insert(8, ending);
+        let layout = paginate(&score, "", PaperSize::A4);
+        let second = systems(&layout).nth(1).unwrap();
+        let bracket = second.primitives.iter().find_map(|p| match p {
+            DrawPrimitive::Line { x1, y1, y2, .. } if *x1 == 0.0 && y1 == y2 && *y1 < 0.0 => Some(*y1),
+            _ => None,
+        });
+        let number = second.primitives.iter().find_map(|p| match p {
+            DrawPrimitive::Text { y, font, .. } if font == "italic" => Some(*y),
+            _ => None,
+        });
+        assert!(number.unwrap() < bracket.unwrap());
     }
 
     #[test]

@@ -66,6 +66,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Extra voices and braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
 | 2026-12-22 | **Key and time signatures apply to the whole bar on all staves; clef and tempo from the cursor** | Matches how they are written. Staves are matched by bar number, and transposing staves get their own written key. |
 | 2026-12-22 | **A clef change keeps pitches; a key change keeps written notes** | A clef only changes how notes are read. Setting the key after entering notes usually means it was forgotten, so no accidentals are added. |
+| 2026-12-22 | **Printed lines break by beat, then by bar** | When a miscounted bar leaves the staves without common barlines for longer than a line, breaks go by bar number, which also brings the staves back together. |
 | 2026-12-22 | **PDF and print share one SVG print view, written by WebView2** | Same engine and drawing code for both, with embedded vector fonts and system fonts for any language. PDF export is Windows only; elsewhere the print dialog can save a PDF. |
 | 2026-12-22 | **Syllables belong to notes, not to a text per staff** | Unlike NoteWorthy, inserting a note does not shift the words after it. |
 | 2026-12-22 | **An ending stores only where it starts** | Its end follows from the barlines: up to the repeat sign, or one bar for the last ending. A staff without endings follows one that has the same repeats. |
