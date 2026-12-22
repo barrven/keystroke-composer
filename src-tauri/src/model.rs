@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::endings::EndingPasses;
+
 /// Canonical score document (stream-based NoteWorthy-style AST).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Score {
@@ -139,6 +141,8 @@ pub enum StaffItem {
     Dynamic(DynamicMarking),
     Tempo(u16),
     Text(String),
+    /// Start of a 1st, 2nd, ... ending; see `endings.rs` for where it stops.
+    Ending(EndingPasses),
 }
 
 impl StaffItem {

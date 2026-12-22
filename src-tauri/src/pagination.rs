@@ -350,6 +350,8 @@ fn opening(staff: &Staff, start: usize) -> Opening {
             StaffItem::KeySignature(_) => key = Some(item),
             StaffItem::TimeSignature { .. } => time = Some(item),
             StaffItem::Barline(BarlineType::RepeatStart) if repeat.is_none() => repeat = Some(item),
+            // An ending's bracket is drawn from its place in the score.
+            StaffItem::Ending(_) => break,
             _ if is_barline(item) || is_played(item) => break,
             _ => others.push(item),
         }
