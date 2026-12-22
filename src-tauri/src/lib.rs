@@ -2,6 +2,7 @@ pub mod audio;
 pub mod beaming;
 pub mod document;
 pub mod editor;
+pub mod endings;
 pub mod ksc;
 pub mod layout;
 pub mod model;

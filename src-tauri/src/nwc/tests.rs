@@ -78,7 +78,8 @@ fn binary_song(version: u16) -> Vec<u8> {
     b.extend([0; 3]);
     b.extend([0; 4]); // no lyrics
 
-    let objects: [&[u8]; 6] = [
+    let objects: [&[u8]; 7] = [
+        &[3, 0, 0, 0x81, 0], // 1st ending, also after a D.C.
         &[0, 0, 0, 0, 0, 0, 0],
         &[5, 0, 0, 2, 0, 2, 0, 0, 0],
         &[8, 0, 0, 2, 0, 0, 0, 0x40, 0, 2, 0], // quarter, #, two steps down
@@ -150,6 +151,20 @@ fn grace_notes_are_kept() {
 }
 
 #[test]
+fn endings_are_kept() {
+    let text = "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"A\"\n|Clef|Type:Treble\n|Note|Dur:4th|Pos:0\n\
+        |Bar\n|Ending|Endings:1,3\n|Note|Dur:4th|Pos:1\n|Bar\n|Ending|ClosedBracket:Y\n\
+        |Note|Dur:4th|Pos:1\n|Bar|Style:MasterRepeatClose\n|Ending|Endings:2,D\n|Note|Dur:4th|Pos:2\n";
+    let import = import_nwc(text.as_bytes()).unwrap();
+    assert!(import.unsupported.is_empty());
+    let endings: Vec<_> = import.score.staves[0].items.iter().filter_map(|item| match item {
+        StaffItem::Ending(passes) => Some((passes.list(), passes.after_jump)),
+        _ => None,
+    }).collect();
+    assert_eq!(endings, [("1, 3".to_string(), false), ("2".to_string(), true)]);
+}
+
+#[test]
 fn compressed_file_with_embedded_text_matches_plain_text() {
     let file = [binary::MAGIC, b"\x4B\x02binary header\0", SONG.as_bytes()].concat();
     let plain = import_nwc(SONG.as_bytes()).unwrap();
@@ -174,6 +189,8 @@ fn reads_binary_versions() {
                 notes.collect::<Vec<_>>(),
                 [(-2, Some(crate::model::Accidental::Sharp)), (0, None)]
             );
+            let ending = crate::endings::EndingPasses { numbers: 1, after_jump: true };
+            assert!(staff.items.contains(&StaffItem::Ending(ending)));
             // The whole rest fills the 2/4 bar.
             assert!(staff.items.contains(&StaffItem::Rest(duration(DurationBase::Half, 0))));
             // This flag only means a hairpin from 2.00 on.
@@ -192,7 +209,6 @@ fn reports_what_it_cannot_keep() {
         import_nwc(text.as_bytes()).unwrap().unsupported,
         [
             "lyrics",
-            "1st and 2nd endings (1)",
             "items that could not be read (1)"
         ]
     );

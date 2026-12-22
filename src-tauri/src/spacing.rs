@@ -179,6 +179,7 @@ fn item_advance(item: &StaffItem) -> f32 {
         StaffItem::Rest(d) => note_spacing(*d),
         StaffItem::Dynamic(_) => 26.0,
         StaffItem::Tempo(_) => 14.0,
+        StaffItem::Ending(_) => 0.0,
         StaffItem::Text(t) => (t.len() as f32 * 6.5).max(22.0),
     }
 }

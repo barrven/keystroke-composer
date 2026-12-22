@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
+use crate::endings::{ending_spans, EndingSpan};
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     StaffItem,
@@ -538,6 +539,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                         align: "left".to_string(),
                     });
                 }
+                StaffItem::Ending(_) => {} // drawn as a bracket below
                 StaffItem::Text(text) => {
                     primitives.push(DrawPrimitive::Text {
                         x,
@@ -549,6 +551,22 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                         align: "left".to_string(),
                     });
                 }
+            }
+        }
+
+        for span in ending_spans(&staff.items) {
+            let (start, end) = (span.start.max(range.start), span.end.min(range.end));
+            if start < end || (range.contains(&span.start) && range.contains(&span.end)) {
+                // From the barline in front, or from the edge when it began on an earlier system
+                let x1 = match staff.items[..span.start].last() {
+                    _ if span.start < range.start => left,
+                    Some(StaffItem::Barline(_)) if span.start > range.start => xs[span.start - 1] + 8.0,
+                    _ => xs[span.start],
+                };
+                let x2 = if span.end < range.end { xs[span.end] + 8.0 } else { xs[range.end].min(right) };
+                let highest = staff.items[start..end].iter().flat_map(|i| i.notes()).map(|n| n.pos).max();
+                let y = (staff_top - 30.0).min(center_y - highest.unwrap_or(0) as f32 * STEP_Y - 34.0);
+                draw_ending(&mut primitives, &span, x1, x2, y, &range);
             }
         }
 
@@ -591,6 +609,46 @@ fn draw_bar_warning(out: &mut Vec<DrawPrimitive>, x: f32, top: f32) {
             y2: y + WAVE_HEIGHT,
             color: "warning".to_string(),
             width: 1.8,
+        });
+    }
+}
+
+fn draw_ending(
+    out: &mut Vec<DrawPrimitive>,
+    span: &EndingSpan,
+    x1: f32,
+    x2: f32,
+    y: f32,
+    range: &Range<usize>,
+) {
+    let mut line = |x1: f32, y1: f32, x2: f32, y2: f32| {
+        out.push(DrawPrimitive::Line {
+            x1,
+            y1,
+            x2,
+            y2,
+            color: "ink".to_string(),
+            width: 1.2,
+        })
+    };
+    const HOOK: f32 = 16.0;
+    let starts_here = span.start >= range.start;
+    line(x1, y, x2, y);
+    if starts_here {
+        line(x1, y, x1, y + HOOK);
+    }
+    if span.closed && span.end < range.end {
+        line(x2, y, x2, y + HOOK);
+    }
+    if starts_here {
+        out.push(DrawPrimitive::Text {
+            x: x1 + 6.0,
+            y: y + 14.0,
+            text: span.passes.label(),
+            size: 13.0,
+            color: "ink".to_string(),
+            font: "title".to_string(),
+            align: "left".to_string(),
         });
     }
 }

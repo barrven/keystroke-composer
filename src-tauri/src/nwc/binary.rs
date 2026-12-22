@@ -362,8 +362,14 @@ impl Reader<'_> {
     }
 
     fn ending(&mut self) -> Result<Record> {
-        self.skip(if self.version >= V205 { 5 } else { 2 })?;
-        Ok(Record::new("Ending"))
+        let endings = self.u8()?; // one bit per number, then the default ending
+        self.skip(if self.version >= V205 { 4 } else { 1 })?;
+        let mut names: Vec<_> =
+            (0..7).filter(|i| endings & (1 << i) != 0).map(|i| (i + 1).to_string()).collect();
+        if endings & 0x80 != 0 {
+            names.push("D".to_string());
+        }
+        Ok(Record::new("Ending").with("Endings", names.join(",")))
     }
 
     fn instrument(&mut self) -> Result<Record> {

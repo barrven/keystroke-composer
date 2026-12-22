@@ -2,10 +2,11 @@
 //!
 //! Pure Rust with no audio-device or Tauri dependency, so all musical rules here are unit-testable.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
+use crate::endings::{endings_to_follow, performance_order, EndingPasses};
 use crate::model::{
-    key_signature_accidentals, midi_for_step, BarlineType, ClefType, Duration, DurationBase,
+    key_signature_accidentals, midi_for_step, ClefType, Duration, DurationBase,
     DynamicMarking, NoteEvent, Score, Staff, StaffItem,
 };
 
@@ -154,30 +155,6 @@ fn dynamic_velocity(d: DynamicMarking) -> Option<u8> {
     })
 }
 
-/// Item indices in the order they are performed, playing each repeated section twice.
-fn performance_order(items: &[StaffItem]) -> Vec<usize> {
-    let mut order = Vec::with_capacity(items.len());
-    let mut taken = HashSet::new();
-    let mut section_start = 0;
-    let mut i = 0;
-    while i < items.len() {
-        order.push(i);
-        match items[i] {
-            StaffItem::Barline(BarlineType::RepeatStart) => section_start = i + 1,
-            StaffItem::Barline(BarlineType::RepeatEnd) => {
-                if taken.insert(i) {
-                    i = section_start;
-                    continue;
-                }
-                section_start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    order
-}
-
 struct SoundingNote {
     start: u64,
     /// Written end, including any tied continuation.
@@ -251,7 +228,12 @@ fn release_tick(note: &NoteEvent, start: u64, end: u64) -> u64 {
     start + sounding.max(1)
 }
 
-fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerformance {
+fn perform_staff(
+    staff_index: usize,
+    staff: &Staff,
+    score: &Score,
+    endings: &BTreeMap<usize, EndingPasses>,
+) -> StaffPerformance {
     // Clef and key depend on position in the staff, not on how a repeat got us there.
     let mut clef = ClefType::Treble;
     let mut key = [0i8; 7];
@@ -279,7 +261,7 @@ fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerfo
     // Where the last note or rest of the current bar starts.
     let mut previous = None;
 
-    for index in performance_order(&staff.items) {
+    for index in performance_order(&staff.items, endings) {
         for change in &score.tempo_map.changes {
             if change.staff_index == staff_index && change.item_index == index {
                 out.tempos.push((tick, change.bpm));
@@ -422,8 +404,9 @@ pub fn build_timeline(score: &Score) -> Timeline {
     let staves: Vec<StaffPerformance> = score
         .staves
         .iter()
+        .zip(endings_to_follow(&score.staves))
         .enumerate()
-        .map(|(i, staff)| perform_staff(i, staff, score))
+        .map(|(i, (staff, endings))| perform_staff(i, staff, score, &endings))
         .collect();
     let tempo = TempoCurve::new(
         score.tempo_map.base_bpm,
@@ -473,7 +456,8 @@ pub fn build_timeline(score: &Score) -> Timeline {
 /// What the note or chord at `item_index` sounds like in context (key, bar accidentals, ties).
 pub fn audition(score: &Score, staff_index: usize, item_index: usize) -> Option<Audition> {
     let staff = score.staves.get(staff_index)?;
-    let performance = perform_staff(staff_index, staff, score);
+    // Without endings to follow, every note is reached.
+    let performance = perform_staff(staff_index, staff, score, &BTreeMap::new());
     let (keys, velocity) = performance.pitches.get(&item_index)?;
     Some(Audition::new(ChannelSetup::from_staff(staff), *velocity, keys))
 }
@@ -481,7 +465,7 @@ pub fn audition(score: &Score, staff_index: usize, item_index: usize) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Accidental, Articulations, TempoChange};
+    use crate::model::{BarlineType, Accidental, Articulations, TempoChange};
 
     fn note(pos: i32) -> NoteEvent {
         NoteEvent {
