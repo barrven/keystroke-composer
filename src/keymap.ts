@@ -3,7 +3,9 @@ import type { EditorCommand } from "./types";
 export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
   | { kind: "save" }
-  | { kind: "open" };
+  | { kind: "open" }
+  | { kind: "play"; fromCursor: boolean }
+  | { kind: "stop" };
 
 /**
  * NoteWorthy-style single-keystroke bindings.
@@ -38,6 +40,10 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   }
 
   switch (e.key) {
+    case "F5":
+      return { kind: "play", fromCursor: e.shiftKey };
+    case "Escape":
+      return { kind: "stop" };
     case "ArrowUp":
       return { kind: "editor", cmd: { action: "MoveUp" } };
     case "ArrowDown":

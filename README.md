@@ -46,7 +46,10 @@ keystroke-composer/
         ├── model.rs             # Canonical Score / Staff / StaffItem AST
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
-        ├── layout.rs            # Staff spatial layout -> draw primitives
+        ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
+        ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
+        ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
+        ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
         └── ksc.rs               # Native .ksc save/load (versioned UTF-8 JSON)
 ```
 
@@ -71,7 +74,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-## Keyboard Quick Reference (Milestone 1)
+## Keyboard Quick Reference
 
 | Key | Action |
 | :--- | :--- |
@@ -91,11 +94,17 @@ npm run tauri build
 | `;` / `/` | Toggle tie / slur on next note |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
+| `F5` / `Shift+F5` | Play from the beginning / from the cursor |
+| `Esc` | Stop playback |
 | `Ctrl+S` / `Ctrl+O` | Save / Open `.ksc` score |
+
+## Sound
+
+Notes sound as you enter them, and `F5` plays the score. The app generates its own simple piano sound, so nothing needs to be installed. To use a different one, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 
 ## Roadmap
 
-1. **Milestone 1 — Core Canvas & Keyboard Entry** *(in progress)*
-2. **Milestone 2 — SoundFont Audio Engine** (`rustysynth` + `cpal`)
+1. **Milestone 1 — Core Canvas & Keyboard Entry**
+2. **Milestone 2 — SoundFont Audio Engine** (`rustysynth` + `cpal`) *(in progress)*
 3. **Milestone 3 — NoteWorthy Interop** (`.nwctxt`, then binary `.nwc`)
 4. **Milestone 4 — MusicXML, MIDI & Print Engraving** (`.musicxml`/`.mxl`, `.mid`, PDF/SVG)

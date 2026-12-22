@@ -4,10 +4,19 @@ import "@vexflow-fonts/petaluma/index.css";
 import "./design-system.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { applyCommand, getFrame, isTauriRuntime, loadKsc, saveKsc } from "./bridge";
-import { renderClefPreview, renderNotePreview, renderScene } from "./canvas";
+import {
+  applyCommand,
+  getFrame,
+  isTauriRuntime,
+  loadKsc,
+  play,
+  playbackPosition,
+  saveKsc,
+  stopPlayback,
+} from "./bridge";
+import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { mapKeyEvent } from "./keymap";
-import type { BeamMode, EditorFrame, MusicFontId, ThemeMode } from "./types";
+import type { BeamMode, EditorFrame, MusicFontId, PlayheadTrack, ThemeMode } from "./types";
 
 const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
@@ -40,6 +49,10 @@ const elBar = document.getElementById("status-bar")!;
 const barBadge = document.getElementById("bar-badge")!;
 const elUndo = document.getElementById("btn-undo") as HTMLButtonElement;
 const elRedo = document.getElementById("btn-redo") as HTMLButtonElement;
+const elPlay = document.getElementById("btn-play") as HTMLButtonElement;
+const elPlayIcon = document.getElementById("icon-play")!;
+const elStopIcon = document.getElementById("icon-stop")!;
+const stage = document.getElementById("canvas-wrap")!;
 const elThemeBtn = document.getElementById("btn-theme") as HTMLButtonElement;
 const elSun = document.getElementById("icon-sun")!;
 const elMoon = document.getElementById("icon-moon")!;
@@ -56,6 +69,20 @@ const beamButtons = Array.from(
 let currentFrame: EditorFrame | null = null;
 let toastTimer: number | null = null;
 let renderQueued = false;
+
+interface Playback {
+  tracks: PlayheadTrack[];
+  /** Last position reported by the audio engine, and when it was received. */
+  seconds: number;
+  receivedAt: number;
+  /** Index of the current step in each track, -1 when that staff is not sounding. */
+  active: number[];
+}
+
+/** How often to re-sync with the audio engine; positions in between are extrapolated. */
+const POSITION_POLL_MS = 100;
+
+let playback: Playback | null = null;
 
 let theme: ThemeMode = loadTheme();
 let musicFont: MusicFontId = loadMusicFont();
@@ -101,7 +128,7 @@ function scheduleRender(): void {
   requestAnimationFrame(() => {
     renderQueued = false;
     if (currentFrame) {
-      renderScene(canvas, context, currentFrame.scene, theme, musicFont);
+      renderScene(canvas, context, currentFrame.scene, theme, musicFont, currentPlayheads());
       renderNotePreview(previewCanvas, pCtx, currentFrame.status, theme, musicFont);
       renderClefPreview(clefCanvas, cCtx, currentFrame.status.clef, theme, musicFont);
     }
@@ -167,6 +194,97 @@ function showToast(msg: string): void {
   }, 2400);
 }
 
+function currentPlayheads(): Playhead[] {
+  if (!playback) return [];
+  const heads: Playhead[] = [];
+  playback.tracks.forEach((track, i) => {
+    const step = track.steps[playback!.active[i]];
+    if (step) heads.push({ x: step.x, y: track.y, height: track.height });
+  });
+  return heads;
+}
+
+function activeStep(track: PlayheadTrack, seconds: number): number {
+  if (seconds >= track.end_seconds) return -1;
+  let low = 0;
+  let high = track.steps.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (track.steps[mid].seconds <= seconds) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
+}
+
+/** Scrolls the stage when the playhead gets close to its right edge or is out of view. */
+function followPlayhead(heads: Playhead[]): void {
+  if (heads.length === 0) return;
+  const x = Math.max(...heads.map((h) => h.x));
+  const view = stage.getBoundingClientRect();
+  const onScreen = canvas.getBoundingClientRect().left + x;
+  if (onScreen > view.right - 120 || onScreen < view.left + 40) {
+    stage.scrollBy({ left: onScreen - view.left - view.width * 0.25, behavior: "smooth" });
+  }
+}
+
+function setPlayback(next: Playback | null): void {
+  playback = next;
+  const playing = next !== null;
+  elPlayIcon.classList.toggle("hidden", playing);
+  elStopIcon.classList.toggle("hidden", !playing);
+  elPlay.title = playing ? "Stop (Esc)" : "Play from the beginning (F5)";
+  elPlay.setAttribute("aria-label", playing ? "Stop" : "Play");
+  scheduleRender();
+}
+
+function animatePlayback(session: Playback): void {
+  if (playback !== session) return;
+  const seconds = session.seconds + (performance.now() - session.receivedAt) / 1000;
+  const active = session.tracks.map((track) => activeStep(track, seconds));
+  if (active.some((step, i) => step !== session.active[i])) {
+    session.active = active;
+    followPlayhead(currentPlayheads());
+    scheduleRender();
+  }
+  requestAnimationFrame(() => animatePlayback(session));
+}
+
+async function pollPlayback(session: Playback): Promise<void> {
+  while (playback === session) {
+    const seconds = await playbackPosition().catch(() => null);
+    if (playback !== session) return;
+    if (seconds === null) {
+      setPlayback(null);
+      return;
+    }
+    session.seconds = seconds;
+    session.receivedAt = performance.now();
+    await new Promise((resolve) => window.setTimeout(resolve, POSITION_POLL_MS));
+  }
+}
+
+async function handlePlay(fromCursor: boolean): Promise<void> {
+  try {
+    const { start_seconds, tracks } = await play(fromCursor);
+    const session: Playback = {
+      tracks,
+      seconds: start_seconds,
+      receivedAt: performance.now(),
+      active: tracks.map(() => -1),
+    };
+    setPlayback(session);
+    animatePlayback(session);
+    void pollPlayback(session);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : String(err));
+  }
+}
+
+function handleStop(): void {
+  setPlayback(null);
+  void stopPlayback();
+}
+
 async function handleSave(): Promise<void> {
   const defaultPath = currentFrame?.file_path ?? "untitled.ksc";
   const path = window.prompt("Save score as (.ksc path):", defaultPath);
@@ -223,6 +341,12 @@ for (const btn of fontButtons) {
     canvas.focus();
   });
 }
+
+elPlay.addEventListener("click", () => {
+  if (playback) handleStop();
+  else void handlePlay(false);
+  canvas.focus();
+});
 
 for (const btn of beamButtons) {
   btn.addEventListener("click", () => {
@@ -285,6 +409,14 @@ window.addEventListener("keydown", (e) => {
   }
   if (action.kind === "open") {
     void handleOpen();
+    return;
+  }
+  if (action.kind === "play") {
+    if (!e.repeat) void handlePlay(action.fromCursor);
+    return;
+  }
+  if (action.kind === "stop") {
+    handleStop();
     return;
   }
   void applyCommand(action.cmd)
