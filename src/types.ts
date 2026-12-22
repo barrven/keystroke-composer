@@ -175,3 +175,8 @@ export interface EditorFrame {
   status: StatusSnapshot;
   file_path: string | null;
 }
+
+export interface OpenedScore extends EditorFrame {
+  /** What the file held that the app can't represent. */
+  unsupported: string[];
+}

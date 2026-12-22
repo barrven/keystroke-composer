@@ -50,6 +50,7 @@ keystroke-composer/
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
         ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
+        ├── nwc/                 # NoteWorthy import: .nwctxt text and binary .nwc -> Score
         └── ksc.rs               # Native .ksc save/load (versioned UTF-8 JSON)
 ```
 
@@ -95,16 +96,20 @@ npm run tauri build
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
-| `Esc` | Stop playback |
-| `Ctrl+S` / `Ctrl+O` | Save / Open `.ksc` score |
+| `Esc` | Stop playback, close the import notice |
+| `Ctrl+S` / `Ctrl+O` | Save `.ksc` / open `.ksc`, `.nwctxt` or `.nwc` |
 
 ## Sound
 
 Notes sound as you enter them, and `F5` plays the score. The app generates its own simple piano sound, so nothing needs to be installed. To use a different one, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 
+## Opening NoteWorthy Files
+
+`Ctrl+O` opens `.nwctxt` text files and `.nwc` files from NoteWorthy Composer 1.55, 1.70, 1.75, 2.00, 2.01, 2.05 and 2.75. The app lists anything it could not keep, such as lyrics or grace notes. The import opens as a new unsaved score, so the NoteWorthy file is never overwritten.
+
 ## Roadmap
 
 1. **Milestone 1 — Core Canvas & Keyboard Entry**
 2. **Milestone 2 — SoundFont Audio Engine** (`rustysynth` + `cpal`) *(in progress)*
-3. **Milestone 3 — NoteWorthy Interop** (`.nwctxt`, then binary `.nwc`)
+3. **Milestone 3 — NoteWorthy Interop** (import works; `.nwctxt` export remains)
 4. **Milestone 4 — MusicXML, MIDI & Print Engraving** (`.musicxml`/`.mxl`, `.mid`, PDF/SVG)

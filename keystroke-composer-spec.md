@@ -150,6 +150,13 @@ Binary `.nwc` files (versions `1.50` through `2.75`) come in two outer wrappers:
 1. **Compressed (`[NWZ]`):** Starts with the 6-byte magic header `[NWZ]\0` (`5B 4E 57 5A 5D 00`), followed immediately by a standard **RFC 1950 Zlib** compressed stream. Decompressing via `flate2::read::ZlibDecoder` yields the uncompressed `[NoteWorthy ArtWare]` binary payload.
 2. **Uncompressed (`[NoteWorthy ArtWare]`):** Starts directly with the raw binary header.
 
+> **Corrections from real files** (`src-tauri/src/nwc/binary.rs` is the reference; the sketch and table below are approximate):
+> - `2.75` files hold a complete embedded `.nwctxt` document after the header, not an object stream.
+> - The magic is `[NoteWorthy ArtWare]\0\0\0[NoteWorthy Composer]\0`, then the version.
+> - Vertical positions have the opposite sign to `.nwctxt`, MIDI patches are stored one higher, and the stored object count is two higher than the real one.
+> - From `1.70` every object has a color/visibility byte after its opcode.
+> - Barline styles include local repeats, and `2.05` inserts two broken styles at `2` and `3`.
+
 #### Binary Layout Overview
 ```text
 ┌──────────────────────────────────────────────────────────┐

@@ -566,6 +566,28 @@ body {
   pointer-events: none;
 }
 
+/* ---------- Import Notice ---------- */
+.kc-notice {
+  position: fixed;
+  right: 18px;
+  bottom: 88px;
+  max-width: 380px;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: var(--kc-radius-md);
+  border: 1px solid var(--kc-border-strong);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: var(--kc-shadow-toast);
+}
+.kc-notice ul {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+}
+
 /* ---------- Minimal Scrollbars ---------- */
 ::-webkit-scrollbar {
   width: 9px;

@@ -19,7 +19,10 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Added automatic beaming by beat plus a per-note manual override (`Beam` toolbar control, `B` key) in `beaming.rs`
   - Aligned barlines across staves: `layout.rs::system_item_xs` gives the Nth bar one shared width (its widest staff). Notes within a bar are still spaced per staff, not aligned by beat
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
+  - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
 - **Subtasks / Backlog:**
+  - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
+  - [ ] **Model gaps that imports lose** — lyrics, grace notes, two rhythms in one chord, 64ths, 1st/2nd endings, D.C./D.S. playback, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Staff mute/solo** — last playback item in spec Milestone 2
   - [ ] **Tempo control** — playback honors `base_bpm` and tempo items, but nothing in the UI sets them (always 120)
   - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
@@ -46,9 +49,13 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Accidentals apply to their own line/space until the barline** | Standard notation. The spec 6.3 sample keys them by note letter, which would also alter other octaves. |
 | 2026-12-22 | **Editing the score stops playback** | The timeline is a snapshot, so the playhead would otherwise point at the wrong notes. Moving the cursor does not stop it. |
 | 2026-12-22 | **One playhead per staff; UI polls position at 10 Hz and extrapolates** | Notes are not aligned by beat within a bar, so a single line can't cross them. Step times and x positions are sent once, at play. |
+| 2026-12-22 | **Binary `.nwc` is read into `.nwctxt`-style records first** | One converter serves both formats, and the same piece in both forms can be compared directly. |
+| 2026-12-22 | **Imports open unsaved and without a path** | Saving can't overwrite the NoteWorthy original, which holds things the score model drops. |
 
 ## Learnings / Gotchas
 
+- **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.
+- **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
 - **`rustysynth` needs `opt-level = 3` in dev builds** (set in `Cargo.toml`); unoptimized synthesis risks audible dropouts.
 - **Windows linker shadowing (`MSYS2` vs `MSVC`):** On this machine, `C:\msys64\usr\bin\link.exe` appears ahead of MSVC on `PATH`, causing `rustc` to fail with `0xc0000142` / `NtCreateDirectoryObject`. Load VS 2022 Build Tools first (`"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"`) before running `cargo` / `npm run tauri dev`.

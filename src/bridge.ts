@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EditorCommand, EditorFrame, PlaybackStart } from "./types";
+import type { EditorCommand, EditorFrame, OpenedScore, PlaybackStart } from "./types";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -26,11 +26,11 @@ export async function saveKsc(path: string): Promise<EditorFrame> {
   return invoke<EditorFrame>("save_ksc", { path });
 }
 
-export async function loadKsc(path: string): Promise<EditorFrame> {
+export async function loadKsc(path: string): Promise<OpenedScore> {
   if (!isTauriRuntime()) {
-    throw new Error("Opening .ksc files requires the Tauri desktop shell (npm run tauri dev).");
+    throw new Error("Opening files requires the Tauri desktop shell (npm run tauri dev).");
   }
-  return invoke<EditorFrame>("load_ksc", { path });
+  return invoke<OpenedScore>("load_ksc", { path });
 }
 
 export async function play(fromCursor: boolean): Promise<PlaybackStart> {
