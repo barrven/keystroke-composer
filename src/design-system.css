@@ -734,6 +734,46 @@ button.kc-readout:focus-visible {
   color: var(--kc-danger);
 }
 
+/* ---------- Mixer Panel ---------- */
+#mixer-staves {
+  display: grid;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.kc-mixer-row {
+  display: grid;
+  grid-template-columns: 120px 190px auto;
+  align-items: center;
+  gap: 12px;
+}
+.kc-mixer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kc-mixer-instrument {
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--kc-border-strong);
+  border-radius: var(--kc-radius-sm);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  font: inherit;
+}
+.kc-mixer-instrument :is(option, optgroup) {
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+}
+.kc-mixer-hint {
+  margin: 12px 0 0;
+  color: var(--kc-text-muted);
+  font-size: 11.5px;
+}
+#btn-mixer.active {
+  color: var(--kc-accent);
+}
+
 /* ---------- Minimal Scrollbars ---------- */
 ::-webkit-scrollbar {
   width: 9px;

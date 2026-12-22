@@ -54,7 +54,9 @@ keystroke-composer/
         ├── pdf.rs               # Writes the print view to a PDF file (Windows)
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
-        ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
+        ├── soundfont.rs         # Built-in instruments, unpacked as a score needs them
+        ├── mixer.rs             # Synthesizer channel per staff, mute and solo
+        ├── gm.rs                # General MIDI instrument names
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
         ├── nwc/                 # NoteWorthy import: .nwctxt text and binary .nwc -> Score
         ├── document.rs          # Opens and saves files, picking the format by extension
@@ -108,6 +110,8 @@ npm run tauri build
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
+| `Ctrl+M` | Mixer: instrument, mute and solo of each staff |
+| `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, close the import notice |
 | `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
@@ -124,7 +128,11 @@ npm run tauri build
 
 ## Sound
 
-Notes sound as you enter them, and `F5` plays the score. The app generates its own simple piano sound, so nothing needs to be installed. To use a different one, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
+Notes sound as you enter them, and `F5` plays the score. All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not.
+
+To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
+
+The built-in sounds are a reduced [FluidR3 GM](src-tauri/assets/soundfont/LICENSE.txt) by Frank Wen (MIT license), made with `tools/build_soundfont.py`.
 
 ## Files
 

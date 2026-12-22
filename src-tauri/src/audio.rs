@@ -2,9 +2,11 @@
 //!
 //! Three threads are involved. Callers (Tauri commands) talk to a control thread over a channel;
 //! it owns the output stream and may block on the device. The control thread forwards to the audio
-//! callback over a wait-free ring buffer. The callback publishes its position through atomics and
+//! callback over a wait-free ring buffer. It also unpacks instrument sounds as they are needed and
+//! hands the callback a new synthesizer that has them. The callback publishes its position through atomics and
 //! never locks, allocates, or frees.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -16,13 +18,16 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
-use crate::playback::{Audition, ChannelSetup, Timeline};
-use crate::soundfont::built_in_soundfont;
+use crate::mixer::ChannelSetup;
+use crate::playback::{Audition, Timeline};
+use crate::soundfont::{Bank, Sound};
 
 const AUDITION_SECONDS: f64 = 0.45;
 /// Silence after which the synthesizer is skipped entirely, so an idle app uses almost no CPU.
 const IDLE_SECONDS: f64 = 5.0;
-const MASTER_VOLUME: f32 = 1.2;
+const MASTER_VOLUME: f32 = 1.8;
+/// Sounds kept unpacked for scores that no longer use them, to switch back quickly.
+const KEPT_SOUNDS: usize = 16;
 const RENDER_CHUNK: usize = 512;
 const MICROS_BITS: u32 = 40;
 
@@ -81,6 +86,12 @@ enum PlayerCommand {
     },
     Stop,
     Audition(Audition),
+    /// Changes an instrument, also while playing.
+    SetChannel(ChannelSetup),
+    /// Which staves are not heard.
+    SetSilent(Arc<Vec<bool>>),
+    /// Replaces the synthesizer with one that has more instruments.
+    SetSynth(Box<Synthesizer>),
 }
 
 struct Playing {
@@ -94,7 +105,11 @@ struct Playing {
 
 /// Renders the timeline and auditioned notes to PCM. Owned by the audio callback.
 struct Player {
-    synth: Synthesizer,
+    synth: Box<Synthesizer>,
+    /// Hands replaced synthesizers back to the control thread, so that it frees them.
+    retired: rtrb::Producer<Box<Synthesizer>>,
+    channels: [Option<ChannelSetup>; Synthesizer::CHANNEL_COUNT],
+    silent: Arc<Vec<bool>>,
     sample_rate: f64,
     status: Arc<PlaybackStatus>,
     playing: Option<Playing>,
@@ -105,26 +120,27 @@ struct Player {
 
 impl Player {
     fn new(
-        font: &Arc<SoundFont>,
+        synth: Box<Synthesizer>,
+        retired: rtrb::Producer<Box<Synthesizer>>,
+        silent: Arc<Vec<bool>>,
         sample_rate: u32,
         status: Arc<PlaybackStatus>,
-    ) -> Result<Self, String> {
-        let mut settings = SynthesizerSettings::new(sample_rate as i32);
-        settings.maximum_polyphony = 128;
-        let mut synth = Synthesizer::new(font, &settings)
-            .map_err(|e| format!("Could not start the synthesizer: {e}"))?;
-        synth.set_master_volume(MASTER_VOLUME);
-        Ok(Self {
+    ) -> Self {
+        Self {
             synth,
+            retired,
+            channels: [None; Synthesizer::CHANNEL_COUNT],
+            silent,
             sample_rate: sample_rate as f64,
             status,
             playing: None,
             audition: None,
             idle_frames: u64::MAX,
-        })
+        }
     }
 
     fn set_channel(&mut self, setup: &ChannelSetup) {
+        self.channels[setup.channel as usize] = Some(*setup);
         let ch = setup.channel as i32;
         self.synth.process_midi_message(ch, 0xB0, 0x00, setup.bank as i32);
         self.synth.process_midi_message(ch, 0xC0, setup.program as i32, 0);
@@ -179,6 +195,26 @@ impl Player {
                 let frames = (AUDITION_SECONDS * self.sample_rate) as u64;
                 self.audition = Some((notes, frames));
             }
+            PlayerCommand::SetChannel(setup) => self.set_channel(&setup),
+            PlayerCommand::SetSilent(silent) => {
+                if let Some(p) = &self.playing {
+                    for (staff, setup) in p.timeline.channels.iter().enumerate() {
+                        if is_silent(&silent, staff) && !is_silent(&self.silent, staff) {
+                            self.synth.note_off_all_channel(setup.channel as i32, false);
+                        }
+                    }
+                }
+                self.silent = silent;
+            }
+            PlayerCommand::SetSynth(synth) => {
+                let old = std::mem::replace(&mut self.synth, synth);
+                // The control thread empties this queue before every new synthesizer.
+                let _ = self.retired.push(old);
+                self.audition = None;
+                for setup in self.channels.into_iter().flatten() {
+                    self.set_channel(&setup);
+                }
+            }
         }
     }
 
@@ -201,8 +237,10 @@ impl Player {
                     break;
                 }
                 // Velocity zero is a note-off.
-                self.synth
-                    .note_on(e.channel as i32, e.key as i32, e.velocity as i32);
+                if !is_silent(&self.silent, e.staff) {
+                    self.synth
+                        .note_on(e.channel as i32, e.key as i32, e.velocity as i32);
+                }
                 p.next_event += 1;
             }
             if p.frame >= p.end_frame && p.next_event == p.timeline.events.len() {
@@ -249,6 +287,10 @@ impl Player {
     }
 }
 
+fn is_silent(silent: &[bool], staff: usize) -> bool {
+    silent.get(staff).copied().unwrap_or(false)
+}
+
 /// Leaves normal levels untouched and rounds off peaks that would otherwise clip.
 fn soft_limit(x: f32) -> f32 {
     const KNEE: f32 = 0.8;
@@ -267,6 +309,9 @@ enum Control {
     },
     Stop,
     Audition(Audition),
+    Prepare(Vec<ChannelSetup>),
+    SetChannel(ChannelSetup),
+    SetSilent(Vec<bool>),
 }
 
 /// Handle to the audio engine. Cheap to call from any thread; never blocks on the audio callback.
@@ -276,7 +321,7 @@ pub struct AudioEngine {
 }
 
 impl AudioEngine {
-    /// Starts the engine in the background. `custom_font` is used instead of the built-in sound
+    /// Starts the engine in the background. `custom_font` is used instead of the bundled sounds
     /// when that file exists.
     pub fn start(custom_font: Option<PathBuf>) -> Self {
         let (control, requests) = mpsc::channel();
@@ -312,6 +357,21 @@ impl AudioEngine {
         let _ = self.control.send(Control::Audition(notes));
     }
 
+    /// Unpacks the instruments a score uses ahead of time, so that it starts playing at once.
+    pub fn prepare(&self, channels: Vec<ChannelSetup>) {
+        let _ = self.control.send(Control::Prepare(channels));
+    }
+
+    /// Changes the instrument of one channel, also while playing.
+    pub fn set_channel(&self, setup: ChannelSetup) {
+        let _ = self.control.send(Control::SetChannel(setup));
+    }
+
+    /// Sets which staves are not heard, also while playing.
+    pub fn set_silent(&self, silent: Vec<bool>) {
+        let _ = self.control.send(Control::SetSilent(silent));
+    }
+
     pub fn position(&self) -> Option<f64> {
         self.status.seconds()
     }
@@ -320,6 +380,188 @@ impl AudioEngine {
 struct Output {
     _stream: cpal::Stream,
     player: rtrb::Producer<PlayerCommand>,
+    retired: rtrb::Consumer<Box<Synthesizer>>,
+    sample_rate: u32,
+}
+
+/// Where instrument sounds come from.
+enum Sounds {
+    /// The user's own SoundFont, loaded whole.
+    Custom(Arc<SoundFont>),
+    /// The bundled sounds, unpacked as they are needed.
+    Bundled {
+        bank: Bank<'static>,
+        unpacked: BTreeSet<Sound>,
+        font: Arc<SoundFont>,
+    },
+}
+
+impl Sounds {
+    fn load(custom: Option<&Path>) -> Result<Self, String> {
+        if let Some(path) = custom.filter(|p| p.is_file()) {
+            let file = File::open(path)
+                .map_err(|e| format!("Could not open the SoundFont {}: {e}", path.display()))?;
+            return SoundFont::new(&mut std::io::BufReader::new(file))
+                .map(|font| Sounds::Custom(Arc::new(font)))
+                .map_err(|e| format!("Could not read the SoundFont {}: {e}", path.display()));
+        }
+        let bank = Bank::bundled();
+        let unpacked = BTreeSet::from([Sound::Program(0)]);
+        let font = unpack(&bank, &unpacked)?;
+        Ok(Sounds::Bundled {
+            bank,
+            unpacked,
+            font,
+        })
+    }
+
+    fn font(&self) -> &Arc<SoundFont> {
+        match self {
+            Sounds::Custom(font) | Sounds::Bundled { font, .. } => font,
+        }
+    }
+
+    /// Makes sure the sounds of `channels` are there. Returns whether the font was replaced.
+    fn require(&mut self, channels: &[ChannelSetup]) -> Result<bool, String> {
+        let Sounds::Bundled {
+            bank,
+            unpacked,
+            font,
+        } = self
+        else {
+            return Ok(false);
+        };
+        let needed: BTreeSet<Sound> = channels.iter().map(ChannelSetup::sound).collect();
+        if needed.is_subset(unpacked) {
+            return Ok(false);
+        }
+        let together: BTreeSet<Sound> = needed.union(unpacked).copied().collect();
+        let next = if together.len() <= KEPT_SOUNDS {
+            together
+        } else {
+            needed
+        };
+        *font = unpack(bank, &next)?;
+        *unpacked = next;
+        Ok(true)
+    }
+}
+
+fn unpack(bank: &Bank, sounds: &BTreeSet<Sound>) -> Result<Arc<SoundFont>, String> {
+    let file = bank.sf2_with(sounds)?;
+    SoundFont::new(&mut file.as_slice())
+        .map(Arc::new)
+        .map_err(|e| format!("Could not load the instrument sounds: {e}"))
+}
+
+fn new_synth(font: &Arc<SoundFont>, sample_rate: u32) -> Result<Box<Synthesizer>, String> {
+    let mut settings = SynthesizerSettings::new(sample_rate as i32);
+    settings.maximum_polyphony = 128;
+    let mut synth = Synthesizer::new(font, &settings)
+        .map_err(|e| format!("Could not start the synthesizer: {e}"))?;
+    synth.set_master_volume(MASTER_VOLUME);
+    Ok(Box::new(synth))
+}
+
+/// Everything the control thread owns.
+struct Controller {
+    sounds: Result<Sounds, String>,
+    output: Option<Output>,
+    status: Arc<PlaybackStatus>,
+    /// Channels of the current score, whose sounds must stay available.
+    score_channels: Vec<ChannelSetup>,
+    silent: Arc<Vec<bool>>,
+    session: u32,
+    // Kept here until the callback has let go, so it never frees memory itself.
+    timelines: Vec<Arc<Timeline>>,
+    old_silent: Vec<Arc<Vec<bool>>>,
+}
+
+impl Controller {
+    /// Opens the device if needed and makes sure it can play `channels`.
+    fn ready(&mut self, channels: &[ChannelSetup]) -> Result<(), String> {
+        if self.status.device_lost.load(Ordering::Acquire) {
+            self.output = None;
+        }
+        let sounds = self.sounds.as_mut().map_err(|e| e.clone())?;
+        let mut wanted = self.score_channels.clone();
+        wanted.extend_from_slice(channels);
+        let replaced = sounds.require(&wanted)?;
+        match &mut self.output {
+            None => {
+                let silent = Arc::clone(&self.silent);
+                self.output = Some(open_output(sounds.font(), silent, &self.status)?);
+            }
+            Some(output) if replaced => {
+                while output.retired.pop().is_ok() {}
+                let synth = new_synth(sounds.font(), output.sample_rate)?;
+                send(&mut self.output, PlayerCommand::SetSynth(synth))?;
+            }
+            Some(_) => {}
+        }
+        Ok(())
+    }
+
+    fn play(&mut self, timeline: Arc<Timeline>, start: f64) -> Result<(), String> {
+        self.score_channels = timeline.channels.clone();
+        self.ready(&[])?;
+        self.session += 1;
+        self.timelines.push(Arc::clone(&timeline));
+        self.status
+            .requested
+            .store(pack(self.session, start), Ordering::Release);
+        send(
+            &mut self.output,
+            PlayerCommand::Play {
+                timeline,
+                start,
+                session: self.session,
+            },
+        )
+    }
+
+    fn handle(&mut self, request: Control) {
+        self.timelines.retain(|t| Arc::strong_count(t) > 1);
+        self.old_silent.retain(|s| Arc::strong_count(s) > 1);
+        match request {
+            Control::Play {
+                timeline,
+                start,
+                reply,
+            } => {
+                let result = self.play(timeline, start);
+                if result.is_err() {
+                    self.status.finish(self.session);
+                }
+                let _ = reply.send(result);
+            }
+            Control::Stop => {
+                let _ = send(&mut self.output, PlayerCommand::Stop);
+                self.status.finish(self.session);
+            }
+            Control::Audition(notes) => {
+                if self.ready(&[notes.setup]).is_ok() {
+                    let _ = send(&mut self.output, PlayerCommand::Audition(notes));
+                }
+            }
+            Control::Prepare(channels) => {
+                self.score_channels = channels;
+                // Any failure is reported when the user presses play.
+                let _ = self.ready(&[]);
+            }
+            Control::SetChannel(setup) => {
+                if self.ready(&[setup]).is_ok() {
+                    let _ = send(&mut self.output, PlayerCommand::SetChannel(setup));
+                }
+            }
+            Control::SetSilent(silent) => {
+                let silent = Arc::new(silent);
+                let old = std::mem::replace(&mut self.silent, Arc::clone(&silent));
+                self.old_silent.push(old);
+                let _ = send(&mut self.output, PlayerCommand::SetSilent(silent));
+            }
+        }
+    }
 }
 
 fn control_loop(
@@ -327,65 +569,21 @@ fn control_loop(
     status: Arc<PlaybackStatus>,
     custom_font: Option<PathBuf>,
 ) {
-    let font = load_font(custom_font.as_deref());
-    let mut output: Option<Output> = None;
-    let mut session = 0u32;
-    // Timelines are kept here until the callback has let go, so it never frees memory itself.
-    let mut timelines: Vec<Arc<Timeline>> = Vec::new();
-
-    let ensure_open = |output: &mut Option<Output>| -> Result<(), String> {
-        if status.device_lost.load(Ordering::Acquire) {
-            *output = None;
-        }
-        if output.is_none() {
-            let font = font.as_ref().map_err(Clone::clone)?;
-            *output = Some(open_output(font, &status)?);
-        }
-        Ok(())
+    let mut controller = Controller {
+        sounds: Sounds::load(custom_font.as_deref()),
+        output: None,
+        status,
+        score_channels: Vec::new(),
+        silent: Arc::default(),
+        session: 0,
+        timelines: Vec::new(),
+        old_silent: Vec::new(),
     };
-
     // Open the device up front so the first note sounds without delay. Any failure is reported
     // when the user presses play.
-    let _ = ensure_open(&mut output);
-
+    let _ = controller.ready(&[]);
     while let Ok(request) = requests.recv() {
-        timelines.retain(|t| Arc::strong_count(t) > 1);
-        match request {
-            Control::Play {
-                timeline,
-                start,
-                reply,
-            } => {
-                let result = ensure_open(&mut output).and_then(|()| {
-                    session += 1;
-                    timelines.push(Arc::clone(&timeline));
-                    status
-                        .requested
-                        .store(pack(session, start), Ordering::Release);
-                    send(
-                        &mut output,
-                        PlayerCommand::Play {
-                            timeline,
-                            start,
-                            session,
-                        },
-                    )
-                });
-                if result.is_err() {
-                    status.finish(session);
-                }
-                let _ = reply.send(result);
-            }
-            Control::Stop => {
-                let _ = send(&mut output, PlayerCommand::Stop);
-                status.finish(session);
-            }
-            Control::Audition(notes) => {
-                if ensure_open(&mut output).is_ok() {
-                    let _ = send(&mut output, PlayerCommand::Audition(notes));
-                }
-            }
-        }
+        controller.handle(request);
     }
 }
 
@@ -399,20 +597,11 @@ fn send(output: &mut Option<Output>, command: PlayerCommand) -> Result<(), Strin
     }
 }
 
-fn load_font(custom: Option<&Path>) -> Result<Arc<SoundFont>, String> {
-    if let Some(path) = custom.filter(|p| p.is_file()) {
-        let mut file = File::open(path)
-            .map_err(|e| format!("Could not open the SoundFont {}: {e}", path.display()))?;
-        return SoundFont::new(&mut std::io::BufReader::new(&mut file))
-            .map(Arc::new)
-            .map_err(|e| format!("Could not read the SoundFont {}: {e}", path.display()));
-    }
-    SoundFont::new(&mut built_in_soundfont().as_slice())
-        .map(Arc::new)
-        .map_err(|e| format!("Could not load the built-in sound: {e}"))
-}
-
-fn open_output(font: &Arc<SoundFont>, status: &Arc<PlaybackStatus>) -> Result<Output, String> {
+fn open_output(
+    font: &Arc<SoundFont>,
+    silent: Arc<Vec<bool>>,
+    status: &Arc<PlaybackStatus>,
+) -> Result<Output, String> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or("No audio output device was found")?;
@@ -421,7 +610,10 @@ fn open_output(font: &Arc<SoundFont>, status: &Arc<PlaybackStatus>) -> Result<Ou
         .map_err(|e| format!("Could not use the audio output device: {e}"))?;
 
     status.device_lost.store(false, Ordering::Release);
-    let player = Player::new(font, config.sample_rate(), Arc::clone(status))?;
+    let sample_rate = config.sample_rate();
+    let synth = new_synth(font, sample_rate)?;
+    let (retire, retired) = rtrb::RingBuffer::new(64);
+    let player = Player::new(synth, retire, silent, sample_rate, Arc::clone(status));
     let (producer, consumer) = rtrb::RingBuffer::new(64);
     let format = config.sample_format();
     let (cfg, st) = (config.into(), Arc::clone(status));
@@ -439,6 +631,8 @@ fn open_output(font: &Arc<SoundFont>, status: &Arc<PlaybackStatus>) -> Result<Ou
     Ok(Output {
         _stream: stream,
         player: producer,
+        retired,
+        sample_rate,
     })
 }
 
@@ -489,6 +683,7 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mixer::channel_setups;
     use crate::model::{Articulations, NoteEvent, Score, StaffItem};
     use crate::playback::{audition, build_timeline};
 
@@ -511,8 +706,17 @@ mod tests {
     }
 
     fn player() -> Player {
-        let font = load_font(None).expect("built-in font");
-        Player::new(&font, RATE, Arc::default()).expect("player")
+        player_with(&[Sound::Program(0)])
+    }
+
+    fn synth_with(sounds: &[Sound]) -> Box<Synthesizer> {
+        let font = unpack(&Bank::bundled(), &sounds.iter().copied().collect()).expect("font");
+        new_synth(&font, RATE).expect("synth")
+    }
+
+    fn player_with(sounds: &[Sound]) -> Player {
+        let (retire, _) = rtrb::RingBuffer::new(4);
+        Player::new(synth_with(sounds), retire, Arc::default(), RATE, Arc::default())
     }
 
     fn play(player: &mut Player, score: &Score, start: f64) {
@@ -616,14 +820,98 @@ mod tests {
     #[test]
     fn custom_soundfont_is_used_when_present() {
         let path = std::env::temp_dir().join(format!("kc-font-{}.sf2", std::process::id()));
-        assert!(load_font(Some(&path)).is_ok()); // missing: built-in sound
-        std::fs::write(&path, built_in_soundfont()).unwrap();
-        let valid = load_font(Some(&path));
+        let missing = Sounds::load(Some(&path));
+        let sf2 = Bank::bundled().sf2_with(&BTreeSet::from([Sound::Program(73)]));
+        std::fs::write(&path, sf2.unwrap()).unwrap();
+        let valid = Sounds::load(Some(&path));
         std::fs::write(&path, b"not a soundfont").unwrap();
-        let broken = load_font(Some(&path));
+        let broken = Sounds::load(Some(&path));
         std::fs::remove_file(&path).unwrap();
-        assert!(valid.is_ok());
-        assert!(broken.unwrap_err().contains("Could not read the SoundFont"));
+        assert!(matches!(missing, Ok(Sounds::Bundled { .. })));
+        assert!(matches!(valid, Ok(Sounds::Custom(_))));
+        assert!(broken.err().unwrap().contains("Could not read the SoundFont"));
+    }
+
+    #[test]
+    fn sounds_are_unpacked_when_a_score_needs_them() {
+        let mut sounds = Sounds::load(None).unwrap();
+        let setup = |program| {
+            let mut score = score(&[]);
+            score.staves[0].instrument.program = program;
+            channel_setups(&score)[0]
+        };
+        assert!(!sounds.require(&[setup(0)]).unwrap());
+        assert!(sounds.require(&[setup(56)]).unwrap());
+        assert!(!sounds.require(&[setup(0), setup(56)]).unwrap()); // the piano was kept
+        for program in 57..80 {
+            sounds.require(&[setup(56), setup(program)]).unwrap();
+        }
+        let Sounds::Bundled { unpacked, .. } = &sounds else {
+            panic!("bundled sounds expected")
+        };
+        assert!(unpacked.len() <= KEPT_SOUNDS && unpacked.contains(&Sound::Program(56)));
+    }
+
+    #[test]
+    fn muted_staves_are_not_heard_even_when_muted_while_playing() {
+        let mut p = player();
+        p.handle(PlayerCommand::SetSilent(Arc::new(vec![true])));
+        play(&mut p, &score(&[0, 0, 0, 0]), 0.0);
+        assert!(rms(&render(&mut p, 0.4)) < 1e-4);
+        p.handle(PlayerCommand::SetSilent(Arc::new(vec![false])));
+        render(&mut p, 0.2); // unmuting takes effect from the next note
+        let heard = rms(&render(&mut p, 0.3));
+        assert!(heard > 0.02, "{heard}");
+        p.handle(PlayerCommand::SetSilent(Arc::new(vec![true])));
+        render(&mut p, 0.6);
+        assert!(rms(&render(&mut p, 0.2)) < heard * 0.1);
+    }
+
+    #[test]
+    fn instruments_can_change_while_playing() {
+        let mut p = player();
+        play(&mut p, &score(&[0, 0, 0, 0]), 0.0);
+        render(&mut p, 0.3);
+        let mut flute = score(&[]);
+        flute.staves[0].instrument.program = 73;
+        p.handle(PlayerCommand::SetSynth(synth_with(&[
+            Sound::Program(0),
+            Sound::Program(73),
+        ])));
+        p.handle(PlayerCommand::SetChannel(channel_setups(&flute)[0]));
+        render(&mut p, 0.4);
+        let audio = render(&mut p, 0.25);
+        assert_eq!(loudest_key(&audio), 71);
+        assert!(rms(&audio) > 0.01);
+        // The position carries on through the change.
+        assert!((p.status.seconds().unwrap() - 0.95).abs() < 1e-3);
+    }
+
+    /// Renders a scale on several instruments to WAV files to listen to:
+    /// `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored`
+    #[test]
+    #[ignore]
+    fn write_sound_samples() {
+        let dir = PathBuf::from(std::env::var("KC_SAMPLE_DIR").expect("KC_SAMPLE_DIR"));
+        for program in [0u8, 24, 40, 42, 48, 52, 56, 60, 65, 68, 71, 73] {
+            let mut s = score(&[-6, -5, -4, -3, -2, -1, 0, 1]);
+            s.staves[0].instrument.program = program;
+            let mut p = player_with(&[Sound::Program(program)]);
+            play(&mut p, &s, 0.0);
+            let audio = render(&mut p, 5.0);
+            println!("program {program}: level {:.3}", rms(&audio));
+            let mut wav = Vec::new();
+            let bytes = audio.len() as u32 * 2;
+            wav.extend(b"RIFF".iter().chain(&(36 + bytes).to_le_bytes()).chain(b"WAVEfmt "));
+            wav.extend([16, 0, 0, 0, 1, 0, 1, 0]);
+            wav.extend(RATE.to_le_bytes().iter().chain(&(RATE * 2).to_le_bytes()));
+            wav.extend([2, 0, 16, 0]);
+            wav.extend(b"data".iter().chain(&bytes.to_le_bytes()));
+            for v in audio {
+                wav.extend(((v * 32767.0) as i16).to_le_bytes());
+            }
+            std::fs::write(dir.join(format!("program-{program}.wav")), wav).unwrap();
+        }
     }
 
     #[test]

@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   EditorCommand,
   EditorFrame,
+  InstrumentFamily,
+  MixerStaff,
   PaperSize,
   PlaybackStart,
   PrintJob,
@@ -58,6 +60,24 @@ export async function stopPlayback(): Promise<void> {
 /** Seconds from the start of the score, or `null` when nothing is playing. */
 export async function playbackPosition(): Promise<number | null> {
   return invoke<number | null>("playback_position");
+}
+
+export async function getInstruments(): Promise<InstrumentFamily[]> {
+  return isTauriRuntime() ? invoke<InstrumentFamily[]>("get_instruments") : [];
+}
+
+export async function getMixer(): Promise<MixerStaff[]> {
+  return isTauriRuntime() ? invoke<MixerStaff[]>("get_mixer") : [];
+}
+
+/** Mutes or unmutes a staff, or the one with the cursor when `staffIndex` is left out. */
+export async function toggleMute(staffIndex?: number): Promise<MixerStaff[]> {
+  return isTauriRuntime() ? invoke<MixerStaff[]>("toggle_mute", { staffIndex }) : [];
+}
+
+/** Solos or unsolos a staff, or the one with the cursor when `staffIndex` is left out. */
+export async function toggleSolo(staffIndex?: number): Promise<MixerStaff[]> {
+  return isTauriRuntime() ? invoke<MixerStaff[]>("toggle_solo", { staffIndex }) : [];
 }
 
 function fallbackNoticeFrame(): EditorFrame {

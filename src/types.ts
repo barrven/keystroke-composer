@@ -57,6 +57,7 @@ export type EditorCommand =
   | { action: "ToggleTenuto" }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
+  | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }
   | { action: "SetSignature"; change: SignatureChange; at_start: boolean; all_staves: boolean }
   | { action: "Undo" }
   | { action: "Redo" }
@@ -218,6 +219,21 @@ export interface EditorFrame {
   file_path: string | null;
   /** What the opened file has that the score could not keep, such as "lyrics (12)". */
   unsupported: string[];
+}
+
+/** One staff in the mixer panel. */
+export interface MixerStaff {
+  name: string;
+  program: number;
+  drums: boolean;
+  muted: boolean;
+  solo: boolean;
+}
+
+export interface InstrumentFamily {
+  name: string;
+  first_program: number;
+  instruments: string[];
 }
 
 export interface SaveOutcome {
