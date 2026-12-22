@@ -80,7 +80,51 @@ interface ScorePalette {
   warning: string;
 }
 
-const PALETTES: Record<ThemeMode, ScorePalette> = {
+/** The canvas calls that drawing a score needs. Printing implements them to produce SVG. */
+export type DrawContext = Pick<
+  CanvasRenderingContext2D,
+  | "fillStyle"
+  | "strokeStyle"
+  | "lineWidth"
+  | "lineCap"
+  | "font"
+  | "textAlign"
+  | "textBaseline"
+  | "beginPath"
+  | "moveTo"
+  | "lineTo"
+  | "quadraticCurveTo"
+  | "bezierCurveTo"
+  | "arcTo"
+  | "closePath"
+  | "fillText"
+> & {
+  ellipse(
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    rotation: number,
+    startAngle: number,
+    endAngle: number,
+  ): void;
+  fill(): void;
+  stroke(): void;
+};
+
+const PALETTES: Record<ThemeMode | "print", ScorePalette> = {
+  print: {
+    paper: "#fff",
+    ink: "#000",
+    muted: "#000",
+    staff: "#000",
+    accent: "#000",
+    accentSoft: "none",
+    accentBorder: "none",
+    accentGhost: "none",
+    playhead: "none",
+    warning: "none",
+  },
   light: {
     paper: "#fdfcf9",
     ink: "#17191d",
@@ -136,6 +180,8 @@ function resolveFont(role: string, size: number, musicFont: MusicFontId): string
       return `${size}px "${musicFont}", "Leland", "Bravura", serif`;
     case "title":
       return `600 ${size}px Georgia, "Times New Roman", serif`;
+    case "serif":
+      return `${size}px Georgia, "Times New Roman", serif`;
     case "italic":
       return `italic ${size}px Georgia, serif`;
     case "ui":
@@ -158,7 +204,6 @@ export function renderScene(
   showBarWarnings = true,
 ): void {
   const palette = PALETTES[theme];
-  const metrics = FONT_METRICS[musicFont];
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const width = scene.width;
   const height = scene.height;
@@ -186,15 +231,25 @@ export function renderScene(
   const primitives = showBarWarnings
     ? [...scene.primitives, ...scene.bar_warnings]
     : scene.primitives;
-  for (const p of primitives) {
-    drawPrimitive(ctx, p, palette, metrics, scene.staff_space, musicFont);
-  }
+  drawPrimitives(ctx, primitives, scene.staff_space, theme, musicFont);
 
   ctx.restore();
 }
 
+export function drawPrimitives(
+  ctx: DrawContext,
+  primitives: readonly DrawPrimitive[],
+  staffSpace: number,
+  theme: ThemeMode | "print",
+  musicFont: MusicFontId,
+): void {
+  for (const p of primitives) {
+    drawPrimitive(ctx, p, PALETTES[theme], FONT_METRICS[musicFont], staffSpace, musicFont);
+  }
+}
+
 function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   x: number,
   y: number,
   w: number,
@@ -228,7 +283,7 @@ function stemCenterX(
 }
 
 function drawPrimitive(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   p: DrawPrimitive,
   palette: ScorePalette,
   metrics: SmuflMetrics,

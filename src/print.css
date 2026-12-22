@@ -1,0 +1,31 @@
+/* On paper, the pages prepared by print.ts replace the app. */
+#print-view {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    display: block;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    border: 0;
+    background: #fff;
+    color-scheme: light;
+  }
+  body > * {
+    display: none !important;
+  }
+  body > #print-view {
+    display: block !important;
+  }
+  #print-view svg {
+    display: block;
+    overflow: hidden;
+    break-after: page;
+  }
+  #print-view svg:last-child {
+    break-after: auto;
+  }
+}

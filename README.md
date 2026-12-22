@@ -33,6 +33,7 @@ keystroke-composer/
 ├── vite.config.ts               # Vite bundler config for Tauri v2
 ├── src/                         # Thin Canvas renderer + keyboard input engine
 │   ├── main.ts                  # App bootstrap, input dispatch, RAF loop
+│   ├── print.ts                 # Print view: pages as SVG, drawn by canvas.ts
 │   ├── canvas.ts                # 2D Canvas staff/glyph/cursor renderer
 │   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
@@ -49,6 +50,8 @@ keystroke-composer/
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
+        ├── pagination.rs        # Systems and pages for printing & PDF export
+        ├── pdf.rs               # Writes the print view to a PDF file (Windows)
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
         ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
@@ -109,6 +112,7 @@ npm run tauri build
 | `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
+| `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF (paper size is in Settings) |
 
 ## Clef, Key, Time Signature and Tempo
 

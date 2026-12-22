@@ -654,6 +654,9 @@ button.kc-readout:focus-visible {
     gap: var(--kc-space-1);
   }
 
+  /* Printing keeps its shortcuts, Ctrl+P and Ctrl+Shift+P. */
+  #btn-print,
+  #btn-pdf,
   .kc-toolbar .kc-divider {
     display: none;
   }
