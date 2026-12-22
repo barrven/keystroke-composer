@@ -16,6 +16,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Created `src/design-system.css` with Light ("Studio Paper") and Dark ("Midnight Score") themes, reusable matching UI primitives (`.kc-btn`, `.kc-segmented`, `.kc-badge`, `.kc-kbd`, `.kc-paper`, `.kc-toast`), and frameless custom title bar (`decorations: false`) with wide open drag region
   - Replaced text duration/modifier badges with fixed-width (`38px`-tall) studio readout cards: live SMuFL note preview (`96×38`), live SMuFL clef indicator (`58×38`), `PITCH` (`68×38`), and `BAR` (`60×38`) — zero toolbar jitter
   - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
+  - Aligned barlines across staves: `layout.rs::system_item_xs` gives the Nth bar one shared width (its widest staff). Notes within a bar are still spaced per staff, not aligned by beat
 - **Subtasks / Backlog:**
   - [ ] **Auto-beaming** — group consecutive 8th/16th/32nd notes within beats using beams instead of individual flags in `layout.rs` / `canvas.ts`
   - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
