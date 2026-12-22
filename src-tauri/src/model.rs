@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::endings::EndingPasses;
+use crate::lyrics::Lyric;
 
 /// Canonical score document (stream-based NoteWorthy-style AST).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -167,6 +168,12 @@ impl StaffItem {
     /// chord share the flag.
     pub fn is_grace(&self) -> bool {
         self.notes().first().is_some_and(|n| n.grace)
+    }
+
+    /// Syllables under this note or chord.
+    pub fn lyrics(&self) -> &[Lyric] {
+        let mut notes = self.notes().iter().map(|n| n.lyrics.as_slice());
+        notes.find(|lyrics| !lyrics.is_empty()).unwrap_or(&[])
     }
 
     pub fn is_beamable(&self) -> bool {
@@ -361,6 +368,10 @@ pub struct NoteEvent {
     /// A small note played just before the next one. See `StaffItem::is_grace`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub grace: bool,
+    /// Syllables sung on this note, one per verse and in their order. A chord keeps them on one
+    /// of its notes; see `StaffItem::lyrics`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lyrics: Vec<Lyric>,
 }
 
 fn is_false(value: &bool) -> bool {

@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::endings::EndingPasses;
+use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem,
@@ -16,6 +17,7 @@ const MAX_POS: i32 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Loss {
     Lyrics,
+    LyricsAbove,
     TwoRhythms,
     RestWithNote,
     MixedOctaveClefs,
@@ -52,7 +54,8 @@ enum Loss {
 impl Loss {
     fn label(self) -> &'static str {
         match self {
-            Loss::Lyrics => "lyrics",
+            Loss::Lyrics => "lyrics that have no note to go under",
+            Loss::LyricsAbove => "lyrics above the staff, now below",
             Loss::TwoRhythms => "chords with two rhythms, now the shorter one",
             Loss::RestWithNote => "rests written together with a note",
             Loss::MixedOctaveClefs => "octave clefs mixed with normal ones, now an octave off",
@@ -91,7 +94,7 @@ impl Loss {
     fn counted(self) -> bool {
         !matches!(
             self,
-            Loss::Lyrics
+            Loss::LyricsAbove
                 | Loss::OctaveClefs
                 | Loss::StemsAndBeams
                 | Loss::Spacing
@@ -211,6 +214,10 @@ struct StaffBuilder {
     /// Bar length in 32nd notes, once a time signature is known.
     bar_length: Option<u32>,
     bar_start: usize,
+    /// Syllables still to be given out, by verse.
+    lyrics: Vec<VecDeque<Option<Lyric>>>,
+    underscore_is_space: bool,
+    lyrics_above: bool,
 }
 
 impl StaffBuilder {
@@ -230,6 +237,9 @@ impl StaffBuilder {
             hairpin: None,
             bar_length: None,
             bar_start: 0,
+            lyrics: Vec::new(),
+            underscore_is_space: true,
+            lyrics_above: false,
         }
     }
 
@@ -239,8 +249,12 @@ impl StaffBuilder {
         match kind {
             "StaffProperties" => return self.properties(record, losses),
             "StaffInstrument" => return self.instrument(record),
-            "Lyrics" => return,
-            _ if kind.starts_with("Lyric") => return losses.add(Loss::Lyrics),
+            "Lyrics" => {
+                self.underscore_is_space = record.get("UnderscoreAsSpace") != Some("N");
+                self.lyrics_above = record.get("Placement") == Some("Top");
+                return;
+            }
+            _ if kind.starts_with("Lyric") => return self.verse(record, losses),
             "Spacer" | "Boundary" | "RestMultiBar" => return losses.add(Loss::Spacing),
             "SustainPedal" => return losses.add(Loss::PedalMarks),
             "MPC" => return losses.add(Loss::MidiControllers),
@@ -475,6 +489,7 @@ impl StaffBuilder {
                 notes.push(NoteEvent {
                     grace,
                     beam: BeamMode::Auto,
+                    lyrics: Vec::new(),
                     pos: head.pos,
                     duration: length,
                     accidental: head.accidental,
@@ -503,8 +518,11 @@ impl StaffBuilder {
         losses.add_if(special_heads, Loss::Noteheads);
         losses.add_if(record.has("Opts", "Muted"), Loss::MutedNotes);
         self.hairpin_at(record);
+        if notes.is_empty() {
+            return None;
+        }
+        notes[0].lyrics = self.syllables(record, &notes);
         self.push(match notes.len() {
-            0 => return None,
             1 => StaffItem::Note(notes.remove(0)),
             _ => StaffItem::Chord(notes),
         });
@@ -512,6 +530,39 @@ impl StaffBuilder {
             self.octaves_used.push(self.octave);
         }
         Some(())
+    }
+
+    fn verse(&mut self, record: &Record, losses: &mut Losses) {
+        let text = record.get("Text").unwrap_or_default();
+        let verse = self.lyrics.len();
+        if text.trim().is_empty() {
+            self.lyrics.push(VecDeque::new());
+        } else if verse >= MAX_VERSES {
+            losses.add(Loss::Lyrics);
+        } else {
+            let syllables = split_verse(text, verse as u8, self.underscore_is_space);
+            self.lyrics.push(syllables.into());
+            losses.add_if(self.lyrics_above, Loss::LyricsAbove);
+        }
+    }
+
+    /// Takes the next syllable of every verse, unless this note is still on the last one: it is
+    /// a grace note, or tied or slurred to the note before it.
+    fn syllables(&mut self, record: &Record, notes: &[NoteEvent]) -> Vec<Lyric> {
+        let sung = match record.list("Opts").find_map(|o| o.strip_prefix("Lyric=")) {
+            Some("Always") => true,
+            Some("Never") => false,
+            _ => {
+                let mut before = self.staff.items.iter().rev().filter(|i| is_timed(i));
+                let previous = before.find(|i| !i.is_grace());
+                let held = previous.is_some_and(|p| continues(p, &StaffItem::Chord(notes.to_vec())));
+                !held && !notes[0].grace
+            }
+        };
+        if !sung {
+            return Vec::new();
+        }
+        self.lyrics.iter_mut().filter_map(|verse| verse.pop_front().flatten()).collect()
     }
 
     fn rest(&mut self, record: &Record, losses: &mut Losses) -> Option<()> {
@@ -673,6 +724,9 @@ impl StaffBuilder {
     }
 
     fn finish(mut self, losses: &mut Losses) -> Staff {
+        for _ in self.lyrics.iter().flatten().flatten() {
+            losses.add(Loss::Lyrics);
+        }
         self.fill_full_bar_rest(losses);
         let hairpins = |item: &StaffItem| {
             matches!(

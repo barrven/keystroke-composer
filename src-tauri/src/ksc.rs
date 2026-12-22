@@ -35,6 +35,7 @@ pub fn deserialize_ksc(raw: &str) -> Result<Score, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lyrics::Lyric;
     use crate::model::{Accidental, Articulations, BeamMode, Duration, NoteEvent, StaffItem};
 
     #[test]
@@ -54,6 +55,7 @@ mod tests {
             },
             beam: BeamMode::Join,
             grace: true,
+            lyrics: vec![Lyric { text: "la".to_string(), ..Lyric::default() }],
         }));
 
         let encoded = serialize_ksc(&score).expect("serialize");

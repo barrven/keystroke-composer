@@ -134,7 +134,7 @@ When a file from another program has notation the app doesn't support, opening i
 
 ## Opening NoteWorthy Files
 
-`Ctrl+O` opens `.nwctxt` text files and `.nwc` files from NoteWorthy Composer 1.55, 1.70, 1.75, 2.00, 2.01, 2.05 and 2.75. The app lists anything it could not keep, such as lyrics or grace notes. The import opens as a new unsaved score, so the NoteWorthy file is never overwritten.
+`Ctrl+O` opens `.nwctxt` text files and `.nwc` files from NoteWorthy Composer 1.55, 1.70, 1.75, 2.00, 2.01, 2.05 and 2.75. The app lists anything it could not keep, such as fermatas or pedal marks. The import opens as a new unsaved score, so the NoteWorthy file is never overwritten.
 
 ## Roadmap
 

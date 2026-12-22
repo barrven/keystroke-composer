@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
+use crate::lyrics::{draw_lyrics, StaffRows};
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     StaffItem,
@@ -15,7 +16,7 @@ use crate::signatures::key_signature_marks;
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
 pub const STEP_Y: f32 = STAFF_LINE_SPACING / 2.0; // One diatonic step (line or space)
-pub const STAFF_GAP: f32 = 112.0; // Vertical distance between staff top lines
+pub const STAFF_GAP: f32 = 112.0; // Least vertical distance between staff top lines
 const NOTEHEAD_HALF_WIDTH: f32 = 7.5;
 pub const SMUF_EM: f32 = STAFF_LINE_SPACING * 4.0; // SMuFL standard: 1em = 4 staff spaces (48px)
 
@@ -180,13 +181,14 @@ fn first_staff_top(score: &Score) -> f32 {
 /// Pairs a compiled timeline with positions on the page. Staves can be at different places in a
 /// repeat, so each has its own playhead.
 pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> {
+    let rows = StaffRows::new(&score.staves);
     system_item_xs(&score.staves, first_item_x(score))
         .iter()
         .zip(&timeline.tracks)
         .enumerate()
         .map(|(i, (xs, track))| {
             PlayheadTrack {
-                y: first_staff_top(score) + (i as f32) * STAFF_GAP - 12.0,
+                y: first_staff_top(score) + rows.tops[i] - 12.0,
                 height: 4.0 * STAFF_LINE_SPACING + 24.0,
                 steps: track
                     .steps
@@ -203,7 +205,7 @@ pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> 
 }
 
 /// Center of the notehead or rest drawn for an item at `x`; `None` is the trailing slot.
-fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
+pub(crate) fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
     match item {
         Some(item) if item.is_grace() => {
             x + grace_head_offset(item) + NOTEHEAD_HALF_WIDTH * GRACE_SCALE
@@ -278,7 +280,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     }
 
     let line_end_x = max_x - margin_right;
-    let height = (top_y + (score.staves.len() as f32) * STAFF_GAP + 64.0).max(460.0);
+    let rows = StaffRows::new(&score.staves);
+    let height = (top_y + rows.end + 64.0).max(460.0);
 
     let item_ranges: Vec<Range<usize>> = score.staves.iter().map(|s| 0..s.items.len()).collect();
     primitives.extend(draw_system(
@@ -287,6 +290,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             item_ranges: &item_ranges,
             item_xs: &staff_xs,
             top_y,
+            rows: &rows,
             left: margin_left,
             right: line_end_x,
         },
@@ -294,7 +298,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
     // What only the editor shows: staff names, warnings and the cursor
     for (staff_idx, staff) in score.staves.iter().enumerate() {
-        let staff_top = top_y + (staff_idx as f32) * STAFF_GAP;
+        let staff_top = top_y + rows.tops[staff_idx];
         let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
         let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
 
@@ -378,6 +382,8 @@ pub(crate) struct SystemSlice<'a> {
     pub item_xs: &'a [Vec<f32>],
     /// Top line of the first staff.
     pub top_y: f32,
+    /// From the whole score, not only the part in this slice.
+    pub rows: &'a StaffRows,
     pub left: f32,
     pub right: f32,
 }
@@ -388,6 +394,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
         item_ranges,
         item_xs,
         top_y,
+        rows,
         left,
         right,
     } = *slice;
@@ -396,7 +403,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
     // Subtle system connector bar joining multiple staves
     if score.staves.len() > 1 {
         let first_top = top_y;
-        let last_bottom = top_y + ((score.staves.len() - 1) as f32) * STAFF_GAP + 4.0 * STAFF_LINE_SPACING;
+        let last_bottom = top_y + rows.tops[score.staves.len() - 1] + 4.0 * STAFF_LINE_SPACING;
         primitives.push(DrawPrimitive::Line {
             x1: left,
             y1: first_top,
@@ -408,7 +415,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
     }
 
     for (staff_idx, staff) in score.staves.iter().enumerate() {
-        let staff_top = top_y + (staff_idx as f32) * STAFF_GAP;
+        let staff_top = top_y + rows.tops[staff_idx];
         let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
         let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
 
@@ -554,6 +561,14 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
             }
         }
 
+        draw_lyrics(
+            &mut primitives,
+            &staff.items,
+            range.clone(),
+            xs,
+            top_y + rows.lyrics[staff_idx],
+            right,
+        );
         for span in ending_spans(&staff.items) {
             let (start, end) = (span.start.max(range.start), span.end.min(range.end));
             if start < end || (range.contains(&span.start) && range.contains(&span.end)) {
