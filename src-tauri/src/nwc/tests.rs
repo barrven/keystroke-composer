@@ -140,6 +140,16 @@ fn sixty_fourth_notes_keep_their_length() {
 }
 
 #[test]
+fn grace_notes_are_kept() {
+    let text = "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"A\"\n|Clef|Type:Treble\n\
+        |Note|Dur:8th,Grace|Pos:3\n|Chord|Dur:16th,Grace|Pos:1,2\n|Note|Dur:4th|Pos:2\n";
+    let import = import_nwc(text.as_bytes()).unwrap();
+    assert!(import.unsupported.is_empty());
+    let graces: Vec<bool> = import.score.staves[0].items.iter().map(StaffItem::is_grace).collect();
+    assert_eq!(graces, [false, true, true, false, false]);
+}
+
+#[test]
 fn compressed_file_with_embedded_text_matches_plain_text() {
     let file = [binary::MAGIC, b"\x4B\x02binary header\0", SONG.as_bytes()].concat();
     let plain = import_nwc(SONG.as_bytes()).unwrap();
@@ -182,7 +192,6 @@ fn reports_what_it_cannot_keep() {
         import_nwc(text.as_bytes()).unwrap().unsupported,
         [
             "lyrics",
-            "grace notes (2)",
             "1st and 2nd endings (1)",
             "items that could not be read (1)"
         ]

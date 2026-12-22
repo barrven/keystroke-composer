@@ -113,6 +113,7 @@ export type DrawPrimitive =
       up: boolean;
       flag_count: number;
       color: string;
+      scale: number;
     }
   | {
       type: "Beam";
@@ -123,6 +124,7 @@ export type DrawPrimitive =
       up: boolean;
       thickness: number;
       color: string;
+      scale: number;
     };
 
 export interface LayoutScene {

@@ -304,6 +304,7 @@ impl EditorState {
                 let staff = &mut self.score.staves[self.cursor.staff_index];
                 if let Some(idx) = target_idx {
                     new_note.beam = staff.items[idx].beam_mode();
+                    new_note.grace = staff.items[idx].is_grace();
                     match staff.items.get_mut(idx) {
                         Some(StaffItem::Note(existing)) => {
                             let mut notes = vec![existing.clone()];
@@ -473,7 +474,7 @@ impl EditorState {
             tie: self.entry.tie,
             slur: self.entry.slur,
             articulations: self.entry.articulations,
-            beam: BeamMode::Auto,
+            ..NoteEvent::default()
         }
     }
 

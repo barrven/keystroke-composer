@@ -292,8 +292,9 @@ function drawPrimitive(
       break;
     }
     case "NoteStem": {
-      const stemW = stemWidth(metrics, staffSpace);
-      const sx = stemCenterX(p.notehead_x, p.up, metrics, staffSpace);
+      const space = staffSpace * p.scale;
+      const stemW = stemWidth(metrics, space);
+      const sx = stemCenterX(p.notehead_x, p.up, metrics, space);
       const color = resolveColor(p.color, palette);
 
       ctx.beginPath();
@@ -308,7 +309,7 @@ function drawPrimitive(
         const flag = (p.up ? FLAG_UP : FLAG_DOWN)[p.flag_count];
         if (flag) {
           ctx.fillStyle = color;
-          ctx.font = resolveFont("smufl", staffSpace * 4, musicFont);
+          ctx.font = resolveFont("smufl", space * 4, musicFont);
           ctx.textAlign = "left";
           ctx.textBaseline = "alphabetic";
           ctx.fillText(flag, sx - stemW * 0.5, p.y_end);
@@ -317,9 +318,10 @@ function drawPrimitive(
       break;
     }
     case "Beam": {
-      const halfStem = stemWidth(metrics, staffSpace) * 0.5;
-      const left = stemCenterX(p.x1, p.up, metrics, staffSpace) - halfStem;
-      const right = stemCenterX(p.x2, p.up, metrics, staffSpace) + halfStem;
+      const space = staffSpace * p.scale;
+      const halfStem = stemWidth(metrics, space) * 0.5;
+      const left = stemCenterX(p.x1, p.up, metrics, space) - halfStem;
+      const right = stemCenterX(p.x2, p.up, metrics, space) + halfStem;
       const inward = p.up ? p.thickness : -p.thickness;
 
       ctx.beginPath();

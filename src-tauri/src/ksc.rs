@@ -53,6 +53,7 @@ mod tests {
                 tenuto: false,
             },
             beam: BeamMode::Join,
+            grace: true,
         }));
 
         let encoded = serialize_ksc(&score).expect("serialize");

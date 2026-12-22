@@ -102,9 +102,13 @@ impl AccidentalState {
         alter
     }
 
-    /// Call after each complete note, chord or rest.
-    fn finish_event(&mut self) {
-        self.tied = std::mem::take(&mut self.next_tied);
+    /// Call after each complete note, chord or rest. A tie reaches past grace notes.
+    fn finish_event(&mut self, grace: bool) {
+        if grace {
+            self.tied.extend(self.next_tied.drain());
+        } else {
+            self.tied = std::mem::take(&mut self.next_tied);
+        }
     }
 }
 
