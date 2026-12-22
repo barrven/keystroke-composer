@@ -9,6 +9,9 @@ export type KeyAction =
   | { kind: "print" }
   | { kind: "exportPdf" }
   | { kind: "settings" }
+  | { kind: "mixer" }
+  | { kind: "mute" }
+  | { kind: "solo" }
   | { kind: "signature"; which: SignatureKind }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
@@ -34,6 +37,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: e.shiftKey ? "exportPdf" : "print" };
       case ",":
         return { kind: "settings" };
+      case "m":
+        return { kind: "mixer" };
       case "n":
         return { kind: "new" };
       case "arrowleft":
@@ -52,6 +57,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   switch (e.key) {
     case "F5":
       return { kind: "play", fromCursor: e.shiftKey };
+    case "F6":
+      return { kind: e.shiftKey ? "solo" : "mute" };
     case "Escape":
       return { kind: "stop" };
     case "ArrowUp":

@@ -16,6 +16,7 @@ import {
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { basename, createFileActions } from "./files";
 import { mapKeyEvent } from "./keymap";
+import { createMixerPanel } from "./mixer";
 import { createSignaturePanels } from "./signatures";
 import type {
   BeamMode,
@@ -207,6 +208,7 @@ function updateUI(frame: EditorFrame): void {
     btn.setAttribute("aria-pressed", String(btn.dataset.beam === s.beam_mode));
   }
   signatures.show(frame);
+  mixer.sync();
   if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
   elRedo.disabled = !s.can_redo;
@@ -342,6 +344,12 @@ const signatures = createSignaturePanels({
   focusScore: () => canvas.focus(),
 });
 
+const mixer = createMixerPanel({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
 function wireWindowControls(): void {
   if (!isTauriRuntime()) return;
   const win = getCurrentWindow();
@@ -462,6 +470,10 @@ window.addEventListener("pointerdown", () => {
 window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (elSettings.contains(e.target as Node) || signatures.owns(e.target)) return;
+  // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
+  if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
+    return;
+  }
 
   if (e.key === "Alt") {
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -504,6 +516,14 @@ window.addEventListener("keydown", (e) => {
   }
   if (action.kind === "settings") {
     elSettings.togglePopover();
+    return;
+  }
+  if (action.kind === "mixer") {
+    if (!e.repeat) mixer.toggle();
+    return;
+  }
+  if (action.kind === "mute" || action.kind === "solo") {
+    if (!e.repeat) mixer.toggleCurrent(action.kind, currentFrame?.status.staff_index ?? 0);
     return;
   }
   if (action.kind === "signature") {

@@ -5,10 +5,12 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::endings::{endings_to_follow, performance_order, EndingPasses};
+use crate::mixer::{channel_setups, ChannelSetup};
 use crate::model::{
-    key_signature_accidentals, midi_for_step, ClefType, Duration, DurationBase,
+    active_clef_at, key_signature_accidentals, midi_for_step, ClefType, Duration, DurationBase,
     DynamicMarking, NoteEvent, Score, Staff, StaffItem,
 };
+use crate::soundfont::Sound;
 
 /// Ticks per quarter note. Divisible enough that every dotted/triplet 64th is a whole tick count.
 const TICKS_PER_QUARTER: u64 = 960;
@@ -18,33 +20,11 @@ const ACCENT_BOOST: u8 = 20;
 /// Longest a grace note sounds (a 32nd). Several, or ones next to a short note, get less.
 const GRACE_TICKS: u64 = TICKS_PER_QUARTER / 8;
 
-/// Channel state sent before any note sounds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChannelSetup {
-    pub channel: u8,
-    pub bank: u8,
-    pub program: u8,
-    pub volume: u8,
-    pub pan: u8,
-}
-
-impl ChannelSetup {
-    fn from_staff(staff: &Staff) -> Self {
-        let p = &staff.instrument;
-        Self {
-            channel: p.channel.min(15),
-            bank: p.bank.min(127) as u8,
-            program: p.program.min(127),
-            volume: p.volume.min(127),
-            pan: p.pan.min(127),
-        }
-    }
-}
-
 /// A note-on, or a note-off when `velocity` is zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimelineEvent {
     pub seconds: f64,
+    pub staff: usize,
     pub channel: u8,
     pub key: u8,
     pub velocity: u8,
@@ -65,6 +45,7 @@ pub struct StaffTrack {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Timeline {
+    /// One per staff, in score order.
     pub channels: Vec<ChannelSetup>,
     /// Sorted by time; note-offs come before note-ons at the same instant.
     pub events: Vec<TimelineEvent>,
@@ -415,12 +396,14 @@ pub fn build_timeline(score: &Score) -> Timeline {
 
     let mut events = Vec::new();
     let mut tracks = Vec::with_capacity(staves.len());
-    for (staff, performance) in score.staves.iter().zip(&staves) {
-        let channel = ChannelSetup::from_staff(staff).channel;
+    let channels = channel_setups(score);
+    for (staff, performance) in staves.iter().enumerate() {
+        let channel = channels[staff].channel;
         for note in &performance.notes {
             for (tick, velocity) in [(note.start, note.velocity), (note.release, 0)] {
                 events.push(TimelineEvent {
                     seconds: tempo.seconds(tick),
+                    staff,
                     channel,
                     key: note.key,
                     velocity,
@@ -446,7 +429,7 @@ pub fn build_timeline(score: &Score) -> Timeline {
     });
 
     Timeline {
-        channels: score.staves.iter().map(ChannelSetup::from_staff).collect(),
+        channels,
         events,
         duration: tracks.iter().map(|t| t.end_seconds).fold(0.0, f64::max),
         tracks,
@@ -459,7 +442,21 @@ pub fn audition(score: &Score, staff_index: usize, item_index: usize) -> Option<
     // Without endings to follow, every note is reached.
     let performance = perform_staff(staff_index, staff, score, &BTreeMap::new());
     let (keys, velocity) = performance.pitches.get(&item_index)?;
-    Some(Audition::new(ChannelSetup::from_staff(staff), *velocity, keys))
+    Some(Audition::new(channel_setups(score)[staff_index], *velocity, keys))
+}
+
+/// One note on the middle line of the staff, to hear its instrument.
+pub fn audition_instrument(score: &Score, staff_index: usize) -> Option<Audition> {
+    const SNARE: u8 = 38;
+    let staff = score.staves.get(staff_index)?;
+    let setup = channel_setups(score)[staff_index];
+    let key = if setup.sound() == Sound::Drums {
+        SNARE
+    } else {
+        let step = active_clef_at(staff, staff.items.len()).center_diatonic_step();
+        (midi_for_step(step, 0) + staff.transposition as i32).clamp(0, 127) as u8
+    };
+    Some(Audition::new(setup, DEFAULT_VELOCITY, &[key]))
 }
 
 #[cfg(test)]

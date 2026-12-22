@@ -97,6 +97,12 @@
             <rect x="4" y="4" width="8" height="8" rx="1.2" />
           </svg>
         </button>
+        <button id="btn-mixer" class="kc-btn kc-btn-icon" type="button" popovertarget="panel-mixer" title="Mixer: instruments, mute and solo (Ctrl+M)" aria-label="Mixer">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M3.5 2v12M8 2v12M12.5 2v12" />
+            <path d="M1.8 9.5h3.4M6.3 5h3.4M10.8 11h3.4" stroke-width="2.4" />
+          </svg>
+        </button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -162,6 +168,13 @@
         </svg>
       </button>
     </nav>
+
+    <div id="panel-mixer" class="kc-settings kc-mixer" popover aria-label="Mixer">
+      <div id="mixer-staves"></div>
+      <p class="kc-mixer-hint">
+        <kbd class="kc-kbd">F6</kbd> mutes and <kbd class="kc-kbd">Shift+F6</kbd> solos the staff with the cursor
+      </p>
+    </div>
 
     <div id="settings" class="kc-settings" popover aria-label="Settings">
       <label class="kc-setting">
