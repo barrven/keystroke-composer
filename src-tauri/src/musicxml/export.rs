@@ -11,9 +11,9 @@ use crate::model::{
     Staff, StaffItem,
 };
 
-/// Divisions per quarter note. 96 represents every `Duration` exactly, down to a
-/// double-dotted 32nd triplet.
-const DIVISIONS: u32 = 96;
+/// Divisions per quarter note. 192 represents every `Duration` exactly, down to a
+/// double-dotted 64th triplet.
+const DIVISIONS: u32 = 192;
 
 /// Writes a score as an uncompressed MusicXML 4.0 `score-partwise` document.
 pub fn export_musicxml(score: &Score) -> String {
@@ -157,8 +157,8 @@ struct Marks {
     slur_stop: bool,
     tuplet_start: bool,
     tuplet_stop: bool,
-    /// `<beam>` value for the eighth, 16th and 32nd beam.
-    beams: [Option<&'static str>; 3],
+    /// `<beam>` value for the eighth, 16th, 32nd and 64th beam.
+    beams: [Option<&'static str>; 4],
 }
 
 struct PartWriter<'a> {
@@ -168,7 +168,7 @@ struct PartWriter<'a> {
     bar_length: u32,
     accidentals: AccidentalState,
     slurring: bool,
-    beams: HashMap<usize, [Option<&'static str>; 3]>,
+    beams: HashMap<usize, [Option<&'static str>; 4]>,
 }
 
 impl<'a> PartWriter<'a> {
@@ -489,7 +489,7 @@ impl<'a> PartWriter<'a> {
 }
 
 /// `<beam>` values for every beamed item of a staff, by item index.
-fn beam_marks(staff: &Staff) -> HashMap<usize, [Option<&'static str>; 3]> {
+fn beam_marks(staff: &Staff) -> HashMap<usize, [Option<&'static str>; 4]> {
     let mut marks = HashMap::new();
     for group in beamed_items(staff) {
         let has = |at: Option<usize>, level: u8| {
@@ -497,7 +497,7 @@ fn beam_marks(staff: &Staff) -> HashMap<usize, [Option<&'static str>; 3]> {
                 .is_some_and(|&item| staff.items[item].beam_count() > level)
         };
         for (at, &item) in group.iter().enumerate() {
-            let beams = [0, 1, 2].map(|level| {
+            let beams = [0, 1, 2, 3].map(|level| {
                 let before = has(at.checked_sub(1), level);
                 let after = has(Some(at + 1), level);
                 has(Some(at), level).then_some(match (before, after) {
@@ -524,6 +524,7 @@ fn write_note_type(x: &mut Xml, duration: Duration, accidental: Option<Accidenta
             DurationBase::Eighth => "eighth",
             DurationBase::Sixteenth => "16th",
             DurationBase::ThirtySecond => "32nd",
+            DurationBase::SixtyFourth => "64th",
         },
     );
     for _ in 0..duration.dots.min(2) {
@@ -638,6 +639,7 @@ fn divisions(duration: Duration) -> u32 {
         DurationBase::Eighth => DIVISIONS / 2,
         DurationBase::Sixteenth => DIVISIONS / 4,
         DurationBase::ThirtySecond => DIVISIONS / 8,
+        DurationBase::SixtyFourth => DIVISIONS / 16,
     };
     let dotted = match duration.dots {
         0 => base,

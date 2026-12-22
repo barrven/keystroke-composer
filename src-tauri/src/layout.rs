@@ -41,6 +41,7 @@ const REST_QUARTER: &str = "\u{E4E5}";
 const REST_8TH: &str = "\u{E4E6}";
 const REST_16TH: &str = "\u{E4E7}";
 const REST_32ND: &str = "\u{E4E8}";
+const REST_64TH: &str = "\u{E4E9}";
 
 const ART_ACCENT_ABOVE: &str = "\u{E4A0}";
 const ART_ACCENT_BELOW: &str = "\u{E4A1}";
@@ -890,6 +891,7 @@ fn draw_rest(
         DurationBase::Eighth => (REST_8TH, center_y),
         DurationBase::Sixteenth => (REST_16TH, center_y),
         DurationBase::ThirtySecond => (REST_32ND, center_y),
+        DurationBase::SixtyFourth => (REST_64TH, center_y),
     };
     out.push(DrawPrimitive::Text {
         x: cx - 7.0,

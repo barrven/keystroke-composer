@@ -4,7 +4,8 @@ export type DurationBase =
   | "Quarter"
   | "Eighth"
   | "Sixteenth"
-  | "ThirtySecond";
+  | "ThirtySecond"
+  | "SixtyFourth";
 
 export type Accidental =
   | "DoubleFlat"

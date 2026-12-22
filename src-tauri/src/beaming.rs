@@ -11,8 +11,8 @@ use crate::layout::{STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{BeamMode, Duration, DurationBase, NoteEvent, Staff, StaffItem};
 
 /// Ticks per quarter note. The smallest value that keeps every supported duration
-/// (down to a double-dotted triplet 32nd) a whole number.
-const TICKS_PER_QUARTER: u32 = 96;
+/// (down to a double-dotted triplet 64th) a whole number.
+const TICKS_PER_QUARTER: u32 = 192;
 const TICKS_PER_WHOLE: u32 = TICKS_PER_QUARTER * 4;
 
 pub const BEAM_THICKNESS: f32 = STAFF_LINE_SPACING * 0.5;
@@ -47,6 +47,7 @@ fn base_ticks(base: DurationBase) -> u32 {
         DurationBase::Eighth => TICKS_PER_QUARTER / 2,
         DurationBase::Sixteenth => TICKS_PER_QUARTER / 4,
         DurationBase::ThirtySecond => TICKS_PER_QUARTER / 8,
+        DurationBase::SixtyFourth => TICKS_PER_QUARTER / 16,
     }
 }
 
@@ -362,7 +363,7 @@ fn layout_group(
     }
 
     // One numeral per complete triplet: its length is a plain, non-triplet duration again.
-    let plain = base_ticks(DurationBase::ThirtySecond);
+    let plain = base_ticks(DurationBase::SixtyFourth);
     let mut start: Option<usize> = None;
     let mut total = 0;
     for (i, m) in group.iter().enumerate() {
