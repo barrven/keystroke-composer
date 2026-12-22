@@ -186,6 +186,7 @@ fn note_spacing(dur: Duration) -> f32 {
         DurationBase::Eighth => 38.0,
         DurationBase::Sixteenth => 34.0,
         DurationBase::ThirtySecond => 32.0,
+        DurationBase::SixtyFourth => 30.0,
     }
 }
 

@@ -14,18 +14,19 @@ use crate::model::{
 
 /// Internal time unit. Divides evenly by every `Duration` and by common tuplets.
 const TICKS_PER_QUARTER: i64 = 20160;
-/// Differences below this (a 64th note) cannot be written with the durations the AST has.
-const MIN_GAP: i64 = TICKS_PER_QUARTER / 16;
+/// Differences below this (a 128th note) cannot be written with the durations the AST has.
+const MIN_GAP: i64 = TICKS_PER_QUARTER / 32;
 /// Caps any single duration, so a corrupt file cannot expand into millions of rests.
 const MAX_TICKS: i64 = 64 * TICKS_PER_QUARTER;
 
-const DURATION_BASES: [DurationBase; 6] = [
+const DURATION_BASES: [DurationBase; 7] = [
     DurationBase::Whole,
     DurationBase::Half,
     DurationBase::Quarter,
     DurationBase::Eighth,
     DurationBase::Sixteenth,
     DurationBase::ThirtySecond,
+    DurationBase::SixtyFourth,
 ];
 
 /// Reads an uncompressed MusicXML document (UTF-8 or UTF-16).
@@ -906,6 +907,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             "eighth" => Some(DurationBase::Eighth),
             "16th" => Some(DurationBase::Sixteenth),
             "32nd" => Some(DurationBase::ThirtySecond),
+            "64th" => Some(DurationBase::SixtyFourth),
             _ => None,
         };
         let dots = children(node, "dot").count();
@@ -932,8 +934,8 @@ impl<'a, 'l> PartReader<'a, 'l> {
 
         let pieces = decompose(ticks);
         match kind.trim() {
-            "64th" | "128th" | "256th" | "512th" | "1024th" => {
-                self.lost.add("notes shorter than a 32nd (lengthened)")
+            "128th" | "256th" | "512th" | "1024th" => {
+                self.lost.add("notes shorter than a 64th (lengthened)")
             }
             "breve" | "long" | "maxima" => self.lost.add("notes longer than a whole (now tied)"),
             _ if dots > 2 => self.lost.add("triple dots (now tied)"),
@@ -944,7 +946,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         }
         if pieces.is_empty() {
             return vec![Duration {
-                base: DurationBase::ThirtySecond,
+                base: DurationBase::SixtyFourth,
                 dots: 0,
                 triplet: false,
             }];

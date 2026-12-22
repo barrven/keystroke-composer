@@ -21,7 +21,7 @@ impl Rng {
     fn duration(&mut self) -> Duration {
         use DurationBase::*;
         Duration {
-            base: self.pick(&[Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond]),
+            base: self.pick(&[Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth]),
             dots: self.below(3) as u8,
             triplet: self.chance(30),
         }
