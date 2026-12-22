@@ -1,4 +1,5 @@
 use super::*;
+use crate::endings::EndingPasses;
 use crate::model::*;
 
 /// Small deterministic generator, so a failing score can be reproduced from its seed.
@@ -48,6 +49,7 @@ impl Rng {
                 tenuto: self.chance(20),
             },
             beam: self.beam(),
+            grace: false,
         }
     }
 
@@ -55,7 +57,7 @@ impl Rng {
         use BarlineType::*;
         use ClefType::*;
         use DynamicMarking::*;
-        match self.below(20) {
+        match self.below(21) {
             0 => StaffItem::Clef(self.pick(&[Treble, Bass, Alto, Tenor, Percussion])),
             1 => StaffItem::KeySignature(self.below(15) as i8 - 7),
             2 => StaffItem::TimeSignature {
@@ -65,11 +67,12 @@ impl Rng {
             3..=5 => StaffItem::Barline(self.pick(&[
                 Single, Single, Double, RepeatStart, RepeatEnd, Final,
             ])),
-            6..=11 => StaffItem::Note(self.note()),
+            6..=11 => StaffItem::Note(NoteEvent { grace: self.chance(20), ..self.note() }),
             12..=14 => {
+                let grace = self.chance(20);
                 let mut notes: Vec<NoteEvent> = Vec::new();
                 while notes.len() < 2 + self.0 as usize % 2 {
-                    let note = self.note();
+                    let note = NoteEvent { grace, ..self.note() };
                     if notes.iter().all(|n| n.pos != note.pos) {
                         notes.push(note);
                     }
@@ -86,6 +89,10 @@ impl Rng {
                 DiminuendoEnd,
             ])),
             18 => StaffItem::Tempo(1 + self.below(400) as u16),
+            19 => StaffItem::Ending(EndingPasses {
+                numbers: self.below(256) as u8,
+                after_jump: self.chance(20),
+            }),
             _ => StaffItem::Text(
                 self.pick(&["", "dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"])
                     .to_string(),
@@ -257,12 +264,55 @@ fn second_voice_and_second_staff_become_staves() {
 #[test]
 fn names_what_it_cannot_keep() {
     let import = foreign(&format!(
-        "<measure>{START}{}{}<note><grace/><pitch><step>C</step><octave>4</octave></pitch></note>\
+        "<measure>{START}{}{}<note><grace slash=\"yes\"/><pitch><step>C</step><octave>4</octave></pitch></note>\
          <harmony/></measure>",
         note("C5", "").replace("</note>", "<lyric/></note>"),
         note("D5", "").replace("</note>", "<lyric/></note>"),
     ));
-    assert_eq!(import.unsupported, ["lyrics (2)", "grace notes", "chord symbols"]);
+    assert_eq!(import.unsupported, ["lyrics (2)", "slashes through grace notes", "chord symbols"]);
+}
+
+#[test]
+fn grace_notes_take_no_time() {
+    let grace = "<note><grace/><pitch><step>C</step><octave>5</octave></pitch><type>16th</type>\
+        </note>";
+    let import = foreign(&format!("<measure>{START}{grace}{}{}</measure>", note("B4", ""), note("A4", "")));
+    assert!(import.unsupported.is_empty());
+    let staff = &import.score.staves[0];
+    let graces: Vec<_> = notes(staff).iter().map(|n| n.grace).collect();
+    assert_eq!(graces, [true, false, false]);
+    assert_eq!(notes(staff)[0].duration.base, DurationBase::Sixteenth);
+    assert!(crate::spacing::miscounted_bars(staff).is_empty());
+}
+
+#[test]
+fn reads_and_writes_endings() {
+    let import = foreign(&format!(
+        "<measure>{START}{}{}</measure>\
+         <measure><barline location=\"left\"><ending number=\"1, 2\" type=\"start\"/></barline>{}\
+         <barline location=\"right\"><ending number=\"1, 2\" type=\"stop\"/>\
+         <repeat direction=\"backward\"/></barline></measure>\
+         <measure><barline location=\"left\"><ending number=\"3\" type=\"start\"/></barline>{}\
+         </measure>",
+        note("B4", ""),
+        note("A4", ""),
+        note("G4", ""),
+        note("F4", ""),
+    ));
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let items = &import.score.staves[0].items;
+    let endings = items.iter().enumerate().filter_map(|(i, item)| match item {
+        StaffItem::Ending(passes) => Some((i, passes.list())),
+        _ => None,
+    });
+    let endings: Vec<_> = endings.collect();
+    assert_eq!(endings, [(6, "1, 2".to_string()), (9, "3".to_string())]);
+
+    let xml = export_musicxml(&import.score);
+    for kind in ["start", "stop"] {
+        assert!(xml.contains(&format!("<ending number=\"1, 2\" type=\"{kind}\"/>")));
+    }
+    assert!(xml.contains("<ending number=\"3\" type=\"discontinue\"/>"));
 }
 
 #[test]
@@ -342,7 +392,7 @@ fn every_slurred_and_tied_note_of_a_chord_is_kept() {
                     tie,
                     slur,
                     articulations: Articulations::default(),
-                    beam: BeamMode::Auto,
+                    ..NoteEvent::default()
                 })
                 .collect(),
         )

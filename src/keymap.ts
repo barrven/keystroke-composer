@@ -1,3 +1,4 @@
+import type { SignatureKind } from "./signatures";
 import type { EditorCommand } from "./types";
 
 export type KeyAction =
@@ -5,13 +6,19 @@ export type KeyAction =
   | { kind: "new" }
   | { kind: "save"; as: boolean }
   | { kind: "open" }
+  | { kind: "print" }
+  | { kind: "exportPdf" }
   | { kind: "settings" }
+  | { kind: "mixer" }
+  | { kind: "mute" }
+  | { kind: "solo" }
+  | { kind: "signature"; which: SignatureKind }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
 
 /**
  * NoteWorthy-style single-keystroke bindings.
- * Note: `3` selects Quarter duration; `t`/`T` toggles Triplet.
+ * Note: `3` selects Quarter duration; `t` toggles Triplet and `Shift+T` sets the tempo.
  */
 export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   const ctrl = e.ctrlKey || e.metaKey;
@@ -26,8 +33,12 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "save", as: e.shiftKey };
       case "o":
         return { kind: "open" };
+      case "p":
+        return { kind: e.shiftKey ? "exportPdf" : "print" };
       case ",":
         return { kind: "settings" };
+      case "m":
+        return { kind: "mixer" };
       case "n":
         return { kind: "new" };
       case "arrowleft":
@@ -46,6 +57,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   switch (e.key) {
     case "F5":
       return { kind: "play", fromCursor: e.shiftKey };
+    case "F6":
+      return { kind: e.shiftKey ? "solo" : "mute" };
     case "Escape":
       return { kind: "stop" };
     case "ArrowUp":
@@ -86,7 +99,18 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       return { kind: "editor", cmd: { action: "ToggleDot" } };
     case "t":
     case "T":
+      // Shift is checked on its own, so Caps Lock doesn't turn T into Shift+T.
+      if (e.shiftKey) return { kind: "signature", which: "tempo" };
       return { kind: "editor", cmd: { action: "ToggleTriplet" } };
+    case "c":
+    case "C":
+      return { kind: "signature", which: "clef" };
+    case "k":
+    case "K":
+      return { kind: "signature", which: "key" };
+    case "m":
+    case "M":
+      return { kind: "signature", which: "time" };
     case "b":
     case "B":
       return { kind: "editor", cmd: { action: "CycleBeamMode" } };

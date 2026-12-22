@@ -699,7 +699,7 @@ mod tests {
                 tie: false,
                 slur: false,
                 articulations: Articulations::default(),
-                beam: Default::default(),
+                ..Default::default()
             }));
         }
         score

@@ -33,8 +33,10 @@ keystroke-composer/
 ├── vite.config.ts               # Vite bundler config for Tauri v2
 ├── src/                         # Thin Canvas renderer + keyboard input engine
 │   ├── main.ts                  # App bootstrap, input dispatch, RAF loop
+│   ├── print.ts                 # Print view: pages as SVG, drawn by canvas.ts
 │   ├── canvas.ts                # 2D Canvas staff/glyph/cursor renderer
 │   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
+│   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
 │   └── bridge.ts                # Tauri IPC wrapper (with mock fallback for browser dev)
 └── src-tauri/                   # Rust core + Tauri v2 shell
@@ -46,10 +48,15 @@ keystroke-composer/
         ├── model.rs             # Canonical Score / Staff / StaffItem AST
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
+        ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
+        ├── pagination.rs        # Systems and pages for printing & PDF export
+        ├── pdf.rs               # Writes the print view to a PDF file (Windows)
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
-        ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
+        ├── soundfont.rs         # Built-in instruments, unpacked as a score needs them
+        ├── mixer.rs             # Synthesizer channel per staff, mute and solo
+        ├── gm.rs                # General MIDI instrument names
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
         ├── nwc/                 # NoteWorthy import: .nwctxt text and binary .nwc -> Score
         ├── document.rs          # Opens and saves files, picking the format by extension
@@ -93,20 +100,39 @@ npm run tauri build
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second |
 | `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
 | `T` | Triplet toggle |
+| `C` | Clef, from the cursor on |
+| `K` | Key signature, from the start of the bar |
+| `M` | Time signature, from the start of the bar |
+| `Shift+T` | Tempo, from the cursor on |
 | `B` | Cycle beam of the note at the cursor: Auto / Join / Break / Flag |
 | `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle |
 | `;` / `/` | Toggle tie / slur on next note |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
+| `Ctrl+M` | Mixer: instrument, mute and solo of each staff |
+| `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, close the import notice |
-| `Ctrl+,` | Settings, such as hiding the wavy warning on bars with the wrong number of beats |
+| `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
+| `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF (paper size is in Settings) |
+
+## Clef, Key, Time Signature and Tempo
+
+`C`, `K`, `M` and `Shift+T`, or the buttons at the left of the toolbar, each open a small panel. Pick with the arrow keys or type a value such as `6/8`, then press `Enter`; `Esc` closes it. Each panel can also change the start of the score, wherever the cursor is.
+
+- Key and time signatures change on every staff unless you turn off **All staves**. A staff that doesn't reach that bar yet is left alone, and the app says so.
+- Changing a clef keeps the pitch of the notes after it. Changing the key does not add accidentals, so notes follow the new key.
+- Choosing what was already in effect before the cursor removes the change there.
 
 ## Sound
 
-Notes sound as you enter them, and `F5` plays the score. The app generates its own simple piano sound, so nothing needs to be installed. To use a different one, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
+Notes sound as you enter them, and `F5` plays the score. All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not.
+
+To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
+
+The built-in sounds are a reduced [FluidR3 GM](src-tauri/assets/soundfont/LICENSE.txt) by Frank Wen (MIT license), made with `tools/build_soundfont.py`.
 
 ## Files
 

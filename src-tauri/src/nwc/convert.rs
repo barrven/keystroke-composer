@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::endings::EndingPasses;
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem,
@@ -15,13 +16,11 @@ const MAX_POS: i32 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Loss {
     Lyrics,
-    GraceNotes,
     TwoRhythms,
     RestWithNote,
     MixedOctaveClefs,
     OctaveClefs,
     MixedKey,
-    Endings,
     RepeatDirections,
     RepeatCounts,
     BarlineStyles,
@@ -54,13 +53,11 @@ impl Loss {
     fn label(self) -> &'static str {
         match self {
             Loss::Lyrics => "lyrics",
-            Loss::GraceNotes => "grace notes",
             Loss::TwoRhythms => "chords with two rhythms, now the shorter one",
             Loss::RestWithNote => "rests written together with a note",
             Loss::MixedOctaveClefs => "octave clefs mixed with normal ones, now an octave off",
             Loss::OctaveClefs => "the 8 on octave clefs, though the pitch is kept",
             Loss::MixedKey => "non-standard key signatures",
-            Loss::Endings => "1st and 2nd endings",
             Loss::RepeatDirections => "repeat directions such as D.C. al Fine, now plain text",
             Loss::RepeatCounts => "sections repeated more than twice",
             Loss::BarlineStyles => "special barlines, now single or double",
@@ -248,7 +245,7 @@ impl StaffBuilder {
             "SustainPedal" => return losses.add(Loss::PedalMarks),
             "MPC" => return losses.add(Loss::MidiControllers),
             "Instrument" => return losses.add(Loss::InstrumentChanges),
-            "Ending" => return losses.add(Loss::Endings),
+            "Ending" => return self.ending(record),
             "User" => return losses.add(Loss::PluginObjects),
             "Text" | "PerformanceStyle" | "TempoVariance" | "DynamicVariance" if hidden => {
                 return losses.add(Loss::HiddenText)
@@ -422,7 +419,7 @@ impl StaffBuilder {
             return;
         };
         let bar = &self.staff.items[self.bar_start..];
-        let mut timed = (0..bar.len()).filter(|&i| is_timed(&bar[i]));
+        let mut timed = (0..bar.len()).filter(|&i| is_timed(&bar[i]) && !bar[i].is_grace());
         let (Some(index), None) = (timed.next(), timed.next()) else {
             return;
         };
@@ -468,11 +465,7 @@ impl StaffBuilder {
                 length = second;
             }
         }
-        if record.has("Dur", "Grace") {
-            losses.add(Loss::GraceNotes);
-            return Some(());
-        }
-
+        let grace = record.has("Dur", "Grace");
         let mut notes: Vec<NoteEvent> = Vec::new();
         let mut special_heads = false;
         for (pos_key, dur_key) in [("Pos", "Dur"), ("Pos2", "Dur2")] {
@@ -480,6 +473,7 @@ impl StaffBuilder {
                 let head = parse_pos(text)?;
                 special_heads |= head.special;
                 notes.push(NoteEvent {
+                    grace,
                     beam: BeamMode::Auto,
                     pos: head.pos,
                     duration: length,
@@ -646,6 +640,18 @@ impl StaffBuilder {
             _ => return None,
         });
         Some(())
+    }
+
+    /// An `Ending` without numbers only draws the bracket of the last one over another bar.
+    fn ending(&mut self, record: &Record) {
+        let numbers = record.list("Endings").filter_map(|n| n.parse().ok());
+        let passes = EndingPasses {
+            after_jump: record.has("Endings", "D"),
+            ..EndingPasses::from_numbers(numbers)
+        };
+        if !passes.is_empty() {
+            self.push(StaffItem::Ending(passes));
+        }
     }
 
     fn flow(&mut self, record: &Record, losses: &mut Losses) -> Option<()> {

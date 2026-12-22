@@ -12,6 +12,7 @@
 //!   the result for other programs, but not whether it was chosen by hand.
 //! - `slur`: this note is slurred to the next. In a chord each note has its own flag, while the
 //!   `<slur>` elements describe one slur for the whole chord.
+//! - `after-jump`: this ending is also the one to play after a D.C. or D.S.
 //! - `crescendo-end`, `diminuendo-end`: which hairpin a `<wedge type="stop">` ends.
 
 mod export;
@@ -43,6 +44,8 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
     (BeamMode::Flag, "beam-flag"),
 ];
 
+/// An ending that NoteWorthy also plays after a D.C. or D.S.
+const AFTER_JUMP_INSTRUCTION: &str = "after-jump";
 const SLUR_INSTRUCTION: &str = "slur";
 const HAIRPIN_END_INSTRUCTIONS: [(DynamicMarking, &str); 2] = [
     (DynamicMarking::CrescendoEnd, "crescendo-end"),
@@ -102,9 +105,13 @@ impl AccidentalState {
         alter
     }
 
-    /// Call after each complete note, chord or rest.
-    fn finish_event(&mut self) {
-        self.tied = std::mem::take(&mut self.next_tied);
+    /// Call after each complete note, chord or rest. A tie reaches past grace notes.
+    fn finish_event(&mut self, grace: bool) {
+        if grace {
+            self.tied.extend(self.next_tied.drain());
+        } else {
+            self.tied = std::mem::take(&mut self.next_tied);
+        }
     }
 }
 

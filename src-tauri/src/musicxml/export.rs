@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use super::{
-    AccidentalState, AppExtras, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
+    AccidentalState, AppExtras, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
     HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
 };
 use crate::beaming::beamed_items;
+use crate::endings::{ending_spans, EndingSpan};
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem,
@@ -169,6 +170,8 @@ struct PartWriter<'a> {
     accidentals: AccidentalState,
     slurring: bool,
     beams: HashMap<usize, [Option<&'static str>; 4]>,
+    /// Endings by the item index of the barline they reach.
+    endings: HashMap<usize, EndingSpan>,
 }
 
 impl<'a> PartWriter<'a> {
@@ -180,6 +183,7 @@ impl<'a> PartWriter<'a> {
             accidentals: AccidentalState::default(),
             slurring: false,
             beams: beam_marks(staff),
+            endings: ending_spans(&staff.items).into_iter().map(|s| (s.end, s)).collect(),
         }
     }
 
@@ -242,9 +246,17 @@ impl<'a> PartWriter<'a> {
             Some(BarlineType::Final) | Some(BarlineType::RepeatEnd) => Some("light-heavy"),
             _ => None,
         };
-        if let Some(style) = style {
+        let ending = self.endings.get(&(measure.start + measure.items.len()));
+        if style.is_some() || ending.is_some() {
             x.open("barline location=\"right\"");
-            x.leaf("bar-style", style);
+            if let Some(style) = style {
+                x.leaf("bar-style", style);
+            }
+            if let Some(ending) = ending {
+                let kind = if ending.closed { "stop" } else { "discontinue" };
+                let numbers = ending.passes.list();
+                x.empty(&format!("ending number=\"{numbers}\" type=\"{kind}\""));
+            }
             if measure.closing == Some(BarlineType::RepeatEnd) {
                 x.empty("repeat direction=\"backward\"");
             }
@@ -343,7 +355,7 @@ impl<'a> PartWriter<'a> {
                 write_note_type(x, *duration, None);
                 write_notations(x, marks, None);
                 x.close("note");
-                self.accidentals.finish_event();
+                self.accidentals.finish_event(false);
             }
             StaffItem::Dynamic(mark) => write_dynamic(x, *mark),
             StaffItem::Tempo(bpm) => {
@@ -364,6 +376,14 @@ impl<'a> PartWriter<'a> {
                 x.close("direction-type");
                 x.close("direction");
             }
+            StaffItem::Ending(passes) => {
+                x.open("barline location=\"left\"");
+                if passes.after_jump {
+                    x.app_instruction(AFTER_JUMP_INSTRUCTION);
+                }
+                x.empty(&format!("ending number=\"{}\" type=\"start\"", passes.list()));
+                x.close("barline");
+            }
             StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
                 unreachable!("handled by write_attributes")
             }
@@ -372,6 +392,7 @@ impl<'a> PartWriter<'a> {
 
     fn write_notes(&mut self, x: &mut Xml, notes: &[NoteEvent], marks: Marks) {
         // A chord advances by its first note's duration, and the others may not be longer.
+        let grace = notes.first().is_some_and(|n| n.grace);
         let mut notes: Vec<&NoteEvent> = notes.iter().collect();
         notes.sort_by_key(|n| std::cmp::Reverse(divisions(n.duration)));
 
@@ -388,6 +409,9 @@ impl<'a> PartWriter<'a> {
             }
             if note.slur {
                 x.app_instruction(SLUR_INSTRUCTION);
+            }
+            if grace {
+                x.empty("grace");
             }
             if i > 0 {
                 x.empty("chord");
@@ -406,7 +430,9 @@ impl<'a> PartWriter<'a> {
                 x.leaf("octave", &octave);
                 x.close("pitch");
             }
-            x.leaf("duration", &divisions(note.duration).to_string());
+            if !grace {
+                x.leaf("duration", &divisions(note.duration).to_string());
+            }
             if tied_into {
                 x.empty("tie type=\"stop\"");
             }
@@ -424,7 +450,7 @@ impl<'a> PartWriter<'a> {
             write_notations(x, marks, Some((note, tied_into)));
             x.close("note");
         }
-        self.accidentals.finish_event();
+        self.accidentals.finish_event(grace);
     }
 
     fn write_full_bar_rest(&self, x: &mut Xml) {
@@ -459,6 +485,7 @@ impl<'a> PartWriter<'a> {
         let mut group: Option<(usize, u32, u32)> = None; // first index, total, shortest
         for (i, item) in items.iter().enumerate() {
             let duration = match item {
+                _ if item.is_grace() => continue,
                 StaffItem::Note(n) => n.duration,
                 StaffItem::Chord(notes) => match notes.iter().max_by_key(|n| divisions(n.duration)) {
                     Some(n) => n.duration,

@@ -2,6 +2,7 @@ import "@vexflow-fonts/leland/index.css";
 import "@vexflow-fonts/bravura/index.css";
 import "@vexflow-fonts/petaluma/index.css";
 import "./design-system.css";
+import "./print.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -15,11 +16,21 @@ import {
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { basename, createFileActions } from "./files";
 import { mapKeyEvent } from "./keymap";
-import type { BeamMode, EditorFrame, MusicFontId, PlayheadTrack, ThemeMode } from "./types";
+import { createMixerPanel } from "./mixer";
+import { createSignaturePanels } from "./signatures";
+import type {
+  BeamMode,
+  EditorFrame,
+  MusicFontId,
+  PaperSize,
+  PlayheadTrack,
+  ThemeMode,
+} from "./types";
 
 const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
 const BAR_WARNINGS_KEY = "kc.barWarnings";
+const PAPER_KEY = "kc.paper";
 
 const canvas = document.getElementById("score-canvas") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d");
@@ -37,7 +48,7 @@ if (!previewCtx) {
   throw new Error("2D preview canvas context unavailable");
 }
 const pCtx: CanvasRenderingContext2D = previewCtx;
-const clefBadge = document.getElementById("clef-badge")!;
+const clefBadge = document.getElementById("btn-clef")!;
 const clefCanvas = document.getElementById("clef-preview-canvas") as HTMLCanvasElement;
 const clefCtx = clefCanvas.getContext("2d");
 if (!clefCtx) {
@@ -58,6 +69,7 @@ const elSun = document.getElementById("icon-sun")!;
 const elMoon = document.getElementById("icon-moon")!;
 const elSettings = document.getElementById("settings")!;
 const elBarWarnings = document.getElementById("setting-bar-warnings") as HTMLInputElement;
+const elPaper = document.getElementById("setting-paper") as HTMLSelectElement;
 const elToast = document.getElementById("toast")!;
 const elImportNotice = document.getElementById("import-notice")!;
 const elImportNoticeTitle = document.getElementById("import-notice-title")!;
@@ -106,6 +118,12 @@ function loadMusicFont(): MusicFontId {
     return saved;
   }
   return "Leland";
+}
+
+function loadPaper(): PaperSize {
+  const saved = localStorage.getItem(PAPER_KEY);
+  if (saved === "Letter" || saved === "A4") return saved;
+  return /-(US|CA|MX)$/i.test(navigator.language) ? "Letter" : "A4";
 }
 
 function applyTheme(next: ThemeMode): void {
@@ -178,7 +196,7 @@ function updateUI(frame: EditorFrame): void {
   previewWrap.title = `Next note: ${label}`;
   previewCanvas.setAttribute("aria-label", label);
 
-  clefBadge.title = `${s.staff_name} (${s.clef} clef)`;
+  clefBadge.title = `${s.staff_name}: ${s.clef} clef (C to change)`;
   clefCanvas.setAttribute("aria-label", `${s.clef} clef`);
   elPitch.textContent = s.pitch_label;
   elBar.textContent = String(s.bar_number);
@@ -189,6 +207,9 @@ function updateUI(frame: EditorFrame): void {
     btn.disabled = s.beam_mode === null;
     btn.setAttribute("aria-pressed", String(btn.dataset.beam === s.beam_mode));
   }
+  signatures.show(frame);
+  mixer.sync();
+  if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
   elRedo.disabled = !s.can_redo;
   scheduleRender();
@@ -313,7 +334,20 @@ const files = createFileActions({
   frame: () => currentFrame,
   update: updateUI,
   toast: showToast,
+  printSettings: () => ({ paper: elPaper.value as PaperSize, musicFont }),
   showUnsupported: showImportNotice,
+});
+
+const signatures = createSignaturePanels({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
+const mixer = createMixerPanel({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
 });
 
 function wireWindowControls(): void {
@@ -360,6 +394,9 @@ elBarWarnings.addEventListener("change", () => {
   scheduleRender();
 });
 
+elPaper.value = loadPaper();
+elPaper.addEventListener("change", () => localStorage.setItem(PAPER_KEY, elPaper.value));
+
 elSettings.addEventListener("toggle", (e) => {
   if ((e as ToggleEvent).newState === "closed") canvas.focus();
 });
@@ -386,6 +423,16 @@ document.getElementById("btn-open")!.addEventListener("click", () => {
 
 document.getElementById("btn-save")!.addEventListener("click", () => {
   void files.save(false);
+  canvas.focus();
+});
+
+document.getElementById("btn-print")!.addEventListener("click", () => {
+  void files.print();
+  canvas.focus();
+});
+
+document.getElementById("btn-pdf")!.addEventListener("click", () => {
+  void files.exportPdf();
   canvas.focus();
 });
 
@@ -421,8 +468,12 @@ window.addEventListener("pointerdown", () => {
 });
 
 window.addEventListener("keydown", (e) => {
-  // While the settings panel has focus, its controls get the keys (Space toggles, Esc closes).
-  if (elSettings.contains(e.target as Node)) return;
+  // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
+  if (elSettings.contains(e.target as Node) || signatures.owns(e.target)) return;
+  // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
+  if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
+    return;
+  }
 
   if (e.key === "Alt") {
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -451,12 +502,32 @@ window.addEventListener("keydown", (e) => {
     if (!e.repeat) void files.open();
     return;
   }
+  if (action.kind === "print") {
+    if (!e.repeat) void files.print();
+    return;
+  }
+  if (action.kind === "exportPdf") {
+    if (!e.repeat) void files.exportPdf();
+    return;
+  }
   if (action.kind === "new") {
     if (!e.repeat) void files.newScore();
     return;
   }
   if (action.kind === "settings") {
     elSettings.togglePopover();
+    return;
+  }
+  if (action.kind === "mixer") {
+    if (!e.repeat) mixer.toggle();
+    return;
+  }
+  if (action.kind === "mute" || action.kind === "solo") {
+    if (!e.repeat) mixer.toggleCurrent(action.kind, currentFrame?.status.staff_index ?? 0);
+    return;
+  }
+  if (action.kind === "signature") {
+    if (!e.repeat) signatures.toggle(action.which);
     return;
   }
   if (action.kind === "play") {

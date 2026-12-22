@@ -317,6 +317,7 @@ body {
 }
 
 .kc-btn-icon {
+  flex-shrink: 0;
   width: var(--kc-control-h);
   padding: 0;
   justify-content: center;
@@ -608,6 +609,169 @@ body {
 .kc-setting input {
   margin: 0;
   accent-color: var(--kc-accent);
+}
+
+.kc-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+/* ---------- Signature Controls ---------- */
+button.kc-readout {
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.kc-readout:hover {
+  background: var(--kc-bg-surface-hover);
+  border-color: var(--kc-border-strong);
+}
+button.kc-readout:focus-visible {
+  outline: 2px solid var(--kc-accent);
+  outline-offset: 1px;
+}
+.kc-readout-signature {
+  width: 50px;
+  flex: 0 0 50px;
+}
+@media (max-width: 940px) {
+  .kc-readout-pitch,
+  .kc-readout-bar,
+  .kc-readout-signature {
+    width: 44px;
+    flex-basis: 44px;
+  }
+
+  .kc-toolbar {
+    padding: 0 var(--kc-space-2);
+    gap: var(--kc-space-1);
+  }
+
+  .kc-toolbar .kc-group {
+    gap: var(--kc-space-1);
+  }
+
+  /* Printing keeps its shortcuts, Ctrl+P and Ctrl+Shift+P. */
+  #btn-print,
+  #btn-pdf,
+  .kc-toolbar .kc-divider {
+    display: none;
+  }
+}
+.kc-panel {
+  inset: auto;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--kc-radius-md);
+  border: 1px solid var(--kc-border-strong);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  box-shadow: var(--kc-shadow-toast);
+  outline: none;
+}
+.kc-panel:popover-open {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.kc-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kc-choices {
+  display: flex;
+  gap: 3px;
+}
+.kc-choice {
+  min-width: 38px;
+  padding: 6px 8px;
+  border-radius: var(--kc-radius-sm);
+  border: 1px solid var(--kc-border);
+  background: transparent;
+  color: var(--kc-text);
+  font: 500 12px/1.35 var(--kc-font-sans);
+  display: grid;
+  justify-items: center;
+  cursor: pointer;
+}
+.kc-choice span + span {
+  font-size: 10.5px;
+  color: var(--kc-text-muted);
+}
+.kc-choice:hover {
+  background: var(--kc-bg-surface-hover);
+}
+.kc-choice[aria-pressed="true"] {
+  background: var(--kc-accent-soft);
+  border-color: var(--kc-accent-border);
+}
+.kc-choice:focus-visible,
+.kc-input:focus-visible {
+  outline: 2px solid var(--kc-accent);
+  outline-offset: 1px;
+}
+.kc-input {
+  width: 72px;
+  height: var(--kc-control-h);
+  padding: 0 8px;
+  border-radius: var(--kc-radius-sm);
+  border: 1px solid var(--kc-border-strong);
+  background: var(--kc-bg-window);
+  color: var(--kc-text);
+  font: 500 13px var(--kc-font-sans);
+}
+.kc-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--kc-text-muted);
+}
+.kc-error {
+  font-size: 11.5px;
+  color: var(--kc-danger);
+}
+
+/* ---------- Mixer Panel ---------- */
+#mixer-staves {
+  display: grid;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.kc-mixer-row {
+  display: grid;
+  grid-template-columns: 120px 190px auto;
+  align-items: center;
+  gap: 12px;
+}
+.kc-mixer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kc-mixer-instrument {
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--kc-border-strong);
+  border-radius: var(--kc-radius-sm);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  font: inherit;
+}
+.kc-mixer-instrument :is(option, optgroup) {
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+}
+.kc-mixer-hint {
+  margin: 12px 0 0;
+  color: var(--kc-text-muted);
+  font-size: 11.5px;
+}
+#btn-mixer.active {
+  color: var(--kc-accent);
 }
 
 /* ---------- Minimal Scrollbars ---------- */

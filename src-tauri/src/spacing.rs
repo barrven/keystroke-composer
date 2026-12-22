@@ -6,6 +6,7 @@
 
 use crate::beaming::{item_ticks, Meter};
 use crate::model::{Duration, DurationBase, Staff, StaffItem};
+use crate::signatures::items_for_spacing;
 
 pub const BARLINE_ADVANCE: f32 = 26.0;
 /// Least distance between two different moments, even when they are on different staves.
@@ -46,11 +47,12 @@ fn width(items: &[StaffItem]) -> f32 {
 
 /// X position of every item on every staff, plus one trailing insertion slot per staff.
 pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
-    let mut lanes: Vec<Lane> = staves
+    let measured: Vec<Vec<StaffItem>> = staves.iter().map(items_for_spacing).collect();
+    let mut lanes: Vec<Lane> = measured
         .iter()
-        .map(|staff| Lane {
-            items: &staff.items,
-            xs: Vec::with_capacity(staff.items.len() + 1),
+        .map(|items| Lane {
+            items,
+            xs: Vec::with_capacity(items.len() + 1),
             tick: 0,
             end_x: start_x,
             done: false,
@@ -102,7 +104,11 @@ pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
             } else {
                 x - width(tail)
             };
-            lane.place(tail, from);
+            // Grace notes go right before what they lead into, even then.
+            let graces = tail.iter().rev().take_while(|i| i.is_grace()).count();
+            let (marks, graces) = tail.split_at(tail.len() - graces);
+            let marks_end = lane.place(marks, from);
+            lane.place(graces, marks_end.max(x - width(graces)));
             let item = lane.items.get(lane.xs.len());
             lane.xs.push(x);
             match item {
@@ -154,6 +160,7 @@ fn is_barline(item: &StaffItem) -> bool {
 
 fn item_advance(item: &StaffItem) -> f32 {
     match item {
+        _ if item.is_grace() => grace_head_offset(item) + 20.0,
         StaffItem::Clef(_) => 48.0,
         StaffItem::KeySignature(fifths) => {
             if *fifths == 0 {
@@ -172,7 +179,17 @@ fn item_advance(item: &StaffItem) -> f32 {
         StaffItem::Rest(d) => note_spacing(*d),
         StaffItem::Dynamic(_) => 26.0,
         StaffItem::Tempo(_) => 14.0,
+        StaffItem::Ending(_) => 0.0,
         StaffItem::Text(t) => (t.len() as f32 * 6.5).max(22.0),
+    }
+}
+
+/// Distance from a grace note's x to its notehead, leaving room for an accidental.
+pub(crate) fn grace_head_offset(item: &StaffItem) -> f32 {
+    if item.notes().iter().any(|n| n.accidental.is_some()) {
+        11.0
+    } else {
+        2.0
     }
 }
 
@@ -191,7 +208,7 @@ fn note_spacing(dur: Duration) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{BarlineType, ClefType, DynamicMarking, Score};
+    use crate::model::{BarlineType, ClefType, DynamicMarking, NoteEvent, Score};
     use DurationBase::{Eighth, Half, Quarter, Sixteenth, Whole};
 
     const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
@@ -287,6 +304,21 @@ mod tests {
         assert_eq!(xs[0][7], xs[1][11]); // barline
         assert_eq!(xs[0][10], xs[1][13]); // next downbeat
         assert_eq!(xs[2][3], xs[0][3]); // an empty staff waits on beat 1
+    }
+
+    #[test]
+    fn grace_notes_stand_right_before_their_note() {
+        let grace = StaffItem::Note(NoteEvent { grace: true, ..Default::default() });
+        let wide = vec![StaffItem::Text("a wide marking".to_string())];
+        let staves = [
+            staff(&[rests(1, Whole), vec![BAR, grace.clone(), grace], rests(1, Whole)]),
+            staff(&[rests(1, Whole), vec![BAR], wide, rests(1, Whole)]),
+        ];
+        let xs = system_item_xs(&staves, 64.0);
+        assert_no_overlap(&staves, &xs);
+        assert_eq!(xs[0][7], xs[1][6]); // the downbeats still line up
+        assert_eq!(xs[0][7] - xs[0][6], item_advance(&staves[0].items[6]));
+        assert!(miscounted_bars(&staves[0]).is_empty());
     }
 
     #[test]

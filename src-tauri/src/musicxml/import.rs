@@ -3,10 +3,11 @@ use std::collections::{HashMap, HashSet};
 use roxmltree::{Document, Node, ParsingOptions};
 
 use super::{
-    AccidentalState, AppExtras, MusicXmlImport, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
+    AccidentalState, AppExtras, MusicXmlImport, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
     HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
 };
 use crate::beaming::beamed_items;
+use crate::endings::EndingPasses;
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
     MidiPatch, NoteEvent, Score, Staff, StaffItem,
@@ -128,7 +129,6 @@ impl Lost {
             "harmony" => "chord symbols",
             "figured-bass" => "figured bass",
             "notehead" | "notehead-text" => "special noteheads",
-            "ending" => "first and second endings",
             "segno" | "coda" => "segno and coda signs",
             "pedal" => "pedal marks",
             "octave-shift" => "octave lines (8va)",
@@ -258,6 +258,7 @@ struct RawNote {
     beam: BeamMode,
     /// Slurred to the next note, known only for our own files.
     slur: bool,
+    grace: bool,
 }
 
 struct MeasureData<'a> {
@@ -442,12 +443,21 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 "attributes" => self.read_attributes(node, position, &mut data),
                 "direction" => self.read_direction(node, position, &mut data),
                 "barline" => {
-                    if self.read_barline(node, &mut data) {
+                    let ending = self.read_ending(node);
+                    let opens_repeat = self.read_barline(node, &mut data);
+                    if opens_repeat {
                         if first && !self.own && data.events.is_empty() {
                             held_repeat = true;
                         } else {
                             self.push_left_repeat(&mut data);
                         }
+                    }
+                    if let Some(passes) = ending {
+                        data.events.push(Event {
+                            onset: position,
+                            staff: usize::MAX,
+                            kind: EventKind::Item(StaffItem::Ending(passes)),
+                        });
                     }
                 }
                 "sound" => self.read_sound(node, position, 0, true, &mut data),
@@ -605,6 +615,22 @@ impl<'a, 'l> PartReader<'a, 'l> {
         clef
     }
 
+    /// The ending that starts at a barline. Where it stops follows from the repeat signs.
+    fn read_ending(&mut self, barline: Node) -> Option<EndingPasses> {
+        let start = children(barline, "ending").find(|e| e.attribute("type") == Some("start"))?;
+        let numbers = start.attribute("number").unwrap_or_default();
+        let numbers = numbers.split([',', ' ']).filter_map(|n| n.trim().parse().ok());
+        let passes = EndingPasses {
+            after_jump: self.has_instruction(barline, AFTER_JUMP_INSTRUCTION),
+            ..EndingPasses::from_numbers(numbers)
+        };
+        if passes.is_empty() && !self.own {
+            self.lost.add("endings without a number from 1 to 8");
+            return None;
+        }
+        Some(passes)
+    }
+
     /// Reads a barline, returning whether it opens a repeat.
     fn read_barline(&mut self, node: Node, data: &mut MeasureData) -> bool {
         let style = child(node, "bar-style").map(text_of).unwrap_or_default();
@@ -617,8 +643,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                         self.lost.add("repeat counts");
                     }
                 }
-                // One phrase per ending, not one each for its start and stop.
-                "ending" if other.attribute("type") != Some("start") => {}
+                "ending" => {} // see `read_ending`
                 _ => self.lost.add_element(other),
             }
         }
@@ -800,18 +825,23 @@ impl<'a, 'l> PartReader<'a, 'l> {
     }
 
     fn read_note(&mut self, node: Node<'a, 'a>, data: &mut MeasureData<'a>, position: &mut i64) {
-        if child(node, "grace").is_some() {
-            return self.lost.add("grace notes");
+        let grace = child(node, "grace");
+        if grace.is_some_and(|g| g.attribute("slash") == Some("yes")) {
+            self.lost.add("slashes through grace notes");
         }
+        let grace = grace.is_some();
         if child(node, "cue").is_some() {
             self.lost.add("cue-size notes (now full size)");
         }
         if node.attribute("print-object") == Some("no") && child(node, "rest").is_none() {
             self.lost.add("hidden notes (now visible)");
         }
-        let ticks = self.ticks(node);
+        let ticks = if grace { 0 } else { self.ticks(node) };
         let is_chord_tone = child(node, "chord").is_some();
-        let durations = self.read_durations(node, ticks);
+        let mut durations = self.read_durations(node, ticks);
+        if grace {
+            durations.truncate(1);
+        }
 
         let mut starts = Vec::new();
         let mut stops = Vec::new();
@@ -845,7 +875,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         }
         for other in node.children().filter(Node::is_element) {
             match other.tag_name().name() {
-                "chord" | "pitch" | "unpitched" | "rest" | "duration" | "tie" | "cue"
+                "chord" | "grace" | "pitch" | "unpitched" | "rest" | "duration" | "tie" | "cue"
                 | "instrument" | "footnote" | "level" | "voice" | "type" | "dot"
                 | "accidental" | "time-modification" | "stem" | "staff" | "beam" | "notations"
                 | "play" | "listen" => {}
@@ -864,7 +894,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         let mut notes = Vec::new();
         if child(node, "rest").is_none() {
             if let Some(note) = self.read_pitch(node, tie, articulations, durations[0]) {
-                notes.push(note);
+                notes.push(RawNote { grace, ..note });
             }
         }
 
@@ -1006,6 +1036,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         Some(RawNote {
             beam,
             slur,
+            grace: false,
             step,
             alter: alter.round().clamp(-2.0, 2.0) as i8,
             accidental,
@@ -1075,13 +1106,17 @@ impl<'a, 'l> PartReader<'a, 'l> {
                                     StaffItem::Clef(_)
                                         | StaffItem::KeySignature(_)
                                         | StaffItem::TimeSignature { .. }
+                                        | StaffItem::Ending(_)
                                 ))
                     }
                 })
                 .collect();
             // Signs at a given moment come before the note that starts there. The sort is stable,
-            // so everything else keeps its order in the file.
-            events.sort_by_key(|e| (e.onset, matches!(e.kind, EventKind::Timed(_))));
+            // so everything else keeps its order in the file. Our own files are in order already,
+            // and there a sign may stand between a grace note and the note after it.
+            if !self.own {
+                events.sort_by_key(|e| (e.onset, matches!(e.kind, EventKind::Timed(_))));
+            }
 
             let mut position = 0;
             for event in events {
@@ -1190,7 +1225,7 @@ fn push_timed(
 ) {
     if timed.notes.is_empty() {
         items.extend(timed.durations.iter().map(|d| StaffItem::Rest(*d)));
-        state.finish_event();
+        state.finish_event(false);
         return;
     }
     let pieces = timed.durations.len();
@@ -1218,9 +1253,10 @@ fn push_timed(
             slur: raw.slur,
             articulations: raw.articulations,
             beam: raw.beam,
+            grace: raw.grace,
         });
     }
-    state.finish_event();
+    state.finish_event(timed.notes.iter().any(|n| n.grace));
     written.sort_by_key(|n| n.pos);
 
     for (i, duration) in timed.durations.iter().enumerate() {

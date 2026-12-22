@@ -1,5 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EditorCommand, EditorFrame, PlaybackStart, SaveOutcome } from "./types";
+import type {
+  EditorCommand,
+  EditorFrame,
+  InstrumentFamily,
+  MixerStaff,
+  PaperSize,
+  PlaybackStart,
+  PrintJob,
+  SaveOutcome,
+} from "./types";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -27,6 +36,15 @@ export async function openScore(path: string): Promise<EditorFrame> {
   return invoke<EditorFrame>("open_score", { path });
 }
 
+export async function printLayout(paper: PaperSize): Promise<PrintJob> {
+  return invoke<PrintJob>("print_layout", { paper });
+}
+
+/** Saves the prepared print view as a PDF. Returns the path written. */
+export async function exportPdf(path: string, paper: PaperSize): Promise<string> {
+  return invoke<string>("export_pdf", { path, paper });
+}
+
 export async function play(fromCursor: boolean): Promise<PlaybackStart> {
   if (!isTauriRuntime()) {
     throw new Error("Playback requires the Tauri desktop shell (npm run tauri dev).");
@@ -42,6 +60,24 @@ export async function stopPlayback(): Promise<void> {
 /** Seconds from the start of the score, or `null` when nothing is playing. */
 export async function playbackPosition(): Promise<number | null> {
   return invoke<number | null>("playback_position");
+}
+
+export async function getInstruments(): Promise<InstrumentFamily[]> {
+  return isTauriRuntime() ? invoke<InstrumentFamily[]>("get_instruments") : [];
+}
+
+export async function getMixer(): Promise<MixerStaff[]> {
+  return isTauriRuntime() ? invoke<MixerStaff[]>("get_mixer") : [];
+}
+
+/** Mutes or unmutes a staff, or the one with the cursor when `staffIndex` is left out. */
+export async function toggleMute(staffIndex?: number): Promise<MixerStaff[]> {
+  return isTauriRuntime() ? invoke<MixerStaff[]>("toggle_mute", { staffIndex }) : [];
+}
+
+/** Solos or unsolos a staff, or the one with the cursor when `staffIndex` is left out. */
+export async function toggleSolo(staffIndex?: number): Promise<MixerStaff[]> {
+  return isTauriRuntime() ? invoke<MixerStaff[]>("toggle_solo", { staffIndex }) : [];
 }
 
 function fallbackNoticeFrame(): EditorFrame {
@@ -95,6 +131,11 @@ function fallbackNoticeFrame(): EditorFrame {
       accent: false,
       tenuto: false,
       beam_mode: null,
+      key_fifths: 0,
+      time_numerator: 4,
+      time_denominator: 4,
+      tempo_bpm: 120,
+      notice: null,
       dirty: false,
       can_undo: false,
       can_redo: false,

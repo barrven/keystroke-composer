@@ -5,7 +5,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 ## Current State
 
 - **Active Milestone:** Milestone 2 — SoundFont Audio Engine (`rustysynth` + `cpal`)
-- **Status:** Note auditioning, score playback & playhead work; staff mute/solo and a real GM SoundFont remain
+- **Status:** Playback is complete except hairpins: realistic instruments, mixer, auditioning and playhead work
 - **Done:**
   - Read and analyzed `keystroke-composer-spec.md`
   - Established minimal LLM-agnostic doc layout (`AGENTS.md`, `CLAUDE.md` shim, `README.md`, `STATUS.md`)
@@ -20,19 +20,20 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Beat alignment across staves (`spacing.rs`): notes on the same beat share an x, and barlines line up when the staves have the same number of beats before them
   - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the new settings panel (`Ctrl+,`)
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
+  - Built-in General MIDI instruments (`soundfont.rs`) and a mixer panel (`Ctrl+M`, `mixer.rs`, `src/mixer.ts`) with instrument, mute (`F6`) and solo (`Shift+F6`) per staff
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
   - System Open/Save/Save As pickers (`src/files.ts`), unsaved-changes prompts on New, Open and close, and MusicXML (`.musicxml`, `.mxl`) as the default format (`document.rs`, `musicxml/`)
+  - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the settings panel to make room
+  - Printing (`Ctrl+P`) and PDF export (`Ctrl+Shift+P`): `pagination.rs` breaks the score into systems and pages (Letter or A4), `print.ts` shows them as SVG, `pdf.rs` saves the PDF
 - **Subtasks / Backlog:**
+  - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
   - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
   - [ ] **Model gaps that imports lose** — lyrics, grace notes, two rhythms in one chord, 64ths, 1st/2nd endings, D.C./D.S. playback, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
-  - [ ] **Staff mute/solo** — last playback item in spec Milestone 2
-  - [ ] **Tempo control** — playback honors `base_bpm` and tempo items, but nothing in the UI sets them (always 120)
   - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
   - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
-  - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
+  - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
   - [ ] **More MusicXML notation** — grace notes, lyrics, fermatas, first/second endings and other tuplets are dropped on import
-  - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments (its handbook listing says GPL-2; check the license against this repo first)
   - [ ] **Expand theme palettes** using `[data-palette="..."]` overrides in `src/design-system.css`
 
 ## Decisions
@@ -48,7 +49,10 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Semantic color/font tokens across Rust -> Canvas** | `layout.rs` emits semantic tokens (`"ink"`, `"staff"`, `"accent-soft"`, `"smufl"`) resolved by `canvas.ts` against the active theme and font, so switching Light/Dark mode or future color palettes requires zero Rust recomputation. |
 | 2026-12-22 | **Tap `Alt` inserts note (alongside `Enter`)** | Ergonomic thumb trigger near arrow/duration keys. Fires on `keyup` only when no other key, pointer event, or window `blur` occurred, so `Alt+Tab`, `Alt+F4`, `Alt+Enter`, and `AltGr` remain safe. |
 | 2026-12-22 | **Beaming is computed at layout time; only overrides are saved** | `NoteEvent.beam` (`Auto`/`Join`/`Break`/`Flag`, relative to the previous note) is omitted from `.ksc` when `Auto`, so old files open unchanged and `format_version` stays 1. `Join` may cross beats, rests and barlines. |
-| 2026-12-22 | **Built-in SoundFont is synthesized in code** | Gives sound on every machine with no binary asset or third-party license in a public repo. A user file at `<app data>/soundfont.sf2` overrides it until a GM font is bundled. |
+| 2026-12-22 | **FluidR3 GM, reduced to mono and Vorbis, is the built-in SoundFont** | MIT license, so it can ship in a public repo (TimGM6mb is GPL-2). 148 MB becomes 12 MB. `tools/build_soundfont.py` also extends instruments that stopped partway up the keyboard, so no note is silent. |
+| 2026-12-22 | **Instruments are unpacked per score** | Unpacked they take 98 MB. The control thread builds a new synthesizer when a score needs more sounds and swaps it in; the audio callback never loads or frees anything. |
+| 2026-12-22 | **Staves get synthesizer channels afresh, ignoring the saved channel** | Imported staves can share a channel but not an instrument. Saved channel 10 still means drums. Beyond 15 staves, equal sounds share a channel. |
+| 2026-12-22 | **Mute and solo are not saved** | They are for listening, reset on New and Open, and are not undo steps. The instrument is part of the score. |
 | 2026-12-22 | **Accidentals apply to their own line/space until the barline** | Standard notation. The spec 6.3 sample keys them by note letter, which would also alter other octaves. |
 | 2026-12-22 | **Editing the score stops playback** | The timeline is a snapshot, so the playhead would otherwise point at the wrong notes. Moving the cursor does not stop it. |
 | 2026-12-22 | **One playhead per staff; UI polls position at 10 Hz and extrapolates** | Notes now line up by beat, but staves can still be at different places in a repeat. Step times and x positions are sent once, at play. |
@@ -60,14 +64,20 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming, slur flags on each chord note) while other programs ignore it. Only honored when the file's `<software>` is this app. |
 | 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
 | 2026-12-22 | **Extra voices and braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
+| 2026-12-22 | **Key and time signatures apply to the whole bar on all staves; clef and tempo from the cursor** | Matches how they are written. Staves are matched by bar number, and transposing staves get their own written key. |
+| 2026-12-22 | **A clef change keeps pitches; a key change keeps written notes** | A clef only changes how notes are read. Setting the key after entering notes usually means it was forgotten, so no accidentals are added. |
+| 2026-12-22 | **PDF and print share one SVG print view, written by WebView2** | Same engine and drawing code for both, with embedded vector fonts and system fonts for any language. PDF export is Windows only; elsewhere the print dialog can save a PDF. |
 
 ## Learnings / Gotchas
 
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
+- **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` returns. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
+- **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.
 - **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.
 - **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
+- **Hearing the app without a sound card:** an ALSA `file` device over `null` in `~/.asoundrc` records what it plays. `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored` writes instrument samples as WAV.
 - **`rustysynth` needs `opt-level = 3` in dev builds** (set in `Cargo.toml`); unoptimized synthesis risks audible dropouts.
 - **Windows linker shadowing (`MSYS2` vs `MSVC`):** On this machine, `C:\msys64\usr\bin\link.exe` appears ahead of MSVC on `PATH`, causing `rustc` to fail with `0xc0000142` / `NtCreateDirectoryObject`. Load VS 2022 Build Tools first (`"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"`) before running `cargo` / `npm run tauri dev`.
 - **SMuFL codepoints & Bravura metrics:** Until the Bravura font binary and `bravura_metadata.json` are added under `public/fonts/` and `src-tauri/assets/`, the Canvas renderer draws clean fallback primitives/text glyphs so Milestone 1 compiles and renders immediately. Swap to real SMuFL glyphs once assets are bundled.

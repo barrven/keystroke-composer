@@ -2,13 +2,18 @@ pub mod audio;
 pub mod beaming;
 pub mod document;
 pub mod editor;
+pub mod endings;
+pub mod gm;
 pub mod ksc;
 pub mod layout;
 pub mod mixer;
 pub mod model;
 pub mod musicxml;
 pub mod nwc;
+pub mod pagination;
+pub mod pdf;
 pub mod playback;
+pub mod signatures;
 pub mod soundfont;
 pub mod spacing;
 
@@ -19,8 +24,10 @@ use tauri::{Manager, State};
 
 use audio::AudioEngine;
 use editor::{EditorCommand, EditorState, StatusSnapshot};
+use gm::InstrumentFamily;
 use mixer::{channel_setups, Mixer, MixerStaff};
 use layout::{build_layout, build_playhead, LayoutScene, PlayheadTrack};
+use pagination::{paginate, printed_title, PaperSize, PrintLayout};
 
 /// Lock `editor` before `mixer` when both are needed.
 struct AppState {
@@ -188,6 +195,11 @@ fn play(state: State<'_, AppState>, from_cursor: bool) -> Result<PlaybackStart, 
     })
 }
 
+#[tauri::command]
+fn get_instruments() -> Vec<InstrumentFamily> {
+    gm::instrument_families()
+}
+
 /// Instrument, mute and solo of every staff.
 #[tauri::command]
 fn get_mixer(state: State<'_, AppState>) -> Result<Vec<MixerStaff>, String> {
@@ -248,6 +260,37 @@ fn playback_position(state: State<'_, AppState>) -> Option<f64> {
     state.audio.position()
 }
 
+/// The score on pages, for printing and PDF export, and the title to use for them.
+#[derive(Debug, Clone, Serialize)]
+pub struct PrintJob {
+    pub title: String,
+    pub layout: PrintLayout,
+}
+
+#[tauri::command]
+fn print_layout(state: State<'_, AppState>, paper: PaperSize) -> Result<PrintJob, String> {
+    let editor = state
+        .editor
+        .lock()
+        .map_err(|_| "Editor state mutex poisoned".to_string())?;
+    let title = printed_title(&editor.score, editor.file_path.as_deref());
+    let layout = paginate(&editor.score, &title, paper);
+    Ok(PrintJob { title, layout })
+}
+
+/// Saves the pages the frontend has prepared for printing. Returns the path written. Runs off the
+/// main thread, which does the printing.
+#[tauri::command(async)]
+fn export_pdf(
+    window: tauri::WebviewWindow,
+    path: String,
+    paper: PaperSize,
+) -> Result<String, String> {
+    let path = pdf::resolve_pdf_path(&path)?;
+    pdf::write_pdf(&window, &path, paper.points())?;
+    Ok(path)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -267,9 +310,12 @@ pub fn run() {
             apply_command,
             save_score,
             open_score,
+            print_layout,
+            export_pdf,
             play,
             stop_playback,
             playback_position,
+            get_instruments,
             get_mixer,
             toggle_mute,
             toggle_solo

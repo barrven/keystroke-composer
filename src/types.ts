@@ -21,6 +21,14 @@ export type ClefType = "Treble" | "Bass" | "Alto" | "Tenor" | "Percussion";
 export type MusicFontId = "Leland" | "Bravura" | "Petaluma";
 export type ThemeMode = "light" | "dark";
 
+export type PaperSize = "Letter" | "A4";
+
+export type SignatureChange =
+  | { kind: "Clef"; value: ClefType }
+  | { kind: "Key"; value: number }
+  | { kind: "Time"; value: { numerator: number; denominator: number } }
+  | { kind: "Tempo"; value: number };
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -49,6 +57,8 @@ export type EditorCommand =
   | { action: "ToggleTenuto" }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
+  | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }
+  | { action: "SetSignature"; change: SignatureChange; at_start: boolean; all_staves: boolean }
   | { action: "Undo" }
   | { action: "Redo" }
   | { action: "NewScore" };
@@ -113,6 +123,7 @@ export type DrawPrimitive =
       up: boolean;
       flag_count: number;
       color: string;
+      scale: number;
     }
   | {
       type: "Beam";
@@ -123,6 +134,7 @@ export type DrawPrimitive =
       up: boolean;
       thickness: number;
       color: string;
+      scale: number;
     };
 
 export interface LayoutScene {
@@ -132,6 +144,27 @@ export interface LayoutScene {
   primitives: DrawPrimitive[];
   /** Marks at the start of bars with the wrong number of beats. */
   bar_warnings: DrawPrimitive[];
+}
+
+/** Primitives with their own origin and scale: one system, or the text around the music. */
+export interface PrintBlock {
+  x: number;
+  y: number;
+  scale: number;
+  primitives: DrawPrimitive[];
+}
+
+/** A score laid out on pages. All sizes are in points. */
+export interface PrintLayout {
+  width: number;
+  height: number;
+  staff_space: number;
+  pages: { blocks: PrintBlock[] }[];
+}
+
+export interface PrintJob {
+  title: string;
+  layout: PrintLayout;
 }
 
 export interface StatusSnapshot {
@@ -155,6 +188,13 @@ export interface StatusSnapshot {
   accent: boolean;
   tenuto: boolean;
   beam_mode: BeamMode | null;
+  /** Sharps (positive) or flats (negative) of the key at the cursor. */
+  key_fifths: number;
+  time_numerator: number;
+  time_denominator: number;
+  tempo_bpm: number;
+  /** Something the user should know about the last command. */
+  notice: string | null;
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;
@@ -179,6 +219,21 @@ export interface EditorFrame {
   file_path: string | null;
   /** What the opened file has that the score could not keep, such as "lyrics (12)". */
   unsupported: string[];
+}
+
+/** One staff in the mixer panel. */
+export interface MixerStaff {
+  name: string;
+  program: number;
+  drums: boolean;
+  muted: boolean;
+  solo: boolean;
+}
+
+export interface InstrumentFamily {
+  name: string;
+  first_program: number;
+  instruments: string[];
 }
 
 export interface SaveOutcome {

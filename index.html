@@ -50,9 +50,21 @@
         <div id="note-preview-wrap" class="kc-note-preview" title="Selected note preview" aria-live="polite">
           <canvas id="note-preview-canvas" width="96" height="38" aria-label="Quarter note"></canvas>
         </div>
-        <div id="clef-badge" class="kc-readout kc-readout-clef" title="Active clef">
+        <button id="btn-clef" class="kc-readout kc-readout-clef" type="button" popovertarget="panel-clef" title="Clef (C to change)">
           <canvas id="clef-preview-canvas" width="58" height="38" aria-label="Treble clef"></canvas>
-        </div>
+        </button>
+        <button id="btn-key" class="kc-readout kc-readout-signature" type="button" popovertarget="panel-key" title="Key (K to change)">
+          <span class="kc-readout-label">Key</span>
+          <span id="status-key" class="kc-readout-value">C</span>
+        </button>
+        <button id="btn-time" class="kc-readout kc-readout-signature" type="button" popovertarget="panel-time" title="Time signature (M to change)">
+          <span class="kc-readout-label">Time</span>
+          <span id="status-time" class="kc-readout-value">4/4</span>
+        </button>
+        <button id="btn-tempo" class="kc-readout kc-readout-signature" type="button" popovertarget="panel-tempo" title="Tempo in quarter notes per minute (Shift+T to change)">
+          <span class="kc-readout-label">Tempo</span>
+          <span id="status-tempo" class="kc-readout-value">120</span>
+        </button>
         <div id="pitch-badge" class="kc-readout kc-readout-pitch" title="Current cursor pitch">
           <span class="kc-readout-label">Pitch</span>
           <span id="status-pitch" class="kc-readout-value">B4</span>
@@ -85,6 +97,12 @@
             <rect x="4" y="4" width="8" height="8" rx="1.2" />
           </svg>
         </button>
+        <button id="btn-mixer" class="kc-btn kc-btn-icon" type="button" popovertarget="panel-mixer" title="Mixer: instruments, mute and solo (Ctrl+M)" aria-label="Mixer">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M3.5 2v12M8 2v12M12.5 2v12" />
+            <path d="M1.8 9.5h3.4M6.3 5h3.4M10.8 11h3.4" stroke-width="2.4" />
+          </svg>
+        </button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -102,6 +120,14 @@
             <path d="M5 2.5v3.5h5v-3.5M4.5 13.5v-4.5h7v4.5" />
           </svg>
         </button>
+        <button id="btn-print" class="kc-btn kc-btn-icon" type="button" title="Print (Ctrl+P)" aria-label="Print">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 6V2.5h7V6" />
+            <path d="M4.5 11.5H2.5V6h11v5.5h-2" />
+            <path d="M4.5 9.5h7v4h-7Z" />
+          </svg>
+        </button>
+        <button id="btn-pdf" class="kc-btn" type="button" title="Export as PDF (Ctrl+Shift+P)">PDF</button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -119,15 +145,6 @@
             <path d="M10 4l2.5 2.5L10 9" />
           </svg>
         </button>
-      </div>
-
-      <span class="kc-divider" aria-hidden="true"></span>
-
-      <!-- SMuFL Music Font Switcher -->
-      <div class="kc-segmented" role="group" aria-label="Music font">
-        <button class="kc-seg-item" type="button" data-font="Leland" aria-pressed="true" title="Leland (MuseScore Studio modern)">Leland</button>
-        <button class="kc-seg-item" type="button" data-font="Bravura" aria-pressed="false" title="Bravura (Steinberg classic)">Bravura</button>
-        <button class="kc-seg-item" type="button" data-font="Petaluma" aria-pressed="false" title="Petaluma (Jazz / handwritten)">Petaluma</button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -152,11 +169,86 @@
       </button>
     </nav>
 
+    <div id="panel-mixer" class="kc-settings kc-mixer" popover aria-label="Mixer">
+      <div id="mixer-staves"></div>
+      <p class="kc-mixer-hint">
+        <kbd class="kc-kbd">F6</kbd> mutes and <kbd class="kc-kbd">Shift+F6</kbd> solos the staff with the cursor
+      </p>
+    </div>
+
     <div id="settings" class="kc-settings" popover aria-label="Settings">
       <label class="kc-setting">
         <input id="setting-bar-warnings" type="checkbox" autofocus />
         <span>Mark bars with the wrong number of beats</span>
       </label>
+      <div class="kc-setting-row">
+        <span>Music font</span>
+        <div class="kc-segmented" role="group" aria-label="Music font">
+          <button class="kc-seg-item" type="button" data-font="Leland" aria-pressed="true" title="Leland (MuseScore Studio modern)">Leland</button>
+          <button class="kc-seg-item" type="button" data-font="Bravura" aria-pressed="false" title="Bravura (Steinberg classic)">Bravura</button>
+          <button class="kc-seg-item" type="button" data-font="Petaluma" aria-pressed="false" title="Petaluma (Jazz / handwritten)">Petaluma</button>
+        </div>
+      </div>
+      <div class="kc-setting-row">
+        <label for="setting-paper">Paper size</label>
+        <select id="setting-paper">
+          <option value="Letter">Letter</option>
+          <option value="A4">A4</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Signature panels, filled in by src/signatures.ts -->
+    <div id="panel-clef" class="kc-panel" popover tabindex="-1" aria-label="Clef">
+      <div id="clef-choices" class="kc-choices"></div>
+      <div class="kc-place kc-segmented" role="group" aria-label="Where to change it">
+        <button class="kc-seg-item" type="button" data-place="cursor" aria-pressed="true">From the cursor</button>
+        <button class="kc-seg-item" type="button" data-place="start" aria-pressed="false">Start of score</button>
+      </div>
+      <p class="kc-hint">Notes keep their pitch and move to their new lines and spaces.</p>
+    </div>
+    <div id="panel-key" class="kc-panel" popover tabindex="-1" aria-label="Key signature">
+      <div id="key-choices" class="kc-choices"></div>
+      <div class="kc-panel-row">
+      <div class="kc-place kc-segmented" role="group" aria-label="Where to change it">
+        <button class="kc-seg-item" type="button" data-place="cursor" aria-pressed="true">From this bar</button>
+        <button class="kc-seg-item" type="button" data-place="start" aria-pressed="false">Start of score</button>
+      </div>
+      <label class="kc-setting">
+        <input type="checkbox" data-all-staves checked />
+        <span>All staves</span>
+      </label>
+      </div>
+    </div>
+    <div id="panel-time" class="kc-panel" popover tabindex="-1" aria-label="Time signature">
+      <form id="time-form" class="kc-panel-row">
+        <input id="time-input" class="kc-input" type="text" autocomplete="off" aria-label="Time signature" aria-describedby="time-error" />
+        <button class="kc-btn" type="submit">Set</button>
+        <span id="time-error" class="kc-error hidden" role="alert">Type it like 3/4 or 6/8</span>
+      </form>
+      <div id="time-choices" class="kc-choices"></div>
+      <div class="kc-panel-row">
+      <div class="kc-place kc-segmented" role="group" aria-label="Where to change it">
+        <button class="kc-seg-item" type="button" data-place="cursor" aria-pressed="true">From this bar</button>
+        <button class="kc-seg-item" type="button" data-place="start" aria-pressed="false">Start of score</button>
+      </div>
+      <label class="kc-setting">
+        <input type="checkbox" data-all-staves checked />
+        <span>All staves</span>
+      </label>
+      </div>
+    </div>
+    <div id="panel-tempo" class="kc-panel" popover tabindex="-1" aria-label="Tempo">
+      <form id="tempo-form" class="kc-panel-row" novalidate>
+        <label for="tempo-input">Quarter notes per minute</label>
+        <input id="tempo-input" class="kc-input" type="number" min="10" max="400" aria-describedby="tempo-error" />
+        <button class="kc-btn" type="submit">Set</button>
+      </form>
+      <span id="tempo-error" class="kc-error hidden" role="alert">Use a whole number from 10 to 400</span>
+      <div class="kc-place kc-segmented" role="group" aria-label="Where to change it">
+        <button class="kc-seg-item" type="button" data-place="cursor" aria-pressed="true">From the cursor</button>
+        <button class="kc-seg-item" type="button" data-place="start" aria-pressed="false">Start of score</button>
+      </div>
     </div>
 
     <!-- Matte Studio Stage + Floating Engraving Sheet -->
@@ -176,12 +268,13 @@
       <span class="kc-shortcut"><kbd class="kc-kbd">1–6</kbd> Duration</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">7–0</kbd> Accid</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">B</kbd> Beam</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">C</kbd><kbd class="kc-kbd">K</kbd><kbd class="kc-kbd">M</kbd> Clef, key, time</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">PgUp/Dn</kbd> Staff</span>
       <span class="kc-spacer"></span>
       <span class="kc-shortcut"><kbd class="kc-kbd">F5</kbd> Play</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+M</kbd> Mixer</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Esc</kbd> Stop</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+S</kbd> Save</span>
-      <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+O</kbd> Open</span>
     </footer>
 
     <aside id="import-notice" class="kc-notice hidden" aria-labelledby="import-notice-title">
@@ -190,6 +283,7 @@
       <button id="import-notice-close" class="kc-btn" type="button">Close</button>
     </aside>
     <div id="toast" class="kc-toast hidden" role="status"></div>
+    <div id="print-view" aria-hidden="true"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
