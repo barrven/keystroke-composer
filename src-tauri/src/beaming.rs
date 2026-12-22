@@ -192,6 +192,14 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
     groups
 }
 
+/// Item indices of the notes in each beam, in staff order.
+pub fn beamed_items(staff: &Staff) -> Vec<Vec<usize>> {
+    beam_groups(staff)
+        .into_iter()
+        .map(|group| group.into_iter().map(|m| m.item_index).collect())
+        .collect()
+}
+
 /// Stem of a beamed note: fixed by its group instead of by the note alone.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BeamedStem {

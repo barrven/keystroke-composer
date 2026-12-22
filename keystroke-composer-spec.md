@@ -89,7 +89,8 @@ The editor operates around a **persistent staff cursor** (showing horizontal tim
 
 All external formats translate into and out of the canonical `Score` struct via lossless-as-possible adapters:
 
-1. **Native Format (`.ksc`):** Compact, versioned binary format (`bincode` or `postcard` + `zstd`) or human-readable UTF-8 text format for instant load/save and Git friendliness.
+1. **Default Format:** scores are saved as MusicXML (`.musicxml`); see `STATUS.md`. The native `.ksc` below remains supported.
+   **Native Format (`.ksc`):** Compact, versioned binary format (`bincode` or `postcard` + `zstd`) or human-readable UTF-8 text format for instant load/save and Git friendliness.
 2. **NoteWorthy Composer (`.nwctxt` & `.nwc`):**
    * **Phase 1 (`.nwctxt`):** Plain-text line-by-line parser (`!NoteWorthyComposer(2.75)` tokens like `|Note|Dur:4th|Pos:0`). Fast to implement and 100% round-trip exportable.
    * **Phase 2 (`.nwc` binary):** Decompress zlib payload (`[NWZ]` header) and map binary opcodes to the same token stream.

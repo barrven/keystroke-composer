@@ -15,6 +15,9 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-dialog = "2"
+roxmltree = "0.21.3"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 flate2 = "1"
 rustysynth = "1.3"
 cpal = "0.18.2"

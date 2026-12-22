@@ -11,7 +11,7 @@ Single source of truth for AI coding assistants working in this repository (Clau
 ## Architecture Invariants
 
 - **Strict separation of concerns:**
-  - `src-tauri/src/` owns the canonical `Score` AST, editing commands, undo/redo stack, file I/O (`.ksc`, future `.nwctxt`/`.nwc`/`.musicxml`/`.mid`), spatial layout engine, and (Milestone 2+) SoundFont audio engine.
+  - `src-tauri/src/` owns the canonical `Score` AST, editing commands, undo/redo stack, file I/O (`.musicxml` by default, `.mxl`, `.ksc`, `.nwctxt`/`.nwc` import, future `.mid`), spatial layout engine, and (Milestone 2+) SoundFont audio engine.
   - `src/` is a thin **Vanilla TypeScript + HTML5 2D Canvas** client. Do **not** introduce heavy UI frameworks (React, Vue, Svelte, etc.) or duplicate musical/layout rules in TypeScript.
 - **Stream-based AST:** Each `Staff` holds a flat `Vec<StaffItem>` (NoteWorthy-style), not nested measure trees. Resolve diatonic `Pos` relative to the current clef's center line (`0` = center line: Bass D3, Treble B4, Alto C4, Tenor A3).
 - **Keyboard-first editing:** No modal dialogs required during composition. Every core action must be reachable via single keystrokes or simple `Ctrl` chords.

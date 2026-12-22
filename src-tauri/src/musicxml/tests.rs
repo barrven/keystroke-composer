@@ -1,0 +1,344 @@
+use super::*;
+use crate::model::*;
+
+/// Small deterministic generator, so a failing score can be reproduced from its seed.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as usize) % n
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+
+    fn pick<T: Copy>(&mut self, options: &[T]) -> T {
+        options[self.below(options.len())]
+    }
+
+    fn duration(&mut self) -> Duration {
+        use DurationBase::*;
+        Duration {
+            base: self.pick(&[Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond]),
+            dots: self.below(3) as u8,
+            triplet: self.chance(30),
+        }
+    }
+
+    fn beam(&mut self) -> BeamMode {
+        use BeamMode::*;
+        self.pick(&[Auto, Auto, Auto, Join, Break, Flag])
+    }
+
+    fn note(&mut self) -> NoteEvent {
+        use Accidental::*;
+        NoteEvent {
+            pos: self.below(25) as i32 - 12,
+            duration: self.duration(),
+            accidental: self
+                .chance(40)
+                .then(|| self.pick(&[DoubleFlat, Flat, Natural, Sharp, DoubleSharp])),
+            tie: self.chance(25),
+            slur: self.chance(40),
+            articulations: Articulations {
+                staccato: self.chance(20),
+                accent: self.chance(20),
+                tenuto: self.chance(20),
+            },
+            beam: self.beam(),
+        }
+    }
+
+    fn item(&mut self, open_wedge: &mut Option<bool>) -> StaffItem {
+        use BarlineType::*;
+        use ClefType::*;
+        use DynamicMarking::*;
+        match self.below(20) {
+            0 => StaffItem::Clef(self.pick(&[Treble, Bass, Alto, Tenor, Percussion])),
+            1 => StaffItem::KeySignature(self.below(15) as i8 - 7),
+            2 => StaffItem::TimeSignature {
+                numerator: 1 + self.below(12) as u8,
+                denominator: self.pick(&[1, 2, 4, 8, 16]),
+            },
+            3..=5 => StaffItem::Barline(self.pick(&[
+                Single, Single, Double, RepeatStart, RepeatEnd, Final,
+            ])),
+            6..=11 => StaffItem::Note(self.note()),
+            12..=14 => {
+                let mut notes: Vec<NoteEvent> = Vec::new();
+                while notes.len() < 2 + self.0 as usize % 2 {
+                    let mut note = self.note();
+                    // A chord has one slur, which the reader puts on its lowest note.
+                    note.slur = false;
+                    if notes.iter().all(|n| n.pos != note.pos) {
+                        notes.push(note);
+                    }
+                }
+                notes.sort_by_key(|n| n.pos);
+                notes[0].slur = self.chance(40);
+                let mut chord = StaffItem::Chord(notes);
+                chord.set_beam_mode(self.beam());
+                chord
+            }
+            15..=16 => StaffItem::Rest(self.duration()),
+            17 => StaffItem::Dynamic(match open_wedge.take() {
+                Some(true) => CrescendoEnd,
+                Some(false) => DiminuendoEnd,
+                None => match self.below(10) {
+                    0 => {
+                        *open_wedge = Some(true);
+                        CrescendoStart
+                    }
+                    1 => {
+                        *open_wedge = Some(false);
+                        DiminuendoStart
+                    }
+                    n => [Ppp, Pp, P, Mp, Mf, F, Ff, Fff][n - 2],
+                },
+            }),
+            18 => StaffItem::Tempo(1 + self.below(400) as u16),
+            _ => StaffItem::Text(
+                self.pick(&["dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"])
+                    .to_string(),
+            ),
+        }
+    }
+
+    fn score(&mut self) -> Score {
+        let mut score = Score::new_starter();
+        score.metadata.title = self.pick(&["", "Étude <1> & \"2\"", "  spaced  "]).to_string();
+        score.metadata.composer = self.pick(&["", "A. Composer"]).to_string();
+        score.metadata.copyright = self.pick(&["", "© 2026"]).to_string();
+        score.metadata.margin_left = self.below(1000) as f32 / 7.0;
+        score.tempo_map.base_bpm = 1 + self.below(300) as u16;
+        if self.chance(20) {
+            score.tempo_map.changes.push(TempoChange {
+                staff_index: 0,
+                item_index: self.below(9),
+                bpm: 90,
+            });
+        }
+        for staff in &mut score.staves {
+            staff.transposition = self.below(49) as i8 - 24;
+            staff.instrument = MidiPatch {
+                bank: self.below(16384) as u16,
+                program: self.below(128) as u8,
+                channel: self.below(16) as u8,
+                volume: self.below(128) as u8,
+                pan: self.below(128) as u8,
+            };
+            if self.chance(20) {
+                staff.items.clear();
+            }
+            let mut open_wedge = None;
+            for _ in 0..self.below(40) {
+                let item = self.item(&mut open_wedge);
+                staff.items.push(item);
+            }
+        }
+        score
+    }
+}
+
+fn reopen(score: &Score) -> MusicXmlImport {
+    import_musicxml(export_musicxml(score).as_bytes()).expect("our own file reopens")
+}
+
+#[test]
+fn random_scores_survive_a_save_and_reopen() {
+    std::thread::scope(|scope| {
+        for lane in 0..4 {
+            scope.spawn(move || {
+                for seed in (lane..5000).step_by(4) {
+                    let score = Rng(seed).score();
+                    let back = reopen(&score);
+                    assert_eq!(back.score, score, "seed {seed}\n{}", export_musicxml(&score));
+                    assert!(back.unsupported.is_empty(), "seed {seed}: {:?}", back.unsupported);
+                }
+            });
+        }
+    });
+}
+
+/// Writes sample files for checking against the official schema and other readers:
+/// `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored`
+#[test]
+#[ignore]
+fn write_samples() {
+    let dir = std::env::var("KC_SAMPLE_DIR").expect("KC_SAMPLE_DIR");
+    for seed in 0..200 {
+        let path = format!("{dir}/{seed}.musicxml");
+        std::fs::write(path, export_musicxml(&Rng(seed).score())).unwrap();
+    }
+}
+
+/// Wraps measures in a one-part score from some other program.
+fn foreign(measures: &str) -> MusicXmlImport {
+    let xml = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE score-partwise PUBLIC "x" "y">
+        <score-partwise><identification><encoding><software>Other</software></encoding>
+        </identification><part-list><score-part id="P1"><part-name>Flute</part-name></score-part>
+        </part-list><part id="P1">{measures}</part></score-partwise>"#
+    );
+    import_musicxml(xml.as_bytes()).expect("import")
+}
+
+fn note(pitch: &str, body: &str) -> String {
+    let (step, octave) = pitch.split_at(1);
+    let (duration, kind) = (2, "quarter");
+    format!(
+        "<note><pitch><step>{step}</step>{}<octave>{}</octave></pitch>\
+         <duration>{duration}</duration>{body}<type>{kind}</type></note>",
+        if octave.starts_with('#') { "<alter>1</alter>" } else { "" },
+        octave.trim_start_matches('#'),
+    )
+}
+
+const START: &str = "<attributes><divisions>2</divisions><key><fifths>0</fifths></key>\
+    <time><beats>2</beats><beat-type>4</beat-type></time>\
+    <clef><sign>G</sign><line>2</line></clef></attributes>";
+
+fn notes(staff: &Staff) -> Vec<&NoteEvent> {
+    staff
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            StaffItem::Note(n) => Some(n),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn reads_another_programs_file() {
+    let import = foreign(&format!(
+        "<measure number=\"1\"><barline location=\"left\"><repeat direction=\"forward\"/></barline>\
+         {START}{}{}</measure><measure number=\"2\"><note><rest measure=\"yes\"/>\
+         <duration>4</duration></note><barline location=\"right\"><bar-style>light-heavy</bar-style>\
+         <repeat direction=\"backward\"/></barline></measure>",
+        note("B4", ""),
+        note("A#4", ""),
+    ));
+    let staff = &import.score.staves[0];
+    assert_eq!(staff.name, "Flute");
+    let kinds: Vec<_> = staff.items.iter().collect();
+    assert_eq!(kinds[0], &StaffItem::Clef(ClefType::Treble));
+    assert_eq!(kinds[3], &StaffItem::Barline(BarlineType::RepeatStart));
+    // The file leaves out the printed accidental, but the pitch must still sound sharp.
+    assert_eq!(notes(staff)[1].accidental, Some(Accidental::Sharp));
+    assert_eq!(notes(staff)[1].pos, -1);
+    assert_eq!(kinds[6], &StaffItem::Barline(BarlineType::Single));
+    assert!(matches!(kinds[7], StaffItem::Rest(d) if d.base == DurationBase::Half));
+    assert_eq!(kinds[8], &StaffItem::Barline(BarlineType::RepeatEnd));
+}
+
+#[test]
+fn tied_accidentals_cross_the_barline() {
+    let import = foreign(&format!(
+        "<measure>{START}{}{}</measure><measure>{}{}</measure>",
+        note("C5", ""),
+        note("F#4", "<tie type=\"start\"/>"),
+        note("F#4", "<tie type=\"stop\"/>"),
+        note("F4", ""),
+    ));
+    let accidentals: Vec<_> = notes(&import.score.staves[0]).iter().map(|n| n.accidental).collect();
+    assert_eq!(accidentals, [None, Some(Accidental::Sharp), None, None]);
+}
+
+#[test]
+fn second_voice_and_second_staff_become_staves() {
+    let import = foreign(&format!(
+        "<measure>{START}{}{}<backup><duration>4</duration></backup>\
+         <forward><duration>2</duration></forward>{}\
+         <backup><duration>4</duration></backup>{}</measure>",
+        note("C5", "<voice>1</voice>"),
+        note("D5", "<voice>1</voice>"),
+        note("E4", "<voice>2</voice>"),
+        note("C3", "<voice>5</voice>").replace("</note>", "<staff>2</staff></note>"),
+    ));
+    let staves = &import.score.staves;
+    let names: Vec<_> = staves.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Flute", "Flute (voice 2)", "Flute (staff 2)"]);
+    // Voice 2 enters on beat 2, so a rest fills beat 1.
+    let quarter = StaffItem::Rest(Duration::default());
+    assert_eq!(staves[1].items[3], quarter);
+    assert!(matches!(staves[1].items[4], StaffItem::Note(_)));
+    assert_eq!(staves[2].items.iter().filter(|i| **i == quarter).count(), 1);
+}
+
+#[test]
+fn names_what_it_cannot_keep() {
+    let import = foreign(&format!(
+        "<measure>{START}{}{}<note><grace/><pitch><step>C</step><octave>4</octave></pitch></note>\
+         <harmony/></measure>",
+        note("C5", "").replace("</note>", "<lyric/></note>"),
+        note("D5", "").replace("</note>", "<lyric/></note>"),
+    ));
+    assert_eq!(import.unsupported, ["lyrics (2)", "grace notes", "chord symbols"]);
+}
+
+#[test]
+fn unusual_lengths_keep_their_time() {
+    let long = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration>\
+        <type>breve</type></note>";
+    let import = foreign(&format!("<measure>{START}{long}</measure>"));
+    let notes = notes(&import.score.staves[0]);
+    assert_eq!(notes.len(), 2);
+    assert!(notes[0].tie && !notes[1].tie);
+    assert!(notes.iter().all(|n| n.duration.base == DurationBase::Whole));
+}
+
+#[test]
+fn reads_utf16_and_compressed_files() {
+    let score = Rng(3).score();
+    let xml = export_musicxml(&score);
+    let utf16: Vec<u8> = "\u{feff}"
+        .chars()
+        .chain(xml.chars())
+        .collect::<String>()
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert_eq!(import_musicxml(&utf16).unwrap().score, score);
+    let packed = pack_mxl(&xml).unwrap();
+    assert!(packed.len() < xml.len());
+    assert_eq!(unpack_mxl(&packed).unwrap(), xml.as_bytes());
+}
+
+#[test]
+fn bad_files_are_errors() {
+    for bad in ["", "hello", "<html/>", "<score-partwise/>", "<score-timewise/>"] {
+        assert!(import_musicxml(bad.as_bytes()).is_err(), "{bad:?}");
+    }
+    assert!(unpack_mxl(b"not a zip").is_err());
+    // Nonsense values must not panic: release builds abort on panic.
+    let import = foreign(
+        "<measure><attributes><divisions>0</divisions><staves>-4</staves><time><beats>999</beats>\
+         <beat-type>0</beat-type></time></attributes><note><chord/><pitch><step>Q</step>\
+         <octave>1e300</octave><alter>99</alter></pitch><duration>1e99</duration></note>\
+         <backup><duration>NaN</duration></backup><note/></measure>",
+    );
+    assert_eq!(import.score.staves.len(), 1);
+}
+
+#[test]
+fn keeps_another_programs_beams() {
+    let eighth = |beam: &str| {
+        format!(
+            "<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration>\
+             <type>eighth</type>{beam}</note>"
+        )
+    };
+    let import = foreign(&format!(
+        "<measure>{START}{}{}{}{}</measure>",
+        eighth("<beam number=\"1\">begin</beam>"),
+        eighth("<beam number=\"1\">continue</beam>"),
+        eighth("<beam number=\"1\">end</beam>"),
+        eighth(""),
+    ));
+    // The third eighth starts a new beat, and the fourth would join it, so both need an override.
+    let modes: Vec<_> = notes(&import.score.staves[0]).iter().map(|n| n.beam).collect();
+    assert_eq!(modes, [BeamMode::Auto, BeamMode::Auto, BeamMode::Join, BeamMode::Flag]);
+}
