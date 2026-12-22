@@ -7,6 +7,7 @@ use super::{
 };
 use crate::beaming::beamed_items;
 use crate::endings::{ending_spans, EndingSpan};
+use crate::lyrics::Lyric;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem,
@@ -169,6 +170,8 @@ struct PartWriter<'a> {
     bar_length: u32,
     accidentals: AccidentalState,
     slurring: bool,
+    /// Verses whose last syllable ended in a hyphen.
+    open_words: Vec<u8>,
     beams: HashMap<usize, [Option<&'static str>; 4]>,
     /// Endings by the item index of the barline they reach.
     endings: HashMap<usize, EndingSpan>,
@@ -182,6 +185,7 @@ impl<'a> PartWriter<'a> {
             bar_length: 4 * DIVISIONS,
             accidentals: AccidentalState::default(),
             slurring: false,
+            open_words: Vec::new(),
             beams: beam_marks(staff),
             endings: ending_spans(&staff.items).into_iter().map(|s| (s.end, s)).collect(),
         }
@@ -393,6 +397,7 @@ impl<'a> PartWriter<'a> {
     fn write_notes(&mut self, x: &mut Xml, notes: &[NoteEvent], marks: Marks) {
         // A chord advances by its first note's duration, and the others may not be longer.
         let grace = notes.first().is_some_and(|n| n.grace);
+        let mut lyrics = notes.iter().map(|n| &n.lyrics).find(|l| !l.is_empty());
         let mut notes: Vec<&NoteEvent> = notes.iter().collect();
         notes.sort_by_key(|n| std::cmp::Reverse(divisions(n.duration)));
 
@@ -448,9 +453,32 @@ impl<'a> PartWriter<'a> {
                 }
             }
             write_notations(x, marks, Some((note, tied_into)));
+            for lyric in lyrics.take().into_iter().flatten() {
+                self.write_lyric(x, lyric);
+            }
             x.close("note");
         }
         self.accidentals.finish_event(grace);
+    }
+
+    fn write_lyric(&mut self, x: &mut Xml, lyric: &Lyric) {
+        let inside_word = self.open_words.contains(&lyric.verse);
+        self.open_words.retain(|v| *v != lyric.verse);
+        if lyric.hyphen {
+            self.open_words.push(lyric.verse);
+        }
+        x.open(&format!("lyric number=\"{}\"", u32::from(lyric.verse) + 1));
+        x.leaf(
+            "syllabic",
+            match (inside_word, lyric.hyphen) {
+                (false, false) => "single",
+                (false, true) => "begin",
+                (true, true) => "middle",
+                (true, false) => "end",
+            },
+        );
+        x.leaf("text", &lyric.text);
+        x.close("lyric");
     }
 
     fn write_full_bar_rest(&self, x: &mut Xml) {

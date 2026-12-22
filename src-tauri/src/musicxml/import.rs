@@ -8,6 +8,7 @@ use super::{
 };
 use crate::beaming::beamed_items;
 use crate::endings::EndingPasses;
+use crate::lyrics::{Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
     MidiPatch, NoteEvent, Score, Staff, StaffItem,
@@ -125,7 +126,6 @@ impl Lost {
             "technical" => "fingerings and playing techniques",
             "arpeggiate" | "non-arpeggiate" => "arpeggios",
             "glissando" | "slide" => "glissandos and slides",
-            "lyric" => "lyrics",
             "harmony" => "chord symbols",
             "figured-bass" => "figured bass",
             "notehead" | "notehead-text" => "special noteheads",
@@ -235,6 +235,7 @@ struct Timed<'a> {
     notes: Vec<RawNote>,
     slur_starts: Vec<&'a str>,
     slur_stops: Vec<&'a str>,
+    lyrics: Vec<Lyric>,
     beam: FileBeam,
 }
 
@@ -878,7 +879,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 "chord" | "grace" | "pitch" | "unpitched" | "rest" | "duration" | "tie" | "cue"
                 | "instrument" | "footnote" | "level" | "voice" | "type" | "dot"
                 | "accidental" | "time-modification" | "stem" | "staff" | "beam" | "notations"
-                | "play" | "listen" => {}
+                | "lyric" | "play" | "listen" => {}
                 "notehead" if text_of(other).trim() == "normal" => {}
                 _ => self.lost.add_element(other),
             }
@@ -898,6 +899,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             }
         }
 
+        let mut lyrics = self.read_lyrics(node);
         if is_chord_tone {
             let previous = data.events.iter_mut().rev().find_map(|e| match &mut e.kind {
                 EventKind::Timed(t) => Some(t),
@@ -907,6 +909,9 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 timed.notes.append(&mut notes);
                 timed.slur_starts.append(&mut starts);
                 timed.slur_stops.append(&mut stops);
+                if timed.lyrics.is_empty() {
+                    timed.lyrics.append(&mut lyrics);
+                }
                 return;
             }
         }
@@ -920,10 +925,44 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 notes,
                 slur_starts: starts,
                 slur_stops: stops,
+                lyrics,
                 beam,
             }),
         });
         *position += ticks;
+    }
+
+    fn read_lyrics(&mut self, node: Node) -> Vec<Lyric> {
+        let mut lyrics: Vec<Lyric> = Vec::new();
+        for lyric in children(node, "lyric") {
+            // Several texts are syllables of different words sung on one note.
+            let text: Vec<String> = children(lyric, "text").map(|t| clean(t, self.own)).collect();
+            let text = text.join(" ");
+            if text.is_empty() {
+                continue; // only the line after a held word
+            }
+            if child(node, "rest").is_some() {
+                self.lost.add("lyrics on rests");
+                continue;
+            }
+            // Usually a plain number, but names such as "part1verse2" are allowed.
+            let number = lyric.attribute("number").unwrap_or_default();
+            let digits = number.rsplit(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+            let wanted = digits.parse::<usize>().unwrap_or(1).max(1) - 1;
+            let taken = |verse: usize| lyrics.iter().any(|l| usize::from(l.verse) == verse);
+            let Some(verse) = (wanted..MAX_VERSES).find(|&verse| !taken(verse)) else {
+                self.lost.add("lyrics past the 32nd verse");
+                continue;
+            };
+            let syllabic = children(lyric, "syllabic").last().map(text_of).unwrap_or_default();
+            lyrics.push(Lyric {
+                verse: verse as u8,
+                text,
+                hyphen: matches!(syllabic.trim(), "begin" | "middle"),
+            });
+        }
+        lyrics.sort_by_key(|l| l.verse);
+        lyrics
     }
 
     /// Written length of a note or rest. Never empty.
@@ -1254,10 +1293,12 @@ fn push_timed(
             articulations: raw.articulations,
             beam: raw.beam,
             grace: raw.grace,
+            lyrics: Vec::new(),
         });
     }
     state.finish_event(timed.notes.iter().any(|n| n.grace));
     written.sort_by_key(|n| n.pos);
+    written[0].lyrics = timed.lyrics.clone();
 
     for (i, duration) in timed.durations.iter().enumerate() {
         let notes: Vec<NoteEvent> = written
@@ -1270,6 +1311,7 @@ fn push_timed(
                 }
                 if i > 0 {
                     note.accidental = None;
+                    note.lyrics.clear();
                     note.articulations = Articulations::default();
                 }
                 note

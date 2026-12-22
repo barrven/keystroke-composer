@@ -246,8 +246,11 @@ impl Reader<'_> {
                 let block = self.u16()? as usize;
                 if block > 0 {
                     self.skip(2)?;
-                    self.skip(block)?;
-                    out.push(Record::new(&format!("Lyric{i}")));
+                    // Two unknown bytes, then syllables that each end in a zero byte
+                    let syllables = self.take(block)?.get(2..).unwrap_or_default();
+                    let syllables = syllables.split(|&b| b == 0).take_while(|s| !s.is_empty());
+                    let text: Vec<String> = syllables.map(decode_text).collect();
+                    out.push(Record::new(&format!("Lyric{i}")).with("Text", text.join(" ")));
                 }
             }
             self.skip(2)?;

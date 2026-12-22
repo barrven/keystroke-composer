@@ -1,5 +1,6 @@
 use super::*;
 use crate::endings::EndingPasses;
+use crate::lyrics::Lyric;
 use crate::model::*;
 
 /// Small deterministic generator, so a failing score can be reproduced from its seed.
@@ -50,7 +51,19 @@ impl Rng {
             },
             beam: self.beam(),
             grace: false,
+            lyrics: Vec::new(),
         }
+    }
+
+    fn lyrics(&mut self) -> Vec<Lyric> {
+        let mut lyrics = Vec::new();
+        for verse in 0..3 {
+            if self.chance(20) {
+                let text = self.pick(&["la", "1. A", " <b> ", "’Twas", "_"]).to_string();
+                lyrics.push(Lyric { verse, text, hyphen: self.chance(40) });
+            }
+        }
+        lyrics
     }
 
     fn item(&mut self) -> StaffItem {
@@ -67,7 +80,7 @@ impl Rng {
             3..=5 => StaffItem::Barline(self.pick(&[
                 Single, Single, Double, RepeatStart, RepeatEnd, Final,
             ])),
-            6..=11 => StaffItem::Note(NoteEvent { grace: self.chance(20), ..self.note() }),
+            6..=11 => StaffItem::Note(NoteEvent { grace: self.chance(20), lyrics: self.lyrics(), ..self.note() }),
             12..=14 => {
                 let grace = self.chance(20);
                 let mut notes: Vec<NoteEvent> = Vec::new();
@@ -78,6 +91,7 @@ impl Rng {
                     }
                 }
                 notes.sort_by_key(|n| n.pos);
+                notes[0].lyrics = self.lyrics();
                 let mut chord = StaffItem::Chord(notes);
                 chord.set_beam_mode(self.beam());
                 chord
@@ -264,12 +278,12 @@ fn second_voice_and_second_staff_become_staves() {
 #[test]
 fn names_what_it_cannot_keep() {
     let import = foreign(&format!(
-        "<measure>{START}{}{}<note><grace slash=\"yes\"/><pitch><step>C</step><octave>4</octave></pitch></note>\
+        "<measure>{START}{}<note><grace slash=\"yes\"/><pitch><step>C</step><octave>4</octave></pitch></note>\
+         <note><rest/><duration>2</duration><lyric><text>la</text></lyric></note>\
          <harmony/></measure>",
-        note("C5", "").replace("</note>", "<lyric/></note>"),
-        note("D5", "").replace("</note>", "<lyric/></note>"),
+        note("C5", ""),
     ));
-    assert_eq!(import.unsupported, ["lyrics (2)", "slashes through grace notes", "chord symbols"]);
+    assert_eq!(import.unsupported, ["slashes through grace notes", "lyrics on rests", "chord symbols"]);
 }
 
 #[test]
@@ -313,6 +327,26 @@ fn reads_and_writes_endings() {
         assert!(xml.contains(&format!("<ending number=\"1, 2\" type=\"{kind}\"/>")));
     }
     assert!(xml.contains("<ending number=\"3\" type=\"discontinue\"/>"));
+}
+
+#[test]
+fn reads_lyrics() {
+    let lyric = |number: &str, syllabic: &str, text: &str| {
+        format!("<lyric{number}><syllabic>{syllabic}</syllabic><text>{text}</text><extend/></lyric></note>")
+    };
+    let first = lyric(" number=\"part1verse2\"", "begin", "Glo").replace("</note>", "")
+        + &lyric("", "single", " Oh ");
+    let import = foreign(&format!(
+        "<measure>{START}{}{}</measure>",
+        note("C5", "").replace("</note>", &first),
+        note("D5", "").replace("</note>", "<lyric><extend/></lyric></note>"),
+    ));
+    assert!(import.unsupported.is_empty());
+    let staff = &import.score.staves[0];
+    let texts: Vec<_> =
+        notes(staff)[0].lyrics.iter().map(|l| (l.verse, l.text.as_str(), l.hyphen)).collect();
+    assert_eq!(texts, [(0, "Oh", false), (1, "Glo", true)]);
+    assert!(notes(staff)[1].lyrics.is_empty());
 }
 
 #[test]

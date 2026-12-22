@@ -11,7 +11,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::{beamed_items, item_ticks};
-use crate::layout::{draw_system, DrawPrimitive, SystemSlice, STAFF_GAP, STAFF_LINE_SPACING};
+use crate::layout::{draw_system, DrawPrimitive, SystemSlice, STAFF_LINE_SPACING};
+use crate::lyrics::StaffRows;
 use crate::model::{BarlineType, Score, Staff, StaffItem};
 use crate::spacing::system_item_xs;
 
@@ -579,6 +580,7 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
         staves: score.staves.iter().zip(items).map(|(s, i)| with_items(s, i)).collect(),
         tempo_map: score.tempo_map.clone(),
     };
+    let rows = StaffRows::new(&score.staves);
     let draw = |score: &Score, item_ranges: &[Range<usize>], item_xs: &[Vec<f32>]| {
         draw_system(
             score,
@@ -586,6 +588,7 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
                 item_ranges,
                 item_xs,
                 top_y: 0.0,
+                rows: &rows,
                 left: 0.0,
                 right: line.right,
             },
@@ -638,11 +641,12 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
 }
 
 fn draw_staff_names(out: &mut Vec<DrawPrimitive>, staves: &[Staff], indent: f32) {
-    for (i, staff) in staves.iter().enumerate() {
+    let rows = StaffRows::new(staves);
+    for (staff, top) in staves.iter().zip(rows.tops) {
         let name = staff.name.trim();
         if !name.is_empty() {
             let size = fitting_size(name, STAFF_NAME_SIZE, indent - 14.0);
-            let y = i as f32 * STAFF_GAP + 2.0 * STAFF_LINE_SPACING + size * 0.33;
+            let y = top + 2.0 * STAFF_LINE_SPACING + size * 0.33;
             out.push(text(-14.0, y, name, size, "serif", "right"));
         }
     }
