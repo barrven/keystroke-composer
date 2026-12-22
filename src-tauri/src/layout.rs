@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS};
@@ -256,20 +258,19 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let line_end_x = max_x - margin_right;
     let height = (top_y + (score.staves.len() as f32) * STAFF_GAP + 64.0).max(460.0);
 
-    // Subtle system connector bar joining multiple staves
-    if score.staves.len() > 1 {
-        let first_top = top_y;
-        let last_bottom = top_y + ((score.staves.len() - 1) as f32) * STAFF_GAP + 4.0 * STAFF_LINE_SPACING;
-        primitives.push(DrawPrimitive::Line {
-            x1: margin_left,
-            y1: first_top,
-            x2: margin_left,
-            y2: last_bottom,
-            color: "ink".to_string(),
-            width: 1.8,
-        });
-    }
+    let item_ranges: Vec<Range<usize>> = score.staves.iter().map(|s| 0..s.items.len()).collect();
+    primitives.extend(draw_system(
+        score,
+        &SystemSlice {
+            item_ranges: &item_ranges,
+            item_xs: &staff_xs,
+            top_y,
+            left: margin_left,
+            right: line_end_x,
+        },
+    ));
 
+    // What only the editor shows: staff names, warnings and the cursor
     for (staff_idx, staff) in score.staves.iter().enumerate() {
         let staff_top = top_y + (staff_idx as f32) * STAFF_GAP;
         let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
@@ -286,13 +287,115 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             align: "left".to_string(),
         });
 
+        let xs = &staff_xs[staff_idx];
+        for opened_by in miscounted_bars(staff) {
+            let x = match opened_by {
+                None => margin_left + 7.0,
+                // Clear of the repeat dots
+                Some(i) if staff.items[i] == StaffItem::Barline(BarlineType::RepeatStart) => {
+                    xs[i] + 21.0
+                }
+                Some(i) => xs[i] + 15.0,
+            };
+            draw_bar_warning(&mut bar_warnings, x, staff_top);
+        }
+
+        // Persistent cursor indicator on active staff
+        if staff_idx == editor.cursor.staff_index {
+            let cx = xs[editor.cursor.item_index.min(xs.len() - 1)] + 16.0;
+            let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
+
+            // Soft rounded guide pill behind active slot
+            primitives.push(DrawPrimitive::Rect {
+                x: cx - 12.0,
+                y: staff_top - 12.0,
+                w: 24.0,
+                h: (staff_bottom - staff_top) + 24.0,
+                radius: 6.0,
+                fill: Some("accent-soft".to_string()),
+                stroke: Some("accent-border".to_string()),
+            });
+
+            // Ledger lines when cursor sits outside the 5 staff lines
+            draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border");
+
+            // Ghost notehead preview using real SMuFL notehead shape
+            primitives.push(DrawPrimitive::Text {
+                x: cx - 7.5,
+                y: cy,
+                text: match editor.entry.duration.base {
+                    DurationBase::Whole => NOTEHEAD_WHOLE,
+                    DurationBase::Half => NOTEHEAD_HALF,
+                    _ => NOTEHEAD_BLACK,
+                }
+                .to_string(),
+                size: SMUF_EM,
+                color: "accent-ghost".to_string(),
+                font: "smufl".to_string(),
+                align: "left".to_string(),
+            });
+        }
+    }
+
+    LayoutScene {
+        width: max_x,
+        height,
+        staff_space: STAFF_LINE_SPACING,
+        primitives,
+        bar_warnings,
+    }
+}
+
+/// Part of a score to draw as one system. The editor draws everything as a single system; pages
+/// hold several.
+pub(crate) struct SystemSlice<'a> {
+    /// Items to draw on each staff.
+    pub item_ranges: &'a [Range<usize>],
+    /// X of every item on each staff plus the trailing slot, also of items outside the range.
+    pub item_xs: &'a [Vec<f32>],
+    /// Top line of the first staff.
+    pub top_y: f32,
+    pub left: f32,
+    pub right: f32,
+}
+
+/// Draws the staff lines and music of one system, without anything that only the editor shows.
+pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimitive> {
+    let SystemSlice {
+        item_ranges,
+        item_xs,
+        top_y,
+        left,
+        right,
+    } = *slice;
+    let mut primitives = Vec::new();
+
+    // Subtle system connector bar joining multiple staves
+    if score.staves.len() > 1 {
+        let first_top = top_y;
+        let last_bottom = top_y + ((score.staves.len() - 1) as f32) * STAFF_GAP + 4.0 * STAFF_LINE_SPACING;
+        primitives.push(DrawPrimitive::Line {
+            x1: left,
+            y1: first_top,
+            x2: left,
+            y2: last_bottom,
+            color: "ink".to_string(),
+            width: 1.8,
+        });
+    }
+
+    for (staff_idx, staff) in score.staves.iter().enumerate() {
+        let staff_top = top_y + (staff_idx as f32) * STAFF_GAP;
+        let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
+        let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
+
         // 5 crisp staff lines
         for line in 0..5 {
             let ly = staff_top + (line as f32) * STAFF_LINE_SPACING;
             primitives.push(DrawPrimitive::Line {
-                x1: margin_left,
+                x1: left,
                 y1: ly,
-                x2: line_end_x,
+                x2: right,
                 y2: ly,
                 color: "staff".to_string(),
                 width: 1.0,
@@ -301,20 +404,21 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
         // Opening barline
         primitives.push(DrawPrimitive::Line {
-            x1: margin_left,
+            x1: left,
             y1: staff_top,
-            x2: margin_left,
+            x2: left,
             y2: staff_bottom,
             color: "ink".to_string(),
             width: 1.6,
         });
 
-        let xs = &staff_xs[staff_idx];
+        let xs = &item_xs[staff_idx];
         let notehead_xs: Vec<f32> = xs.iter().map(|x| x + 16.0 - NOTEHEAD_HALF_WIDTH).collect();
-        let beams = layout_beams(staff, &notehead_xs, center_y);
+        let range = item_ranges[staff_idx].clone();
+        let beams = layout_beams(staff, range.clone(), &notehead_xs, center_y);
 
         // Draw staff items
-        for (item_idx, item) in staff.items.iter().enumerate() {
+        for (item_idx, item) in staff.items.iter().enumerate().take(range.end).skip(range.start) {
             let x = xs[item_idx];
             match item {
                 StaffItem::Clef(clef) => {
@@ -451,62 +555,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
         }
 
-        for opened_by in miscounted_bars(staff) {
-            let x = match opened_by {
-                None => margin_left + 7.0,
-                // Clear of the repeat dots
-                Some(i) if staff.items[i] == StaffItem::Barline(BarlineType::RepeatStart) => {
-                    xs[i] + 21.0
-                }
-                Some(i) => xs[i] + 15.0,
-            };
-            draw_bar_warning(&mut bar_warnings, x, staff_top);
-        }
-
-        // Persistent cursor indicator on active staff
-        if staff_idx == editor.cursor.staff_index {
-            let cx = xs[editor.cursor.item_index.min(xs.len() - 1)] + 16.0;
-            let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
-
-            // Soft rounded guide pill behind active slot
-            primitives.push(DrawPrimitive::Rect {
-                x: cx - 12.0,
-                y: staff_top - 12.0,
-                w: 24.0,
-                h: (staff_bottom - staff_top) + 24.0,
-                radius: 6.0,
-                fill: Some("accent-soft".to_string()),
-                stroke: Some("accent-border".to_string()),
-            });
-
-            // Ledger lines when cursor sits outside the 5 staff lines
-            draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border");
-
-            // Ghost notehead preview using real SMuFL notehead shape
-            primitives.push(DrawPrimitive::Text {
-                x: cx - 7.5,
-                y: cy,
-                text: match editor.entry.duration.base {
-                    DurationBase::Whole => NOTEHEAD_WHOLE,
-                    DurationBase::Half => NOTEHEAD_HALF,
-                    _ => NOTEHEAD_BLACK,
-                }
-                .to_string(),
-                size: SMUF_EM,
-                color: "accent-ghost".to_string(),
-                font: "smufl".to_string(),
-                align: "left".to_string(),
-            });
-        }
     }
-
-    LayoutScene {
-        width: max_x,
-        height,
-        staff_space: STAFF_LINE_SPACING,
-        primitives,
-        bar_warnings,
-    }
+    primitives
 }
 
 /// Wavy vertical line over the height of a staff, warning about the bar that starts there.
