@@ -4,7 +4,8 @@ export type DurationBase =
   | "Quarter"
   | "Eighth"
   | "Sixteenth"
-  | "ThirtySecond";
+  | "ThirtySecond"
+  | "SixtyFourth";
 
 export type Accidental =
   | "DoubleFlat"
@@ -21,6 +22,12 @@ export type MusicFontId = "Leland" | "Bravura" | "Petaluma";
 export type ThemeMode = "light" | "dark";
 
 export type PaperSize = "Letter" | "A4";
+
+export type SignatureChange =
+  | { kind: "Clef"; value: ClefType }
+  | { kind: "Key"; value: number }
+  | { kind: "Time"; value: { numerator: number; denominator: number } }
+  | { kind: "Tempo"; value: number };
 
 export type EditorCommand =
   | { action: "MoveUp" }
@@ -50,6 +57,7 @@ export type EditorCommand =
   | { action: "ToggleTenuto" }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
+  | { action: "SetSignature"; change: SignatureChange; at_start: boolean; all_staves: boolean }
   | { action: "Undo" }
   | { action: "Redo" }
   | { action: "NewScore" };
@@ -114,6 +122,7 @@ export type DrawPrimitive =
       up: boolean;
       flag_count: number;
       color: string;
+      scale: number;
     }
   | {
       type: "Beam";
@@ -124,6 +133,7 @@ export type DrawPrimitive =
       up: boolean;
       thickness: number;
       color: string;
+      scale: number;
     };
 
 export interface LayoutScene {
@@ -177,6 +187,13 @@ export interface StatusSnapshot {
   accent: boolean;
   tenuto: boolean;
   beam_mode: BeamMode | null;
+  /** Sharps (positive) or flats (negative) of the key at the cursor. */
+  key_fifths: number;
+  time_numerator: number;
+  time_denominator: number;
+  tempo_bpm: number;
+  /** Something the user should know about the last command. */
+  notice: string | null;
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;

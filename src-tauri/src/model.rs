@@ -159,6 +159,12 @@ impl StaffItem {
             .unwrap_or(0)
     }
 
+    /// Grace notes take no time of their own, whatever their written length. All notes of a
+    /// chord share the flag.
+    pub fn is_grace(&self) -> bool {
+        self.notes().first().is_some_and(|n| n.grace)
+    }
+
     pub fn is_beamable(&self) -> bool {
         self.beam_count() > 0
     }
@@ -225,6 +231,7 @@ pub enum DurationBase {
     Eighth,
     Sixteenth,
     ThirtySecond,
+    SixtyFourth,
 }
 
 impl DurationBase {
@@ -236,6 +243,7 @@ impl DurationBase {
             DurationBase::Eighth => "8th",
             DurationBase::Sixteenth => "16th",
             DurationBase::ThirtySecond => "32nd",
+            DurationBase::SixtyFourth => "64th",
         }
     }
 
@@ -244,6 +252,7 @@ impl DurationBase {
             DurationBase::Eighth => 1,
             DurationBase::Sixteenth => 2,
             DurationBase::ThirtySecond => 3,
+            DurationBase::SixtyFourth => 4,
             _ => 0,
         }
     }
@@ -257,6 +266,7 @@ impl DurationBase {
             DurationBase::Eighth => 0.5,
             DurationBase::Sixteenth => 0.25,
             DurationBase::ThirtySecond => 0.125,
+            DurationBase::SixtyFourth => 0.0625,
         }
     }
 }
@@ -332,7 +342,7 @@ pub struct Articulations {
     pub tenuto: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct NoteEvent {
     /// Diatonic steps from center line of active clef (0 = center line, +1 = space above).
     pub pos: i32,
@@ -344,6 +354,13 @@ pub struct NoteEvent {
     /// Manual beaming choice. All notes of a chord share one value.
     #[serde(default, skip_serializing_if = "BeamMode::is_auto")]
     pub beam: BeamMode,
+    /// A small note played just before the next one. See `StaffItem::is_grace`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grace: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 /// How a note (eighth or shorter) connects to the note before it.

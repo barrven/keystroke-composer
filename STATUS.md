@@ -22,14 +22,16 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
   - System Open/Save/Save As pickers (`src/files.ts`), unsaved-changes prompts on New, Open and close, and MusicXML (`.musicxml`, `.mxl`) as the default format (`document.rs`, `musicxml/`)
+  - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the settings panel to make room
+  - Printing (`Ctrl+P`) and PDF export (`Ctrl+Shift+P`): `pagination.rs` breaks the score into systems and pages (Letter or A4), `print.ts` shows them as SVG, `pdf.rs` saves the PDF
 - **Subtasks / Backlog:**
+  - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
   - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
   - [ ] **Model gaps that imports lose** — lyrics, grace notes, two rhythms in one chord, 64ths, 1st/2nd endings, D.C./D.S. playback, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Staff mute/solo** — last playback item in spec Milestone 2
-  - [ ] **Tempo control** — playback honors `base_bpm` and tempo items, but nothing in the UI sets them (always 120)
   - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
   - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
-  - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
+  - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
   - [ ] **More MusicXML notation** — grace notes, lyrics, fermatas, first/second endings and other tuplets are dropped on import
   - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments (its handbook listing says GPL-2; check the license against this repo first)
@@ -60,10 +62,15 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming, slur flags on each chord note) while other programs ignore it. Only honored when the file's `<software>` is this app. |
 | 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
 | 2026-12-22 | **Extra voices and braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
+| 2026-12-22 | **Key and time signatures apply to the whole bar on all staves; clef and tempo from the cursor** | Matches how they are written. Staves are matched by bar number, and transposing staves get their own written key. |
+| 2026-12-22 | **A clef change keeps pitches; a key change keeps written notes** | A clef only changes how notes are read. Setting the key after entering notes usually means it was forgotten, so no accidentals are added. |
+| 2026-12-22 | **PDF and print share one SVG print view, written by WebView2** | Same engine and drawing code for both, with embedded vector fonts and system fonts for any language. PDF export is Windows only; elsewhere the print dialog can save a PDF. |
 
 ## Learnings / Gotchas
 
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
+- **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` returns. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
+- **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.
 - **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.
 - **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.

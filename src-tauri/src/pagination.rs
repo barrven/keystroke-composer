@@ -311,9 +311,14 @@ fn is_barline(item: &StaffItem) -> bool {
     matches!(item, StaffItem::Barline(_))
 }
 
+/// Notes and rests, also grace notes, which take no time.
+fn is_played(item: &StaffItem) -> bool {
+    item.is_grace() || item_ticks(item) > 0
+}
+
 fn has_music(staves: &[Staff], from: &Cut, to: &Cut) -> bool {
     staves.iter().zip(from.iter().zip(to)).any(|(staff, (&a, &b))| {
-        staff.items[a..b].iter().any(|i| is_barline(i) || item_ticks(i) > 0)
+        staff.items[a..b].iter().any(|i| is_barline(i) || is_played(i))
     })
 }
 
@@ -345,7 +350,7 @@ fn opening(staff: &Staff, start: usize) -> Opening {
             StaffItem::KeySignature(_) => key = Some(item),
             StaffItem::TimeSignature { .. } => time = Some(item),
             StaffItem::Barline(BarlineType::RepeatStart) if repeat.is_none() => repeat = Some(item),
-            _ if is_barline(item) || item_ticks(item) > 0 => break,
+            _ if is_barline(item) || is_played(item) => break,
             _ => others.push(item),
         }
         resume += 1;
@@ -685,11 +690,7 @@ mod tests {
                 base,
                 ..Default::default()
             },
-            accidental: None,
-            tie: false,
-            slur: false,
-            articulations: Default::default(),
-            beam: BeamMode::Auto,
+            ..Default::default()
         })
     }
 
@@ -801,6 +802,15 @@ mod tests {
         assert_eq!(start.items, expected);
         assert_eq!(start.resume, 11);
         assert_eq!(bar_number(&score.staves[0], start.resume), 2);
+    }
+
+    #[test]
+    fn grace_notes_at_the_start_of_a_line_stay_with_the_music() {
+        let mut score = piano(2);
+        let grace = StaffItem::Note(NoteEvent { grace: true, ..Default::default() });
+        score.staves[0].items.insert(8, grace);
+        assert_eq!(possible_breaks(&score.staves)[1], vec![8, 5]);
+        assert_eq!(opening(&score.staves[0], 8).resume, 8);
     }
 
     #[test]

@@ -16,6 +16,7 @@ import {
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { basename, createFileActions } from "./files";
 import { mapKeyEvent } from "./keymap";
+import { createSignaturePanels } from "./signatures";
 import type {
   BeamMode,
   EditorFrame,
@@ -46,7 +47,7 @@ if (!previewCtx) {
   throw new Error("2D preview canvas context unavailable");
 }
 const pCtx: CanvasRenderingContext2D = previewCtx;
-const clefBadge = document.getElementById("clef-badge")!;
+const clefBadge = document.getElementById("btn-clef")!;
 const clefCanvas = document.getElementById("clef-preview-canvas") as HTMLCanvasElement;
 const clefCtx = clefCanvas.getContext("2d");
 if (!clefCtx) {
@@ -194,7 +195,7 @@ function updateUI(frame: EditorFrame): void {
   previewWrap.title = `Next note: ${label}`;
   previewCanvas.setAttribute("aria-label", label);
 
-  clefBadge.title = `${s.staff_name} (${s.clef} clef)`;
+  clefBadge.title = `${s.staff_name}: ${s.clef} clef (C to change)`;
   clefCanvas.setAttribute("aria-label", `${s.clef} clef`);
   elPitch.textContent = s.pitch_label;
   elBar.textContent = String(s.bar_number);
@@ -205,6 +206,8 @@ function updateUI(frame: EditorFrame): void {
     btn.disabled = s.beam_mode === null;
     btn.setAttribute("aria-pressed", String(btn.dataset.beam === s.beam_mode));
   }
+  signatures.show(frame);
+  if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
   elRedo.disabled = !s.can_redo;
   scheduleRender();
@@ -333,6 +336,12 @@ const files = createFileActions({
   showUnsupported: showImportNotice,
 });
 
+const signatures = createSignaturePanels({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
 function wireWindowControls(): void {
   if (!isTauriRuntime()) return;
   const win = getCurrentWindow();
@@ -451,8 +460,8 @@ window.addEventListener("pointerdown", () => {
 });
 
 window.addEventListener("keydown", (e) => {
-  // While the settings panel has focus, its controls get the keys (Space toggles, Esc closes).
-  if (elSettings.contains(e.target as Node)) return;
+  // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
+  if (elSettings.contains(e.target as Node) || signatures.owns(e.target)) return;
 
   if (e.key === "Alt") {
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -495,6 +504,10 @@ window.addEventListener("keydown", (e) => {
   }
   if (action.kind === "settings") {
     elSettings.togglePopover();
+    return;
+  }
+  if (action.kind === "signature") {
+    if (!e.repeat) signatures.toggle(action.which);
     return;
   }
   if (action.kind === "play") {

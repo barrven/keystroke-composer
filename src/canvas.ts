@@ -25,12 +25,14 @@ const FLAG_UP: Record<number, string> = {
   1: "\u{E240}",
   2: "\u{E242}",
   3: "\u{E244}",
+  4: "\u{E246}",
 };
 
 const FLAG_DOWN: Record<number, string> = {
   1: "\u{E241}",
   2: "\u{E243}",
   3: "\u{E245}",
+  4: "\u{E247}",
 };
 
 const NOTEHEAD_WHOLE = "\u{E0A2}";
@@ -345,8 +347,9 @@ function drawPrimitive(
       break;
     }
     case "NoteStem": {
-      const stemW = stemWidth(metrics, staffSpace);
-      const sx = stemCenterX(p.notehead_x, p.up, metrics, staffSpace);
+      const space = staffSpace * p.scale;
+      const stemW = stemWidth(metrics, space);
+      const sx = stemCenterX(p.notehead_x, p.up, metrics, space);
       const color = resolveColor(p.color, palette);
 
       ctx.beginPath();
@@ -361,7 +364,7 @@ function drawPrimitive(
         const flag = (p.up ? FLAG_UP : FLAG_DOWN)[p.flag_count];
         if (flag) {
           ctx.fillStyle = color;
-          ctx.font = resolveFont("smufl", staffSpace * 4, musicFont);
+          ctx.font = resolveFont("smufl", space * 4, musicFont);
           ctx.textAlign = "left";
           ctx.textBaseline = "alphabetic";
           ctx.fillText(flag, sx - stemW * 0.5, p.y_end);
@@ -370,9 +373,10 @@ function drawPrimitive(
       break;
     }
     case "Beam": {
-      const halfStem = stemWidth(metrics, staffSpace) * 0.5;
-      const left = stemCenterX(p.x1, p.up, metrics, staffSpace) - halfStem;
-      const right = stemCenterX(p.x2, p.up, metrics, staffSpace) + halfStem;
+      const space = staffSpace * p.scale;
+      const halfStem = stemWidth(metrics, space) * 0.5;
+      const left = stemCenterX(p.x1, p.up, metrics, space) - halfStem;
+      const right = stemCenterX(p.x2, p.up, metrics, space) + halfStem;
       const inward = p.up ? p.thickness : -p.thickness;
 
       ctx.beginPath();
@@ -474,7 +478,9 @@ export function renderNotePreview(
         ? 2
         : status.duration_base === "ThirtySecond"
           ? 3
-          : 0;
+          : status.duration_base === "SixtyFourth"
+            ? 4
+            : 0;
 
   let dotStartX = noteheadX + (isWhole ? 14 : metrics.stemUpSeX * staffSpace + 4);
   if (!isWhole) {

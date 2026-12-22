@@ -9,11 +9,13 @@ use crate::model::{
     DynamicMarking, NoteEvent, Score, Staff, StaffItem,
 };
 
-/// Ticks per quarter note. Divisible enough that every dotted/triplet 32nd is a whole tick count.
+/// Ticks per quarter note. Divisible enough that every dotted/triplet 64th is a whole tick count.
 const TICKS_PER_QUARTER: u64 = 960;
 /// Velocity before any dynamic marking is reached (mezzo-forte).
 const DEFAULT_VELOCITY: u8 = 79;
 const ACCENT_BOOST: u8 = 20;
+/// Longest a grace note sounds (a 32nd). Several, or ones next to a short note, get less.
+const GRACE_TICKS: u64 = TICKS_PER_QUARTER / 8;
 
 /// Channel state sent before any note sounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +122,7 @@ pub fn duration_ticks(d: Duration) -> u64 {
         DurationBase::Eighth => TICKS_PER_QUARTER / 2,
         DurationBase::Sixteenth => TICKS_PER_QUARTER / 4,
         DurationBase::ThirtySecond => TICKS_PER_QUARTER / 8,
+        DurationBase::SixtyFourth => TICKS_PER_QUARTER / 16,
     };
     let dotted = match d.dots {
         0 => base,
@@ -196,6 +199,46 @@ struct StaffPerformance {
     end: u64,
 }
 
+/// Grace notes that have been reached but not given a time yet.
+#[derive(Default)]
+struct PendingGraces {
+    /// Indices into `StaffPerformance::notes` and `StaffPerformance::steps` of each one.
+    items: Vec<(Vec<usize>, usize)>,
+}
+
+impl PendingGraces {
+    /// Total time to take from a neighbour that lasts `available` ticks.
+    fn length(&self, available: u64) -> u64 {
+        let count = self.items.len() as u64;
+        count * GRACE_TICKS.min(available / 2 / count.max(1))
+    }
+
+    /// Spreads the grace notes evenly over the `length` ticks from `start`.
+    fn place(&mut self, out: &mut StaffPerformance, start: u64, length: u64) {
+        let each = length / (self.items.len() as u64).max(1);
+        for (i, (notes, step)) in self.items.drain(..).enumerate() {
+            let from = start + i as u64 * each;
+            out.steps[step].0 = from;
+            for note in notes {
+                let note = &mut out.notes[note];
+                (note.start, note.end, note.release) = (from, from + each, from + each);
+            }
+        }
+    }
+
+    /// Fits grace notes that end a bar into the end of the item before them.
+    fn place_before(&mut self, out: &mut StaffPerformance, bar_end: u64, previous: Option<u64>) {
+        if let (Some(start), false) = (previous, self.items.is_empty()) {
+            let length = self.length(bar_end - start);
+            let from = bar_end - length;
+            for note in out.notes.iter_mut().rev().take_while(|n| n.end >= bar_end) {
+                note.release = note.release.min(from);
+            }
+            self.place(out, from, length);
+        }
+    }
+}
+
 fn release_tick(note: &NoteEvent, start: u64, end: u64) -> u64 {
     let len = end - start;
     let sounding = if note.articulations.staccato {
@@ -232,6 +275,9 @@ fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerfo
     let mut measure_accidentals: HashMap<i32, i8> = HashMap::new();
     // Notes waiting for a tied partner: diatonic step -> (index in `out.notes`, alteration).
     let mut open_ties: HashMap<i32, (usize, i8)> = HashMap::new();
+    let mut graces = PendingGraces::default();
+    // Where the last note or rest of the current bar starts.
+    let mut previous = None;
 
     for index in performance_order(&staff.items) {
         for change in &score.tempo_map.changes {
@@ -243,6 +289,7 @@ fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerfo
         let notes: &[NoteEvent] = match &staff.items[index] {
             StaffItem::Barline(_) => {
                 measure_accidentals.clear();
+                graces.place_before(&mut out, tick, previous.take());
                 continue;
             }
             StaffItem::Tempo(bpm) => {
@@ -255,8 +302,12 @@ fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerfo
             }
             StaffItem::Rest(d) => {
                 open_ties.clear();
-                out.steps.push((tick, index));
-                tick += duration_ticks(*d);
+                let length = duration_ticks(*d);
+                let start = tick + graces.length(length);
+                graces.place(&mut out, tick, start - tick);
+                out.steps.push((start, index));
+                previous = Some(start);
+                tick += length;
                 continue;
             }
             StaffItem::Note(n) => std::slice::from_ref(n),
@@ -265,10 +316,20 @@ fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerfo
         };
 
         // A chord shares one stem, so its first notehead sets the duration (as in `layout.rs`).
-        let end = tick + duration_ticks(notes[0].duration);
-        let mut next_ties = HashMap::new();
+        let grace = notes[0].grace;
+        // A grace note's times are placeholders until the note it leads into is known.
+        let length = duration_ticks(notes[0].duration);
+        let (start, end) = if grace {
+            (tick, tick)
+        } else {
+            let start = tick + graces.length(length);
+            graces.place(&mut out, tick, start - tick);
+            (start, tick + length)
+        };
+        let mut next_ties = if grace { open_ties.clone() } else { HashMap::new() };
+        let mut own_notes = Vec::new();
         let mut keys = Vec::with_capacity(notes.len());
-        out.steps.push((tick, index));
+        out.steps.push((start, index));
 
         for note in notes {
             let step = clef.center_diatonic_step() + note.pos;
@@ -293,18 +354,19 @@ fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerfo
             let note_index = match tied {
                 Some((i, _)) => {
                     out.notes[i].end = end;
-                    out.notes[i].release = release_tick(note, tick, end);
+                    out.notes[i].release = release_tick(note, start, end);
                     i
                 }
                 None => {
                     let boost = if note.articulations.accent { ACCENT_BOOST } else { 0 };
                     out.notes.push(SoundingNote {
-                        start: tick,
+                        start,
                         end,
-                        release: release_tick(note, tick, end),
+                        release: release_tick(note, start, end),
                         key: midi,
                         velocity: (level + boost).min(127),
                     });
+                    own_notes.push(out.notes.len() - 1);
                     out.notes.len() - 1
                 }
             };
@@ -314,8 +376,18 @@ fn perform_staff(staff_index: usize, staff: &Staff, score: &Score) -> StaffPerfo
         }
         out.pitches.entry(index).or_insert((keys, level));
         open_ties = next_ties;
-        tick = end;
+        if grace {
+            graces.items.push((own_notes, out.steps.len() - 1));
+        } else {
+            previous = Some(start);
+            tick = end;
+        }
     }
+    graces.place_before(&mut out, tick, previous);
+    // Nothing on either side to take time from
+    let left = graces.items.len() as u64 * GRACE_TICKS;
+    graces.place(&mut out, tick, left);
+    tick += left;
     out.end = tick;
     out
 }
@@ -419,7 +491,7 @@ mod tests {
             tie: false,
             slur: false,
             articulations: Articulations::default(),
-            beam: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -451,6 +523,60 @@ mod tests {
             .filter(|e| e.velocity > 0)
             .map(|e| ((e.seconds * 1000.0).round() / 1000.0, e.key))
             .collect()
+    }
+
+    fn grace(pos: i32) -> StaffItem {
+        StaffItem::Note(NoteEvent { grace: true, ..note(pos) })
+    }
+
+    #[test]
+    fn grace_notes_take_their_time_from_the_next_note() {
+        let t = build_timeline(&treble(vec![
+            StaffItem::Note(note(0)),
+            grace(1),
+            grace(2),
+            StaffItem::Note(note(0)),
+            StaffItem::Note(note(0)),
+        ]));
+        // A 32nd is 0.0625 s at 120 BPM.
+        let times: Vec<f64> = note_ons(&t).iter().map(|n| n.0).collect();
+        assert_eq!(times, vec![0.0, 0.5, 0.563, 0.625, 1.0]);
+        assert!((t.duration - 1.5).abs() < 1e-9);
+        let steps: Vec<usize> = t.tracks[0].steps.iter().map(|s| s.item_index).collect();
+        assert_eq!(steps, vec![3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn grace_notes_never_take_more_than_half_a_note() {
+        let short = Duration { base: DurationBase::Sixteenth, ..Default::default() };
+        let mut items = vec![grace(1); 4];
+        items.push(StaffItem::Note(NoteEvent { duration: short, ..note(0) }));
+        let t = build_timeline(&treble(items));
+        assert_eq!(note_ons(&t).last(), Some(&(0.063, 71)));
+        assert!((t.duration - 0.125).abs() < 1e-9);
+    }
+
+    #[test]
+    fn grace_notes_at_the_end_of_a_bar_sound_before_the_barline() {
+        for ending in [vec![bar(), StaffItem::Note(note(0))], vec![]] {
+            let mut items = vec![StaffItem::Note(note(0)), grace(1)];
+            items.extend(ending);
+            let t = build_timeline(&treble(items));
+            assert_eq!(note_ons(&t)[1], (0.438, 72));
+            let first_off = t.events.iter().find(|e| e.velocity == 0).unwrap();
+            assert!((first_off.seconds - 0.4375).abs() < 1e-9);
+        }
+        assert_eq!(note_ons(&build_timeline(&treble(vec![grace(1)]))), vec![(0.0, 72)]);
+    }
+
+    #[test]
+    fn a_tie_reaches_past_grace_notes() {
+        let t = build_timeline(&treble(vec![
+            StaffItem::Note(tied(note(0))),
+            grace(1),
+            StaffItem::Note(note(0)),
+        ]));
+        assert_eq!(note_ons(&t).len(), 2);
     }
 
     #[test]

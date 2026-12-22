@@ -15,10 +15,8 @@ const MAX_POS: i32 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Loss {
     Lyrics,
-    GraceNotes,
     TwoRhythms,
     RestWithNote,
-    ShortNotes,
     MixedOctaveClefs,
     OctaveClefs,
     MixedKey,
@@ -55,10 +53,8 @@ impl Loss {
     fn label(self) -> &'static str {
         match self {
             Loss::Lyrics => "lyrics",
-            Loss::GraceNotes => "grace notes",
             Loss::TwoRhythms => "chords with two rhythms, now the shorter one",
             Loss::RestWithNote => "rests written together with a note",
-            Loss::ShortNotes => "64th notes, now 32nds, so their bars run long",
             Loss::MixedOctaveClefs => "octave clefs mixed with normal ones, now an octave off",
             Loss::OctaveClefs => "the 8 on octave clefs, though the pitch is kept",
             Loss::MixedKey => "non-standard key signatures",
@@ -424,7 +420,7 @@ impl StaffBuilder {
             return;
         };
         let bar = &self.staff.items[self.bar_start..];
-        let mut timed = (0..bar.len()).filter(|&i| is_timed(&bar[i]));
+        let mut timed = (0..bar.len()).filter(|&i| is_timed(&bar[i]) && !bar[i].is_grace());
         let (Some(index), None) = (timed.next(), timed.next()) else {
             return;
         };
@@ -470,11 +466,7 @@ impl StaffBuilder {
                 length = second;
             }
         }
-        if record.has("Dur", "Grace") {
-            losses.add(Loss::GraceNotes);
-            return Some(());
-        }
-
+        let grace = record.has("Dur", "Grace");
         let mut notes: Vec<NoteEvent> = Vec::new();
         let mut special_heads = false;
         for (pos_key, dur_key) in [("Pos", "Dur"), ("Pos2", "Dur2")] {
@@ -482,6 +474,7 @@ impl StaffBuilder {
                 let head = parse_pos(text)?;
                 special_heads |= head.special;
                 notes.push(NoteEvent {
+                    grace,
                     beam: BeamMode::Auto,
                     pos: head.pos,
                     duration: length,
@@ -536,7 +529,6 @@ impl StaffBuilder {
                 .iter()
                 .any(|f| record.has("Dur", f) || record.has("Dur2", f) || record.has("Opts", f))
         };
-        losses.add_if(any(&["64th"]), Loss::ShortNotes);
         losses.add_if(any(&["Marcato", "Staccatissimo", "Sforzando"]), Loss::Articulations);
         losses.add_if(any(&["Fermata"]), Loss::FermatasAndBreaths);
         losses.add_if(any(&["Stem", "Beam"]), Loss::StemsAndBeams);
@@ -717,7 +709,8 @@ fn parse_duration(record: &Record, key: &str) -> Option<Duration> {
         "4th" => DurationBase::Quarter,
         "8th" => DurationBase::Eighth,
         "16th" => DurationBase::Sixteenth,
-        "32nd" | "64th" => DurationBase::ThirtySecond,
+        "32nd" => DurationBase::ThirtySecond,
+        "64th" => DurationBase::SixtyFourth,
         _ => return None,
     };
     let dots = if record.has(key, "DblDotted") {

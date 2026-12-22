@@ -10,6 +10,7 @@ pub mod nwc;
 pub mod pagination;
 pub mod pdf;
 pub mod playback;
+pub mod signatures;
 pub mod soundfont;
 pub mod spacing;
 
