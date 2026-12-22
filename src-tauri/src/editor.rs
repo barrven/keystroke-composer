@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::document::LoadedDocument;
+use crate::mixer;
 use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
     Duration, DurationBase, NoteEvent, Score, StaffItem,
@@ -88,6 +89,8 @@ pub enum EditorCommand {
     ToggleTenuto,
     SetBeamMode { mode: BeamMode },
     CycleBeamMode,
+    /// Chooses what a staff plays with. The program is ignored for drums.
+    SetInstrument { staff_index: usize, program: u8, drums: bool },
     Undo,
     Redo,
     NewScore,
@@ -95,7 +98,7 @@ pub enum EditorCommand {
 
 impl EditorCommand {
     /// Whether the command can change what the score sounds like or where its notes sit.
-    /// Beaming does neither.
+    /// Beaming does neither, and a new instrument is taken up while playing.
     pub fn edits_music(&self) -> bool {
         matches!(
             self,
@@ -416,6 +419,21 @@ impl EditorState {
             EditorCommand::CycleBeamMode => {
                 if let Some(current) = self.status().beam_mode {
                     self.set_beam_mode(current.next());
+                }
+            }
+            EditorCommand::SetInstrument {
+                staff_index,
+                program,
+                drums,
+            } => {
+                let Some(staff) = self.score.staves.get(staff_index) else {
+                    return;
+                };
+                let patch = mixer::with_instrument(&staff.instrument, staff_index, program, drums);
+                if patch != staff.instrument {
+                    self.push_undo();
+                    self.score.staves[staff_index].instrument = patch;
+                    self.dirty = true;
                 }
             }
             EditorCommand::Undo => {

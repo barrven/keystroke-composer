@@ -4,6 +4,7 @@ pub mod document;
 pub mod editor;
 pub mod ksc;
 pub mod layout;
+pub mod mixer;
 pub mod model;
 pub mod musicxml;
 pub mod nwc;
@@ -18,10 +19,13 @@ use tauri::{Manager, State};
 
 use audio::AudioEngine;
 use editor::{EditorCommand, EditorState, StatusSnapshot};
+use mixer::{channel_setups, Mixer, MixerStaff};
 use layout::{build_layout, build_playhead, LayoutScene, PlayheadTrack};
 
+/// Lock `editor` before `mixer` when both are needed.
 struct AppState {
     editor: Mutex<EditorState>,
+    mixer: Mutex<Mixer>,
     audio: AudioEngine,
 }
 
@@ -39,6 +43,17 @@ pub struct EditorFrame {
     pub file_path: Option<String>,
     /// What the opened file has that the score could not keep.
     pub unsupported: Vec<String>,
+}
+
+impl AppState {
+    /// Tells the audio engine about a newly opened score, with every staff audible.
+    fn score_replaced(&self, editor: &EditorState) -> Result<(), String> {
+        self.audio.stop();
+        self.mixer.lock().map_err(|_| "Mixer state mutex poisoned")?.reset();
+        self.audio.set_silent(Vec::new());
+        self.audio.prepare(channel_setups(&editor.score));
+        Ok(())
+    }
 }
 
 fn frame_from(editor: &EditorState) -> EditorFrame {
@@ -70,6 +85,27 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         state.audio.stop();
     }
     editor.apply(cmd.clone());
+    match cmd {
+        EditorCommand::NewScore => state.score_replaced(&editor)?,
+        EditorCommand::SetInstrument { staff_index, .. } => {
+            let setups = channel_setups(&editor.score);
+            if mixer::has_own_channels(&editor.score) {
+                if let Some(setup) = setups.get(staff_index) {
+                    state.audio.set_channel(*setup);
+                }
+            } else {
+                // Staves sharing a channel may have been dealt out differently.
+                state.audio.stop();
+            }
+            state.audio.prepare(setups);
+            if state.audio.position().is_none() {
+                if let Some(note) = playback::audition_instrument(&editor.score, staff_index) {
+                    state.audio.audition(note);
+                }
+            }
+        }
+        _ => {}
+    }
     if let Some(notes) = editor
         .entered_item(&cmd)
         .and_then(|item| playback::audition(&editor.score, editor.cursor.staff_index, item))
@@ -117,8 +153,8 @@ fn open_score(state: State<'_, AppState>, path: String) -> Result<EditorFrame, S
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    state.audio.stop();
     editor.load_document(loaded);
+    state.score_replaced(&editor)?;
     Ok(frame_from(&editor))
 }
 
@@ -152,6 +188,55 @@ fn play(state: State<'_, AppState>, from_cursor: bool) -> Result<PlaybackStart, 
     })
 }
 
+/// Instrument, mute and solo of every staff.
+#[tauri::command]
+fn get_mixer(state: State<'_, AppState>) -> Result<Vec<MixerStaff>, String> {
+    update_mixer(&state, |_| {})
+}
+
+/// `staff_index` counts from the top; the staff with the cursor when left out.
+#[tauri::command]
+fn toggle_mute(
+    state: State<'_, AppState>,
+    staff_index: Option<usize>,
+) -> Result<Vec<MixerStaff>, String> {
+    let staff = staff_or_current(&state, staff_index)?;
+    update_mixer(&state, |mixer| mixer.toggle_mute(staff))
+}
+
+/// `staff_index` counts from the top; the staff with the cursor when left out.
+#[tauri::command]
+fn toggle_solo(
+    state: State<'_, AppState>,
+    staff_index: Option<usize>,
+) -> Result<Vec<MixerStaff>, String> {
+    let staff = staff_or_current(&state, staff_index)?;
+    update_mixer(&state, |mixer| mixer.toggle_solo(staff))
+}
+
+fn staff_or_current(state: &AppState, staff_index: Option<usize>) -> Result<usize, String> {
+    let editor = state
+        .editor
+        .lock()
+        .map_err(|_| "Editor state mutex poisoned")?;
+    Ok(staff_index.unwrap_or(editor.cursor.staff_index))
+}
+
+fn update_mixer(
+    state: &AppState,
+    change: impl FnOnce(&mut Mixer),
+) -> Result<Vec<MixerStaff>, String> {
+    let editor = state
+        .editor
+        .lock()
+        .map_err(|_| "Editor state mutex poisoned")?;
+    let mut mixer = state.mixer.lock().map_err(|_| "Mixer state mutex poisoned")?;
+    change(&mut mixer);
+    let staves = &editor.score.staves;
+    state.audio.set_silent(mixer.silent_staves(staves.len()));
+    Ok(mixer.staves(staves))
+}
+
 #[tauri::command]
 fn stop_playback(state: State<'_, AppState>) {
     state.audio.stop();
@@ -168,10 +253,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // A SoundFont placed here replaces the built-in piano.
+            // A SoundFont placed here replaces the bundled instruments.
             let custom_font = app.path().app_data_dir().ok().map(|d| d.join("soundfont.sf2"));
             app.manage(AppState {
                 editor: Mutex::new(EditorState::new()),
+                mixer: Mutex::default(),
                 audio: AudioEngine::start(custom_font),
             });
             Ok(())
@@ -183,7 +269,10 @@ pub fn run() {
             open_score,
             play,
             stop_playback,
-            playback_position
+            playback_position,
+            get_mixer,
+            toggle_mute,
+            toggle_solo
         ])
         .run(tauri::generate_context!())
         .expect("error while running Keystroke Composer");

@@ -27,6 +27,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "assets/soundfont/LICENSE.txt": "licenses/FluidR3-GM.txt"
+    },
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
