@@ -225,6 +225,7 @@ pub enum DurationBase {
     Eighth,
     Sixteenth,
     ThirtySecond,
+    SixtyFourth,
 }
 
 impl DurationBase {
@@ -236,6 +237,7 @@ impl DurationBase {
             DurationBase::Eighth => "8th",
             DurationBase::Sixteenth => "16th",
             DurationBase::ThirtySecond => "32nd",
+            DurationBase::SixtyFourth => "64th",
         }
     }
 
@@ -244,6 +246,7 @@ impl DurationBase {
             DurationBase::Eighth => 1,
             DurationBase::Sixteenth => 2,
             DurationBase::ThirtySecond => 3,
+            DurationBase::SixtyFourth => 4,
             _ => 0,
         }
     }
@@ -257,6 +260,7 @@ impl DurationBase {
             DurationBase::Eighth => 0.5,
             DurationBase::Sixteenth => 0.25,
             DurationBase::ThirtySecond => 0.125,
+            DurationBase::SixtyFourth => 0.0625,
         }
     }
 }

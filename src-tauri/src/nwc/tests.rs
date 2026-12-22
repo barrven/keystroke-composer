@@ -129,6 +129,17 @@ fn whole_rest_fills_the_bar() {
 }
 
 #[test]
+fn sixty_fourth_notes_keep_their_length() {
+    let text = "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"A\"\n|Clef|Type:Treble\n\
+        |TimeSig|Signature:1/16\n|Note|Dur:64th|Pos:0\n|Note|Dur:64th,Dotted|Pos:1\n|Rest|Dur:64th\n";
+    let import = import_nwc(text.as_bytes()).unwrap();
+    assert!(import.unsupported.is_empty());
+    let staff = &import.score.staves[0];
+    assert_eq!(staff.items[3].notes()[0].duration, duration(DurationBase::SixtyFourth, 1));
+    assert_eq!(staff.items[4], StaffItem::Rest(duration(DurationBase::SixtyFourth, 0)));
+}
+
+#[test]
 fn compressed_file_with_embedded_text_matches_plain_text() {
     let file = [binary::MAGIC, b"\x4B\x02binary header\0", SONG.as_bytes()].concat();
     let plain = import_nwc(SONG.as_bytes()).unwrap();

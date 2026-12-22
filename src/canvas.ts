@@ -25,12 +25,14 @@ const FLAG_UP: Record<number, string> = {
   1: "\u{E240}",
   2: "\u{E242}",
   3: "\u{E244}",
+  4: "\u{E246}",
 };
 
 const FLAG_DOWN: Record<number, string> = {
   1: "\u{E241}",
   2: "\u{E243}",
   3: "\u{E245}",
+  4: "\u{E247}",
 };
 
 const NOTEHEAD_WHOLE = "\u{E0A2}";
@@ -419,7 +421,9 @@ export function renderNotePreview(
         ? 2
         : status.duration_base === "ThirtySecond"
           ? 3
-          : 0;
+          : status.duration_base === "SixtyFourth"
+            ? 4
+            : 0;
 
   let dotStartX = noteheadX + (isWhole ? 14 : metrics.stemUpSeX * staffSpace + 4);
   if (!isWhole) {

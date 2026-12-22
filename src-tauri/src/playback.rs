@@ -9,7 +9,7 @@ use crate::model::{
     DynamicMarking, NoteEvent, Score, Staff, StaffItem,
 };
 
-/// Ticks per quarter note. Divisible enough that every dotted/triplet 32nd is a whole tick count.
+/// Ticks per quarter note. Divisible enough that every dotted/triplet 64th is a whole tick count.
 const TICKS_PER_QUARTER: u64 = 960;
 /// Velocity before any dynamic marking is reached (mezzo-forte).
 const DEFAULT_VELOCITY: u8 = 79;
@@ -120,6 +120,7 @@ pub fn duration_ticks(d: Duration) -> u64 {
         DurationBase::Eighth => TICKS_PER_QUARTER / 2,
         DurationBase::Sixteenth => TICKS_PER_QUARTER / 4,
         DurationBase::ThirtySecond => TICKS_PER_QUARTER / 8,
+        DurationBase::SixtyFourth => TICKS_PER_QUARTER / 16,
     };
     let dotted = match d.dots {
         0 => base,
