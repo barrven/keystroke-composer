@@ -129,6 +129,8 @@ export interface LayoutScene {
   height: number;
   staff_space: number;
   primitives: DrawPrimitive[];
+  /** Marks at the start of bars with the wrong number of beats. */
+  bar_warnings: DrawPrimitive[];
 }
 
 export interface StatusSnapshot {

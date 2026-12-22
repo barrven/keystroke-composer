@@ -50,6 +50,7 @@ function fallbackNoticeFrame(): EditorFrame {
       width: 900,
       height: 300,
       staff_space: 12,
+      bar_warnings: [],
       primitives: [
         {
           type: "Text",

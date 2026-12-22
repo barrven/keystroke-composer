@@ -46,6 +46,7 @@ keystroke-composer/
         ├── model.rs             # Canonical Score / Staff / StaffItem AST
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
+        ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
         ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
@@ -99,6 +100,7 @@ npm run tauri build
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
 | `Esc` | Stop playback, close the import notice |
+| `Ctrl+,` | Settings, such as hiding the wavy warning on bars with the wrong number of beats |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 

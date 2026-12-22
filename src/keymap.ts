@@ -5,6 +5,7 @@ export type KeyAction =
   | { kind: "new" }
   | { kind: "save"; as: boolean }
   | { kind: "open" }
+  | { kind: "settings" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
 
@@ -25,6 +26,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "save", as: e.shiftKey };
       case "o":
         return { kind: "open" };
+      case ",":
+        return { kind: "settings" };
       case "n":
         return { kind: "new" };
       case "arrowleft":

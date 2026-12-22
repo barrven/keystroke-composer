@@ -9,6 +9,7 @@ pub mod musicxml;
 pub mod nwc;
 pub mod playback;
 pub mod soundfont;
+pub mod spacing;
 
 use std::sync::{Arc, Mutex};
 

@@ -588,6 +588,28 @@ body {
   padding-left: 18px;
 }
 
+/* ---------- Settings Panel ---------- */
+.kc-settings {
+  inset: calc(var(--kc-titlebar-h) + 52px) 14px auto auto;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--kc-radius-md);
+  border: 1px solid var(--kc-border-strong);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  box-shadow: var(--kc-shadow-toast);
+}
+.kc-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.kc-setting input {
+  margin: 0;
+  accent-color: var(--kc-accent);
+}
+
 /* ---------- Minimal Scrollbars ---------- */
 ::-webkit-scrollbar {
   width: 9px;

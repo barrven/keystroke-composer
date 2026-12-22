@@ -75,6 +75,7 @@ interface ScorePalette {
   accentBorder: string;
   accentGhost: string;
   playhead: string;
+  warning: string;
 }
 
 const PALETTES: Record<ThemeMode, ScorePalette> = {
@@ -88,6 +89,7 @@ const PALETTES: Record<ThemeMode, ScorePalette> = {
     accentBorder: "rgba(37, 99, 235, 0.38)",
     accentGhost: "rgba(37, 99, 235, 0.42)",
     playhead: "rgba(22, 163, 74, 0.26)",
+    warning: "#d97706",
   },
   dark: {
     paper: "#161920",
@@ -99,6 +101,7 @@ const PALETTES: Record<ThemeMode, ScorePalette> = {
     accentBorder: "rgba(96, 165, 250, 0.46)",
     accentGhost: "rgba(96, 165, 250, 0.5)",
     playhead: "rgba(74, 222, 128, 0.32)",
+    warning: "#f59e0b",
   },
 };
 
@@ -118,6 +121,8 @@ function resolveColor(token: string, palette: ScorePalette): string {
       return palette.accentBorder;
     case "accent-ghost":
       return palette.accentGhost;
+    case "warning":
+      return palette.warning;
     default:
       return token;
   }
@@ -148,6 +153,7 @@ export function renderScene(
   theme: ThemeMode,
   musicFont: MusicFontId,
   playheads: readonly Playhead[] = [],
+  showBarWarnings = true,
 ): void {
   const palette = PALETTES[theme];
   const metrics = FONT_METRICS[musicFont];
@@ -175,7 +181,10 @@ export function renderScene(
     ctx.fill();
   }
 
-  for (const p of scene.primitives) {
+  const primitives = showBarWarnings
+    ? [...scene.primitives, ...scene.bar_warnings]
+    : scene.primitives;
+  for (const p of primitives) {
     drawPrimitive(ctx, p, palette, metrics, scene.staff_space, musicFont);
   }
 

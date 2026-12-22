@@ -19,6 +19,7 @@ import type { BeamMode, EditorFrame, MusicFontId, PlayheadTrack, ThemeMode } fro
 
 const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
+const BAR_WARNINGS_KEY = "kc.barWarnings";
 
 const canvas = document.getElementById("score-canvas") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d");
@@ -55,6 +56,8 @@ const stage = document.getElementById("canvas-wrap")!;
 const elThemeBtn = document.getElementById("btn-theme") as HTMLButtonElement;
 const elSun = document.getElementById("icon-sun")!;
 const elMoon = document.getElementById("icon-moon")!;
+const elSettings = document.getElementById("settings")!;
+const elBarWarnings = document.getElementById("setting-bar-warnings") as HTMLInputElement;
 const elToast = document.getElementById("toast")!;
 const elImportNotice = document.getElementById("import-notice")!;
 const elImportNoticeTitle = document.getElementById("import-notice-title")!;
@@ -89,6 +92,7 @@ let playback: Playback | null = null;
 
 let theme: ThemeMode = loadTheme();
 let musicFont: MusicFontId = loadMusicFont();
+let showBarWarnings = localStorage.getItem(BAR_WARNINGS_KEY) !== "off";
 
 function loadTheme(): ThemeMode {
   const saved = localStorage.getItem(THEME_KEY);
@@ -131,7 +135,15 @@ function scheduleRender(): void {
   requestAnimationFrame(() => {
     renderQueued = false;
     if (currentFrame) {
-      renderScene(canvas, context, currentFrame.scene, theme, musicFont, currentPlayheads());
+      renderScene(
+        canvas,
+        context,
+        currentFrame.scene,
+        theme,
+        musicFont,
+        currentPlayheads(),
+        showBarWarnings,
+      );
       renderNotePreview(previewCanvas, pCtx, currentFrame.status, theme, musicFont);
       renderClefPreview(clefCanvas, cCtx, currentFrame.status.clef, theme, musicFont);
     }
@@ -341,6 +353,17 @@ for (const btn of fontButtons) {
   });
 }
 
+elBarWarnings.checked = showBarWarnings;
+elBarWarnings.addEventListener("change", () => {
+  showBarWarnings = elBarWarnings.checked;
+  localStorage.setItem(BAR_WARNINGS_KEY, showBarWarnings ? "on" : "off");
+  scheduleRender();
+});
+
+elSettings.addEventListener("toggle", (e) => {
+  if ((e as ToggleEvent).newState === "closed") canvas.focus();
+});
+
 elPlay.addEventListener("click", () => {
   if (playback) handleStop();
   else void handlePlay(false);
@@ -398,6 +421,9 @@ window.addEventListener("pointerdown", () => {
 });
 
 window.addEventListener("keydown", (e) => {
+  // While the settings panel has focus, its controls get the keys (Space toggles, Esc closes).
+  if (elSettings.contains(e.target as Node)) return;
+
   if (e.key === "Alt") {
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       altTapArmed = true;
@@ -427,6 +453,10 @@ window.addEventListener("keydown", (e) => {
   }
   if (action.kind === "new") {
     if (!e.repeat) void files.newScore();
+    return;
+  }
+  if (action.kind === "settings") {
+    elSettings.togglePopover();
     return;
   }
   if (action.kind === "play") {
