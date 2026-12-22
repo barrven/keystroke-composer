@@ -1,14 +1,15 @@
 pub mod audio;
 pub mod beaming;
+pub mod document;
 pub mod editor;
 pub mod ksc;
 pub mod layout;
 pub mod model;
+pub mod musicxml;
 pub mod nwc;
 pub mod playback;
 pub mod soundfont;
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -35,6 +36,8 @@ pub struct EditorFrame {
     pub scene: LayoutScene,
     pub status: StatusSnapshot,
     pub file_path: Option<String>,
+    /// What the opened file has that the score could not keep.
+    pub unsupported: Vec<String>,
 }
 
 fn frame_from(editor: &EditorState) -> EditorFrame {
@@ -42,6 +45,7 @@ fn frame_from(editor: &EditorState) -> EditorFrame {
         scene: build_layout(editor),
         status: editor.status(),
         file_path: editor.file_path.clone(),
+        unsupported: editor.unsupported.clone(),
     }
 }
 
@@ -74,55 +78,47 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     Ok(frame_from(&editor))
 }
 
+/// Result of a save request. Nothing is written when `needs_confirmation` is set.
+#[derive(Debug, Clone, Serialize)]
+pub struct SaveOutcome {
+    pub needs_confirmation: bool,
+    pub frame: EditorFrame,
+}
+
+/// Saves to `path`. Refuses to replace the opened file when the score could not keep everything
+/// in it, until the user has agreed and the call is repeated with `allow_loss`.
 #[tauri::command]
-fn save_ksc(state: State<'_, AppState>, path: String) -> Result<EditorFrame, String> {
+fn save_score(
+    state: State<'_, AppState>,
+    path: String,
+    allow_loss: bool,
+) -> Result<SaveOutcome, String> {
+    let path = document::resolve_save_path(&path)?;
     let mut editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    ksc::save_ksc_file(&path, &editor.score)?;
-    editor.file_path = Some(path);
-    editor.dirty = false;
-    Ok(frame_from(&editor))
+    let needs_confirmation = !allow_loss && editor.saving_loses_content(&path);
+    if !needs_confirmation {
+        document::save_document(&path, &editor.score)?;
+        editor.mark_saved(path);
+    }
+    Ok(SaveOutcome {
+        needs_confirmation,
+        frame: frame_from(&editor),
+    })
 }
 
-/// An opened score, plus what the file held that the app can't represent.
-#[derive(Debug, Clone, Serialize)]
-pub struct OpenedScore {
-    #[serde(flatten)]
-    pub frame: EditorFrame,
-    pub unsupported: Vec<String>,
-}
-
-/// Opens a `.ksc`, `.nwctxt` or `.nwc` file.
 #[tauri::command]
-fn load_ksc(state: State<'_, AppState>, path: String) -> Result<OpenedScore, String> {
-    let extension = Path::new(&path).extension().and_then(|e| e.to_str());
-    let is_nwc = extension
-        .is_some_and(|e| e.eq_ignore_ascii_case("nwc") || e.eq_ignore_ascii_case("nwctxt"));
-    let (score, unsupported) = if is_nwc {
-        let bytes = std::fs::read(&path).map_err(|e| format!("Could not open {path}: {e}"))?;
-        let import = nwc::import_nwc(&bytes)?;
-        (import.score, import.unsupported)
-    } else {
-        (ksc::load_ksc_file(&path)?, Vec::new())
-    };
+fn open_score(state: State<'_, AppState>, path: String) -> Result<EditorFrame, String> {
+    let loaded = document::load_document(&path)?;
     let mut editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
     state.audio.stop();
-    if is_nwc {
-        // No path, so that saving never writes over the NoteWorthy file.
-        editor.load_score(score, None);
-        editor.dirty = true;
-    } else {
-        editor.load_score(score, Some(path));
-    }
-    Ok(OpenedScore {
-        frame: frame_from(&editor),
-        unsupported,
-    })
+    editor.load_document(loaded);
+    Ok(frame_from(&editor))
 }
 
 /// Plays the score from the beginning or from the cursor. Runs off the main thread because the
@@ -169,6 +165,7 @@ fn playback_position(state: State<'_, AppState>) -> Option<f64> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // A SoundFont placed here replaces the built-in piano.
             let custom_font = app.path().app_data_dir().ok().map(|d| d.join("soundfont.sf2"));
@@ -181,8 +178,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_frame,
             apply_command,
-            save_ksc,
-            load_ksc,
+            save_score,
+            open_score,
             play,
             stop_playback,
             playback_position

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@vexflow-fonts/bravura": "^1.0.2",
     "@vexflow-fonts/leland": "^1.0.1",
     "@vexflow-fonts/petaluma": "^1.0.1"

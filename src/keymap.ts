@@ -2,7 +2,8 @@ import type { EditorCommand } from "./types";
 
 export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
-  | { kind: "save" }
+  | { kind: "new" }
+  | { kind: "save"; as: boolean }
   | { kind: "open" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
@@ -21,11 +22,11 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       case "y":
         return { kind: "editor", cmd: { action: "Redo" } };
       case "s":
-        return { kind: "save" };
+        return { kind: "save", as: e.shiftKey };
       case "o":
         return { kind: "open" };
       case "n":
-        return { kind: "editor", cmd: { action: "NewScore" } };
+        return { kind: "new" };
       case "arrowleft":
         return { kind: "editor", cmd: { action: "JumpMeasureLeft" } };
       case "arrowright":

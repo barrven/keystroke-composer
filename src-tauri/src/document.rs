@@ -1,0 +1,183 @@
+//! Opening and saving score files. Picks the format from the file extension.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::ksc;
+use crate::model::Score;
+use crate::musicxml::{export_musicxml, import_musicxml, pack_mxl, unpack_mxl};
+use crate::nwc::import_nwc;
+
+/// Extension given to new scores, and to names typed without one.
+pub const DEFAULT_EXTENSION: &str = "musicxml";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    MusicXml,
+    CompressedMusicXml,
+    Ksc,
+    /// Read only: `.nwc` and `.nwctxt`.
+    NoteWorthy,
+}
+
+impl Format {
+    fn of(path: &Path) -> Option<Self> {
+        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "musicxml" | "xml" => Some(Self::MusicXml),
+            "mxl" => Some(Self::CompressedMusicXml),
+            "ksc" => Some(Self::Ksc),
+            "nwc" | "nwctxt" => Some(Self::NoteWorthy),
+            _ => None,
+        }
+    }
+}
+
+/// A score read from disk.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadedDocument {
+    pub score: Score,
+    /// Where Save writes. `None` for formats the app can only read, so Save asks for a new name.
+    pub save_path: Option<String>,
+    /// Short phrases naming what the file has that the score could not keep, such as `lyrics (12)`.
+    pub unsupported: Vec<String>,
+}
+
+pub fn load_document(path: &str) -> Result<LoadedDocument, String> {
+    let file = Path::new(path);
+    let format = Format::of(file).ok_or("Keystroke Composer can't open this type of file")?;
+    let bytes = fs::read(file).map_err(|e| format!("Could not read the file: {e}"))?;
+    let (mut score, unsupported) = match format {
+        Format::Ksc => {
+            let text = String::from_utf8(bytes).map_err(|_| "Invalid .ksc file: not UTF-8 text")?;
+            (ksc::deserialize_ksc(&text)?, Vec::new())
+        }
+        Format::MusicXml => {
+            let import = import_musicxml(&bytes)?;
+            (import.score, import.unsupported)
+        }
+        Format::CompressedMusicXml => {
+            let import = import_musicxml(&unpack_mxl(&bytes)?)?;
+            (import.score, import.unsupported)
+        }
+        Format::NoteWorthy => {
+            let import = import_nwc(&bytes)?;
+            (import.score, import.unsupported)
+        }
+    };
+    if score.staves.is_empty() {
+        return Err("This score has no staves in it".to_string());
+    }
+    if score.metadata.title.is_empty() {
+        if let Some(stem) = file.file_stem() {
+            score.metadata.title = stem.to_string_lossy().into_owned();
+        }
+    }
+    Ok(LoadedDocument {
+        score,
+        save_path: (format != Format::NoteWorthy).then(|| path.to_string()),
+        unsupported,
+    })
+}
+
+/// Adds the default extension to a name that lacks a known one.
+///
+/// The system's save dialog asks before replacing a file, but only for the name it was given, so
+/// this refuses a changed name that is already taken.
+pub fn resolve_save_path(path: &str) -> Result<String, String> {
+    if Format::of(Path::new(path)).is_some() {
+        return Ok(path.to_string());
+    }
+    let resolved = format!("{path}.{DEFAULT_EXTENSION}");
+    if Path::new(&resolved).exists() {
+        return Err(format!("{resolved} already exists, so nothing was saved"));
+    }
+    Ok(resolved)
+}
+
+/// Writes a score in the format its extension names.
+pub fn save_document(path: &str, score: &Score) -> Result<(), String> {
+    let file = Path::new(path);
+    let bytes = match Format::of(file).ok_or("Unknown file type")? {
+        Format::MusicXml => export_musicxml(score).into_bytes(),
+        Format::CompressedMusicXml => pack_mxl(&export_musicxml(score))?,
+        Format::Ksc => ksc::serialize_ksc(score)?.into_bytes(),
+        Format::NoteWorthy => {
+            return Err("NoteWorthy files can be opened but not saved; use .musicxml".to_string())
+        }
+    };
+    write_replacing(file, &bytes).map_err(|e| format!("Could not save the file: {e}"))
+}
+
+/// Writes to a neighboring file first, so a failed save never damages the existing score.
+fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let temp: PathBuf = path.with_file_name(name);
+    let result = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kc-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn every_format_saves_and_reopens() {
+        let dir = temp_dir("formats");
+        let mut score = Score::new_starter();
+        score.metadata.title = "Fanfare".to_string();
+        for name in ["a.musicxml", "b.XML", "c.mxl", "d.ksc"] {
+            let path = dir.join(name).to_string_lossy().into_owned();
+            save_document(&path, &score).unwrap();
+            save_document(&path, &score).unwrap(); // replacing an existing file works too
+            let loaded = load_document(&path).unwrap();
+            assert_eq!(loaded.score, score, "{name}");
+            assert_eq!(loaded.save_path, Some(path));
+            assert!(loaded.unsupported.is_empty());
+        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 4, "temp files left behind");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn save_names_get_the_default_extension_without_replacing_files() {
+        let dir = temp_dir("names");
+        let typed = dir.join("Symphony No. 5").to_string_lossy().into_owned();
+        let resolved = resolve_save_path(&typed).unwrap();
+        assert_eq!(resolved, format!("{typed}.musicxml"));
+        assert_eq!(resolve_save_path("x.ksc").unwrap(), "x.ksc");
+
+        fs::write(&resolved, "existing").unwrap();
+        assert!(resolve_save_path(&typed).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn noteworthy_files_open_but_are_never_written() {
+        let dir = temp_dir("nwc");
+        let path = dir.join("song.nwctxt").to_string_lossy().into_owned();
+        let text = "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"Flute\"\n|Clef|Type:Treble\n\
+                    |Note|Dur:4th|Pos:0\n!NoteWorthyComposer-End\n";
+        fs::write(&path, text).unwrap();
+        let loaded = load_document(&path).unwrap();
+        assert_eq!(loaded.save_path, None);
+        assert!(save_document(&path, &loaded.score).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unknown_types_are_refused() {
+        assert!(load_document("song.pdf").is_err());
+        assert!(save_document("song.pdf", &Score::new_starter()).is_err());
+    }
+}

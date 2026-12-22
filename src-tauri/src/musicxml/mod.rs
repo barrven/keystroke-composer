@@ -1,0 +1,103 @@
+//! MusicXML (`.musicxml` / `.xml` text and `.mxl` zip) reading and writing.
+//!
+//! MusicXML is the app's default save format, so anything the `Score` AST can hold must survive
+//! a save and reopen. Most of it maps onto standard elements that other programs understand. The
+//! few things MusicXML has no element for are kept in `<?keystroke-composer ...?>` processing
+//! instructions and one `<miscellaneous-field>`, which other programs skip:
+//!
+//! - `open`: the staff's last measure has no closing barline.
+//! - `pad`: the whole measure only evens out measure counts between parts.
+//! - `filler`: the next rest only fills a bar that is empty in the editor.
+//! - `beam-join`, `beam-break`, `beam-flag`: a note's manual beaming. The `<beam>` elements hold
+//!   the result for other programs, but not whether it was chosen by hand.
+
+mod export;
+mod import;
+mod mxl;
+
+use std::collections::HashMap;
+
+use crate::model::{key_signature_accidentals, Accidental, BeamMode, Score};
+
+pub use export::export_musicxml;
+pub use import::import_musicxml;
+pub use mxl::{pack_mxl, unpack_mxl};
+
+const APP_NAME: &str = "Keystroke Composer";
+/// Processing-instruction target and `<miscellaneous-field>` name.
+const APP_TAG: &str = "keystroke-composer";
+
+/// A score read from MusicXML, plus short phrases naming what the AST could not hold.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MusicXmlImport {
+    pub score: Score,
+    pub unsupported: Vec<String>,
+}
+
+const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
+    (BeamMode::Join, "beam-join"),
+    (BeamMode::Break, "beam-break"),
+    (BeamMode::Flag, "beam-flag"),
+];
+
+/// App-only data that has no MusicXML counterpart, stored as JSON.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct AppExtras {
+    /// Top, left, right, bottom, in canvas units.
+    margins: [f32; 4],
+    tempo_changes: Vec<crate::model::TempoChange>,
+}
+
+/// Tracks which accidentals are in force, so a written note maps to a sounding pitch and back.
+/// An accidental lasts until the barline; a tie carries its pitch into the next note.
+#[derive(Default)]
+struct AccidentalState {
+    fifths: i8,
+    bar: HashMap<i32, i8>,
+    tied: HashMap<i32, i8>,
+    next_tied: HashMap<i32, i8>,
+}
+
+impl AccidentalState {
+    fn start_bar(&mut self) {
+        self.bar.clear();
+    }
+
+    fn is_tied_into(&self, step: i32) -> bool {
+        self.tied.contains_key(&step)
+    }
+
+    /// Alteration in semitones that a note without a printed accidental has here.
+    fn implied(&self, step: i32) -> i8 {
+        self.tied
+            .get(&step)
+            .or_else(|| self.bar.get(&step))
+            .copied()
+            .unwrap_or_else(|| {
+                key_signature_accidentals(self.fifths)[step.rem_euclid(7) as usize]
+            })
+    }
+
+    /// Records a written note and returns its alteration in semitones.
+    fn write(&mut self, step: i32, explicit: Option<Accidental>, tie: bool) -> i8 {
+        let alter = match explicit {
+            Some(acc) => {
+                self.bar.insert(step, acc.semitones());
+                acc.semitones()
+            }
+            None => self.implied(step),
+        };
+        if tie {
+            self.next_tied.insert(step, alter);
+        }
+        alter
+    }
+
+    /// Call after each complete note, chord or rest.
+    fn finish_event(&mut self) {
+        self.tied = std::mem::take(&mut self.next_tied);
+    }
+}
+
+#[cfg(test)]
+mod tests;
