@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use super::{AccidentalState, AppExtras, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS};
+use super::{
+    AccidentalState, AppExtras, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
+    HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
+};
 use crate::beaming::beamed_items;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
@@ -383,6 +386,9 @@ impl<'a> PartWriter<'a> {
             if let Some((_, name)) = BEAM_INSTRUCTIONS.iter().find(|(mode, _)| *mode == note.beam) {
                 x.app_instruction(name);
             }
+            if note.slur {
+                x.app_instruction(SLUR_INSTRUCTION);
+            }
             if i > 0 {
                 x.empty("chord");
             }
@@ -609,6 +615,9 @@ fn write_dynamic(x: &mut Xml, mark: DynamicMarking) {
         DynamicMarking::CrescendoEnd | DynamicMarking::DiminuendoEnd => ("stop", true),
     };
     x.open("direction placement=\"below\"");
+    if let Some((_, name)) = HAIRPIN_END_INSTRUCTIONS.iter().find(|(end, _)| *end == mark) {
+        x.app_instruction(name);
+    }
     x.open("direction-type");
     if wedge {
         x.empty(&format!("wedge type=\"{name}\""));

@@ -57,7 +57,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Binary `.nwc` is read into `.nwctxt`-style records first** | One converter serves both formats, and the same piece in both forms can be compared directly. |
 | 2026-12-22 | **Imports open unsaved and without a path** | Saving can't overwrite the NoteWorthy original, which holds things the score model drops. |
 | 2026-12-22 | **MusicXML is the default save format; `.ksc` still opens and saves** | Replaces the earlier `.ksc` default. Files open in other notation programs. |
-| 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming) while other programs ignore it. Only honored when the file's `<software>` is this app. |
+| 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming, slur flags on each chord note) while other programs ignore it. Only honored when the file's `<software>` is this app. |
 | 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
 | 2026-12-22 | **Extra voices and braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
 

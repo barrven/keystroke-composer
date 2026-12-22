@@ -208,7 +208,7 @@ fn damaged_files_do_not_panic() {
     }
 }
 
-/// Imports and lays out every NoteWorthy file in the folders of `NWC_SAMPLES`. Not run by
+/// Imports, saves, reopens and lays out every NoteWorthy file in the folders of `NWC_SAMPLES`. Not run by
 /// default because real scores can't be published here:
 /// `NWC_SAMPLES=/path/to/scores cargo test samples -- --ignored --nocapture`
 #[test]
@@ -224,6 +224,13 @@ fn samples() {
             }
             match import_nwc(&std::fs::read(&path).unwrap()) {
                 Ok(import) => {
+                    // Saving must keep everything the import produced.
+                    let xml = crate::musicxml::export_musicxml(&import.score);
+                    let saved = crate::musicxml::import_musicxml(xml.as_bytes()).unwrap();
+                    if saved.score != import.score || !saved.unsupported.is_empty() {
+                        failures += 1;
+                        println!("{}: CHANGED BY SAVING {:?}", path.display(), saved.unsupported);
+                    }
                     let mut editor = crate::editor::EditorState::new();
                     editor.load_score(import.score, None);
                     crate::layout::build_layout(&editor);

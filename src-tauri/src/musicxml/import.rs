@@ -2,7 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use roxmltree::{Document, Node, ParsingOptions};
 
-use super::{AccidentalState, AppExtras, MusicXmlImport, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS};
+use super::{
+    AccidentalState, AppExtras, MusicXmlImport, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
+    HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
+};
 use crate::beaming::beamed_items;
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
@@ -252,6 +255,8 @@ struct RawNote {
     duration: Duration,
     /// Manual beaming, known only for our own files.
     beam: BeamMode,
+    /// Slurred to the next note, known only for our own files.
+    slur: bool,
 }
 
 struct MeasureData<'a> {
@@ -274,6 +279,8 @@ struct PartReader<'a, 'l> {
     last_wedge_was_crescendo: bool,
     measures: Vec<MeasureData<'a>>,
     has_beams: bool,
+    /// Our own files flag every slurred note, unless an early version wrote them.
+    has_slur_flags: bool,
 }
 
 impl<'a, 'l> PartReader<'a, 'l> {
@@ -295,6 +302,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             last_wedge_was_crescendo: true,
             measures: Vec::new(),
             has_beams: false,
+            has_slur_flags: false,
         }
     }
 
@@ -395,17 +403,13 @@ impl<'a, 'l> PartReader<'a, 'l> {
     // ---- Reading measures ------------------------------------------------------------------
 
     fn read_measure(&mut self, measure: Node<'a, 'a>) {
-        let instruction = |n: &Node, what: &str| {
-            n.pi()
-                .is_some_and(|pi| pi.target == APP_TAG && pi.value.map(str::trim) == Some(what))
-        };
-        if self.own && measure.children().any(|n| instruction(&n, "pad")) {
+        if self.has_instruction(measure, "pad") {
             return;
         }
         if measure.attribute("implicit") == Some("yes") {
             self.lost.add("pickup-bar numbering");
         }
-        let open = self.own && measure.children().any(|n| instruction(&n, "open"));
+        let open = self.has_instruction(measure, "open");
         let first = self.measures.is_empty();
         let mut data = MeasureData {
             events: Vec::new(),
@@ -418,7 +422,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         let mut skip_filler = false;
 
         for node in measure.children() {
-            if self.own && instruction(&node, "filler") {
+            if self.own && is_instruction(node, "filler") {
                 skip_filler = true;
             }
             if !node.is_element() {
@@ -455,6 +459,11 @@ impl<'a, 'l> PartReader<'a, 'l> {
             self.push_left_repeat(&mut data);
         }
         self.measures.push(data);
+    }
+
+    /// Whether our own file put this instruction directly inside `node`.
+    fn has_instruction(&self, node: Node, what: &str) -> bool {
+        self.own && node.children().any(|n| is_instruction(n, what))
     }
 
     fn push_left_repeat(&self, data: &mut MeasureData<'a>) {
@@ -654,7 +663,15 @@ impl<'a, 'l> PartReader<'a, 'l> {
                     self.read_dynamics(part, onset, staff, data);
                     None
                 }
-                "wedge" => self.read_wedge(part),
+                "wedge" => {
+                    let known = HAIRPIN_END_INSTRUCTIONS
+                        .iter()
+                        .find(|(_, name)| self.has_instruction(node, name));
+                    match known {
+                        Some((end, _)) => Some(StaffItem::Dynamic(*end)),
+                        None => self.read_wedge(part),
+                    }
+                }
                 "metronome" => {
                     let bpm = metronome_bpm(part);
                     match bpm {
@@ -978,14 +995,15 @@ impl<'a, 'l> PartReader<'a, 'l> {
         }) {
             self.lost.add("special accidentals");
         }
-        let beam = node
-            .children()
-            .filter(|_| self.own)
-            .filter_map(|n| n.pi().filter(|pi| pi.target == APP_TAG)?.value)
-            .find_map(|value| BEAM_INSTRUCTIONS.iter().find(|(_, name)| *name == value.trim()))
+        let beam = BEAM_INSTRUCTIONS
+            .iter()
+            .find(|(_, name)| self.has_instruction(node, name))
             .map_or(BeamMode::Auto, |(mode, _)| *mode);
+        let slur = self.has_instruction(node, SLUR_INSTRUCTION);
+        self.has_slur_flags |= slur;
         Some(RawNote {
             beam,
+            slur,
             step,
             alter: alter.round().clamp(-2.0, 2.0) as i8,
             accidental,
@@ -1099,7 +1117,9 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 items.push(StaffItem::Barline(closing));
             }
         }
-        slurs.apply(&mut items, self.own, self.lost);
+        if !self.has_slur_flags {
+            slurs.apply(&mut items, self.own, self.lost);
+        }
         // Files without any beam information are simply beamed by beat.
         if self.has_beams && !self.own {
             items = match_beams(items, &beams);
@@ -1193,7 +1213,7 @@ fn push_timed(
             duration: raw.duration,
             accidental,
             tie: raw.tie,
-            slur: false,
+            slur: raw.slur,
             articulations: raw.articulations,
             beam: raw.beam,
         });
@@ -1328,9 +1348,14 @@ fn to_bpm(quarters_per_minute: f64) -> Option<u16> {
     (1.0..=65535.0).contains(&bpm).then_some(bpm as u16)
 }
 
+fn is_instruction(node: Node, what: &str) -> bool {
+    node.pi()
+        .is_some_and(|pi| pi.target == APP_TAG && pi.value.map(str::trim) == Some(what))
+}
+
 fn text_item(node: Node, own: bool) -> Option<StaffItem> {
     let text = clean(node, own);
-    (!text.is_empty()).then_some(StaffItem::Text(text))
+    (own || !text.is_empty()).then_some(StaffItem::Text(text))
 }
 
 fn children<'a, 'i>(
