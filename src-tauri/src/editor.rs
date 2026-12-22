@@ -1,0 +1,542 @@
+use serde::{Deserialize, Serialize};
+
+use crate::model::{
+    active_clef_at, pitch_name, Accidental, Articulations, BarlineType, ClefType, Duration,
+    DurationBase, NoteEvent, Score, StaffItem,
+};
+
+const MAX_UNDO_DEPTH: usize = 200;
+const MIN_CURSOR_POS: i32 = -12;
+const MAX_CURSOR_POS: i32 = 12;
+
+/// Persistent editor cursor anchored to a staff, item insertion index, and diatonic pitch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cursor {
+    pub staff_index: usize,
+    pub item_index: usize,
+    pub pos: i32,
+}
+
+/// Active note-entry modifiers controlled by single keystrokes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct EntryState {
+    pub duration: Duration,
+    pub accidental: Option<Accidental>,
+    pub tie: bool,
+    pub slur: bool,
+    pub articulations: Articulations,
+}
+
+/// Compact UI status snapshot returned to the frontend toolbar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusSnapshot {
+    pub staff_index: usize,
+    pub staff_name: String,
+    pub clef: ClefType,
+    pub bar_number: usize,
+    pub item_index: usize,
+    pub item_count: usize,
+    pub pos: i32,
+    pub pitch_label: String,
+    pub duration_base: DurationBase,
+    pub duration_label: String,
+    pub dots: u8,
+    pub triplet: bool,
+    pub accidental: Option<Accidental>,
+    pub accidental_label: String,
+    pub tie: bool,
+    pub slur: bool,
+    pub staccato: bool,
+    pub accent: bool,
+    pub tenuto: bool,
+    pub dirty: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+/// All keyboard-driven editor actions dispatched from the frontend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action")]
+pub enum EditorCommand {
+    MoveUp,
+    MoveDown,
+    MoveLeft,
+    MoveRight,
+    JumpMeasureLeft,
+    JumpMeasureRight,
+    StaffUp,
+    StaffDown,
+    InsertNote,
+    AddChordNote,
+    InsertRest,
+    InsertBarline,
+    DeleteBefore,
+    DeleteAt,
+    SetDurationBase { base: DurationBase },
+    ToggleDot,
+    ToggleDoubleDot,
+    ToggleTriplet,
+    ToggleAccidental { accidental: Accidental },
+    CycleDoubleAccidental,
+    ToggleTie,
+    ToggleSlur,
+    ToggleStaccato,
+    ToggleAccent,
+    ToggleTenuto,
+    Undo,
+    Redo,
+    NewScore,
+}
+
+#[derive(Debug, Clone)]
+struct UndoSnapshot {
+    score: Score,
+    cursor: Cursor,
+}
+
+pub struct EditorState {
+    pub score: Score,
+    pub cursor: Cursor,
+    pub entry: EntryState,
+    pub dirty: bool,
+    pub file_path: Option<String>,
+    undo_stack: Vec<UndoSnapshot>,
+    redo_stack: Vec<UndoSnapshot>,
+}
+
+impl Default for EditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EditorState {
+    pub fn new() -> Self {
+        let score = Score::new_starter();
+        let initial_index = score.staves.first().map(|s| s.items.len()).unwrap_or(0);
+        Self {
+            score,
+            cursor: Cursor {
+                staff_index: 0,
+                item_index: initial_index,
+                pos: 0,
+            },
+            entry: EntryState::default(),
+            dirty: false,
+            file_path: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        }
+    }
+
+    pub fn load_score(&mut self, score: Score, file_path: Option<String>) {
+        self.score = score;
+        let item_index = self.score.staves.first().map(|s| s.items.len()).unwrap_or(0);
+        self.cursor = Cursor {
+            staff_index: 0,
+            item_index,
+            pos: 0,
+        };
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.dirty = false;
+        self.file_path = file_path;
+    }
+
+    pub fn status(&self) -> StatusSnapshot {
+        let staff = &self.score.staves[self.cursor.staff_index];
+        let clef = active_clef_at(staff, self.cursor.item_index);
+        let end = self.cursor.item_index.min(staff.items.len());
+        let bar_number = staff.items[..end]
+            .iter()
+            .filter(|item| matches!(item, StaffItem::Barline(_)))
+            .count()
+            + 1;
+        let pitch_label = pitch_name(clef, self.cursor.pos, self.entry.accidental);
+        let accidental_label = match self.entry.accidental {
+            Some(a) => a.symbol().to_string(),
+            None => String::new(),
+        };
+        StatusSnapshot {
+            staff_index: self.cursor.staff_index,
+            staff_name: staff.name.clone(),
+            clef,
+            bar_number,
+            item_index: self.cursor.item_index,
+            item_count: staff.items.len(),
+            pos: self.cursor.pos,
+            pitch_label,
+            duration_base: self.entry.duration.base,
+            duration_label: self.entry.duration.base.label().to_string(),
+            dots: self.entry.duration.dots,
+            triplet: self.entry.duration.triplet,
+            accidental: self.entry.accidental,
+            accidental_label,
+            tie: self.entry.tie,
+            slur: self.entry.slur,
+            staccato: self.entry.articulations.staccato,
+            accent: self.entry.articulations.accent,
+            tenuto: self.entry.articulations.tenuto,
+            dirty: self.dirty,
+            can_undo: !self.undo_stack.is_empty(),
+            can_redo: !self.redo_stack.is_empty(),
+        }
+    }
+
+    pub fn apply(&mut self, cmd: EditorCommand) {
+        match cmd {
+            EditorCommand::MoveUp => {
+                self.cursor.pos = (self.cursor.pos + 1).clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
+            }
+            EditorCommand::MoveDown => {
+                self.cursor.pos = (self.cursor.pos - 1).clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
+            }
+            EditorCommand::MoveLeft => {
+                if self.cursor.item_index > 0 {
+                    self.cursor.item_index -= 1;
+                }
+            }
+            EditorCommand::MoveRight => {
+                let len = self.score.staves[self.cursor.staff_index].items.len();
+                if self.cursor.item_index < len {
+                    self.cursor.item_index += 1;
+                }
+            }
+            EditorCommand::JumpMeasureLeft => {
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                let mut i = self.cursor.item_index;
+                while i > 0 {
+                    i -= 1;
+                    if matches!(items[i], StaffItem::Barline(_)) {
+                        self.cursor.item_index = i;
+                        return;
+                    }
+                }
+                self.cursor.item_index = 0;
+            }
+            EditorCommand::JumpMeasureRight => {
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                let mut i = self.cursor.item_index;
+                while i < items.len() {
+                    if matches!(items[i], StaffItem::Barline(_)) {
+                        self.cursor.item_index = (i + 1).min(items.len());
+                        return;
+                    }
+                    i += 1;
+                }
+                self.cursor.item_index = items.len();
+            }
+            EditorCommand::StaffUp => {
+                if self.cursor.staff_index > 0 {
+                    self.cursor.staff_index -= 1;
+                    self.clamp_item_index();
+                }
+            }
+            EditorCommand::StaffDown => {
+                if self.cursor.staff_index + 1 < self.score.staves.len() {
+                    self.cursor.staff_index += 1;
+                    self.clamp_item_index();
+                }
+            }
+            EditorCommand::InsertNote => {
+                self.push_undo();
+                let note = self.build_note_event();
+                let staff = &mut self.score.staves[self.cursor.staff_index];
+                staff
+                    .items
+                    .insert(self.cursor.item_index, StaffItem::Note(note));
+                self.cursor.item_index += 1;
+                self.clear_one_shot_modifiers();
+                self.dirty = true;
+            }
+            EditorCommand::AddChordNote => {
+                let new_note = self.build_note_event();
+                self.push_undo();
+                let staff = &mut self.score.staves[self.cursor.staff_index];
+                let target_idx = match staff.items.get(self.cursor.item_index) {
+                    Some(StaffItem::Note(_)) | Some(StaffItem::Chord(_)) => {
+                        Some(self.cursor.item_index)
+                    }
+                    // When sitting on the empty trailing slot right after entering a note,
+                    // allow Enter -> Up -> Ctrl+Enter to stack onto the note just entered.
+                    None if self.cursor.item_index > 0
+                        && matches!(
+                            staff.items.get(self.cursor.item_index - 1),
+                            Some(StaffItem::Note(_)) | Some(StaffItem::Chord(_))
+                        ) =>
+                    {
+                        Some(self.cursor.item_index - 1)
+                    }
+                    _ => None,
+                };
+
+                if let Some(idx) = target_idx {
+                    match staff.items.get_mut(idx) {
+                        Some(StaffItem::Note(existing)) => {
+                            let mut notes = vec![existing.clone()];
+                            if notes.iter().all(|n| n.pos != new_note.pos) {
+                                notes.push(new_note);
+                                notes.sort_by_key(|n| n.pos);
+                            }
+                            staff.items[idx] = StaffItem::Chord(notes);
+                        }
+                        Some(StaffItem::Chord(notes)) => {
+                            if notes.iter().all(|n| n.pos != new_note.pos) {
+                                notes.push(new_note);
+                                notes.sort_by_key(|n| n.pos);
+                            }
+                        }
+                        _ => unreachable!(),
+                    }
+                } else {
+                    staff
+                        .items
+                        .insert(self.cursor.item_index, StaffItem::Note(new_note));
+                    self.cursor.item_index += 1;
+                }
+                self.clear_one_shot_modifiers();
+                self.dirty = true;
+            }
+            EditorCommand::InsertRest => {
+                self.push_undo();
+                let staff = &mut self.score.staves[self.cursor.staff_index];
+                staff
+                    .items
+                    .insert(self.cursor.item_index, StaffItem::Rest(self.entry.duration));
+                self.cursor.item_index += 1;
+                self.dirty = true;
+            }
+            EditorCommand::InsertBarline => {
+                self.push_undo();
+                let staff = &mut self.score.staves[self.cursor.staff_index];
+                staff.items.insert(
+                    self.cursor.item_index,
+                    StaffItem::Barline(BarlineType::Single),
+                );
+                self.cursor.item_index += 1;
+                self.dirty = true;
+            }
+            EditorCommand::DeleteBefore => {
+                if self.cursor.item_index == 0 {
+                    return;
+                }
+                self.push_undo();
+                let idx = self.cursor.item_index - 1;
+                self.score.staves[self.cursor.staff_index].items.remove(idx);
+                self.cursor.item_index = idx;
+                self.dirty = true;
+            }
+            EditorCommand::DeleteAt => {
+                let len = self.score.staves[self.cursor.staff_index].items.len();
+                if self.cursor.item_index >= len {
+                    return;
+                }
+                self.push_undo();
+                self.score.staves[self.cursor.staff_index]
+                    .items
+                    .remove(self.cursor.item_index);
+                self.clamp_item_index();
+                self.dirty = true;
+            }
+            EditorCommand::SetDurationBase { base } => {
+                self.entry.duration.base = base;
+            }
+            EditorCommand::ToggleDot => {
+                self.entry.duration.dots = if self.entry.duration.dots == 1 { 0 } else { 1 };
+            }
+            EditorCommand::ToggleDoubleDot => {
+                self.entry.duration.dots = if self.entry.duration.dots == 2 { 0 } else { 2 };
+            }
+            EditorCommand::ToggleTriplet => {
+                self.entry.duration.triplet = !self.entry.duration.triplet;
+            }
+            EditorCommand::ToggleAccidental { accidental } => {
+                self.entry.accidental = if self.entry.accidental == Some(accidental) {
+                    None
+                } else {
+                    Some(accidental)
+                };
+            }
+            EditorCommand::CycleDoubleAccidental => {
+                self.entry.accidental = match self.entry.accidental {
+                    Some(Accidental::DoubleSharp) => Some(Accidental::DoubleFlat),
+                    Some(Accidental::DoubleFlat) => None,
+                    _ => Some(Accidental::DoubleSharp),
+                };
+            }
+            EditorCommand::ToggleTie => {
+                self.entry.tie = !self.entry.tie;
+            }
+            EditorCommand::ToggleSlur => {
+                self.entry.slur = !self.entry.slur;
+            }
+            EditorCommand::ToggleStaccato => {
+                self.entry.articulations.staccato = !self.entry.articulations.staccato;
+            }
+            EditorCommand::ToggleAccent => {
+                self.entry.articulations.accent = !self.entry.articulations.accent;
+            }
+            EditorCommand::ToggleTenuto => {
+                self.entry.articulations.tenuto = !self.entry.articulations.tenuto;
+            }
+            EditorCommand::Undo => {
+                if let Some(prev) = self.undo_stack.pop() {
+                    self.redo_stack.push(UndoSnapshot {
+                        score: self.score.clone(),
+                        cursor: self.cursor,
+                    });
+                    self.score = prev.score;
+                    self.cursor = prev.cursor;
+                    self.dirty = true;
+                }
+            }
+            EditorCommand::Redo => {
+                if let Some(next) = self.redo_stack.pop() {
+                    self.undo_stack.push(UndoSnapshot {
+                        score: self.score.clone(),
+                        cursor: self.cursor,
+                    });
+                    self.score = next.score;
+                    self.cursor = next.cursor;
+                    self.dirty = true;
+                }
+            }
+            EditorCommand::NewScore => {
+                self.load_score(Score::new_starter(), None);
+            }
+        }
+    }
+
+    fn build_note_event(&self) -> NoteEvent {
+        NoteEvent {
+            pos: self.cursor.pos,
+            duration: self.entry.duration,
+            accidental: self.entry.accidental,
+            tie: self.entry.tie,
+            slur: self.entry.slur,
+            articulations: self.entry.articulations,
+        }
+    }
+
+    /// Clear per-note accidental/tie flags after insertion while preserving duration and dots.
+    fn clear_one_shot_modifiers(&mut self) {
+        self.entry.accidental = None;
+        self.entry.tie = false;
+        self.entry.slur = false;
+    }
+
+    fn clamp_item_index(&mut self) {
+        let len = self.score.staves[self.cursor.staff_index].items.len();
+        self.cursor.item_index = self.cursor.item_index.min(len);
+    }
+
+    fn push_undo(&mut self) {
+        if self.undo_stack.len() >= MAX_UNDO_DEPTH {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(UndoSnapshot {
+            score: self.score.clone(),
+            cursor: self.cursor,
+        });
+        self.redo_stack.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn insert_note_chord_rest_barline_and_undo_redo() {
+        let mut ed = EditorState::new();
+        let initial_len = ed.score.staves[0].items.len();
+
+        ed.apply(EditorCommand::MoveUp); // pos = 1 (C5 in Treble)
+        ed.apply(EditorCommand::ToggleAccidental {
+            accidental: Accidental::Sharp,
+        });
+        ed.apply(EditorCommand::InsertNote);
+
+        assert_eq!(ed.score.staves[0].items.len(), initial_len + 1);
+        assert!(ed.entry.accidental.is_none()); // cleared after insert
+        assert!(ed.dirty);
+
+        // Add another notehead to form a chord
+        ed.apply(EditorCommand::MoveUp);
+        ed.apply(EditorCommand::MoveUp); // pos = 3
+        ed.apply(EditorCommand::AddChordNote);
+        match &ed.score.staves[0].items[initial_len] {
+            StaffItem::Chord(notes) => {
+                assert_eq!(notes.len(), 2);
+                assert_eq!(notes[0].pos, 1);
+                assert_eq!(notes[1].pos, 3);
+            }
+            other => panic!("expected Chord, got {other:?}"),
+        }
+
+        // Rest + Barline
+        ed.apply(EditorCommand::InsertRest);
+        assert_eq!(ed.status().bar_number, 1);
+        ed.apply(EditorCommand::InsertBarline);
+        assert_eq!(ed.score.staves[0].items.len(), initial_len + 3);
+        assert_eq!(ed.status().bar_number, 2);
+
+        // Jump left across barline
+        ed.apply(EditorCommand::JumpMeasureLeft);
+        assert!(matches!(
+            ed.score.staves[0].items[ed.cursor.item_index],
+            StaffItem::Barline(_)
+        ));
+        assert_eq!(ed.status().bar_number, 1);
+
+        // Undo removes barline, redo restores it
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(ed.score.staves[0].items.len(), initial_len + 2);
+        ed.apply(EditorCommand::Redo);
+        assert_eq!(ed.score.staves[0].items.len(), initial_len + 3);
+    }
+
+    #[test]
+    fn ctrl_enter_adds_to_current_note_under_cursor() {
+        let mut ed = EditorState::new();
+        let start = ed.score.staves[0].items.len();
+
+        // Enter two separate notes at pos 0 and pos 2
+        ed.apply(EditorCommand::InsertNote); // index = start
+        ed.apply(EditorCommand::MoveUp);
+        ed.apply(EditorCommand::MoveUp);
+        ed.apply(EditorCommand::InsertNote); // index = start + 1
+
+        // Move left so cursor sits directly on the second note (start + 1)
+        ed.apply(EditorCommand::MoveLeft);
+        assert_eq!(ed.cursor.item_index, start + 1);
+
+        // Move up and press Ctrl+Enter — must attach to note at start + 1, NOT start!
+        ed.apply(EditorCommand::MoveUp);
+        ed.apply(EditorCommand::MoveUp); // pos = 4
+        ed.apply(EditorCommand::AddChordNote);
+
+        assert!(matches!(
+            &ed.score.staves[0].items[start],
+            StaffItem::Note(n) if n.pos == 0
+        ));
+        match &ed.score.staves[0].items[start + 1] {
+            StaffItem::Chord(notes) => {
+                assert_eq!(notes.len(), 2);
+                assert_eq!(notes[0].pos, 2);
+                assert_eq!(notes[1].pos, 4);
+            }
+            other => panic!("expected Chord at current cursor index, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn switching_staves_clamps_cursor() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::StaffDown);
+        assert_eq!(ed.cursor.staff_index, 1);
+        assert_eq!(ed.cursor.item_index, ed.score.staves[1].items.len());
+    }
+}

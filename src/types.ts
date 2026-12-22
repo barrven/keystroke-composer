@@ -1,0 +1,149 @@
+export type DurationBase =
+  | "Whole"
+  | "Half"
+  | "Quarter"
+  | "Eighth"
+  | "Sixteenth"
+  | "ThirtySecond";
+
+export type Accidental =
+  | "DoubleFlat"
+  | "Flat"
+  | "Natural"
+  | "Sharp"
+  | "DoubleSharp";
+
+export type ClefType = "Treble" | "Bass" | "Alto" | "Tenor" | "Percussion";
+
+export type MusicFontId = "Leland" | "Bravura" | "Petaluma";
+export type ThemeMode = "light" | "dark";
+
+export type EditorCommand =
+  | { action: "MoveUp" }
+  | { action: "MoveDown" }
+  | { action: "MoveLeft" }
+  | { action: "MoveRight" }
+  | { action: "JumpMeasureLeft" }
+  | { action: "JumpMeasureRight" }
+  | { action: "StaffUp" }
+  | { action: "StaffDown" }
+  | { action: "InsertNote" }
+  | { action: "AddChordNote" }
+  | { action: "InsertRest" }
+  | { action: "InsertBarline" }
+  | { action: "DeleteBefore" }
+  | { action: "DeleteAt" }
+  | { action: "SetDurationBase"; base: DurationBase }
+  | { action: "ToggleDot" }
+  | { action: "ToggleDoubleDot" }
+  | { action: "ToggleTriplet" }
+  | { action: "ToggleAccidental"; accidental: Accidental }
+  | { action: "CycleDoubleAccidental" }
+  | { action: "ToggleTie" }
+  | { action: "ToggleSlur" }
+  | { action: "ToggleStaccato" }
+  | { action: "ToggleAccent" }
+  | { action: "ToggleTenuto" }
+  | { action: "Undo" }
+  | { action: "Redo" }
+  | { action: "NewScore" };
+
+export type DrawPrimitive =
+  | {
+      type: "Line";
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      color: string;
+      width: number;
+    }
+  | {
+      type: "Rect";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      radius: number;
+      fill: string | null;
+      stroke: string | null;
+    }
+  | {
+      type: "Ellipse";
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      rotation: number;
+      fill: string | null;
+      stroke: string | null;
+      stroke_width: number;
+    }
+  | {
+      type: "ArcCurve";
+      x1: number;
+      y1: number;
+      cx: number;
+      cy: number;
+      x2: number;
+      y2: number;
+      color: string;
+      width: number;
+    }
+  | {
+      type: "Text";
+      x: number;
+      y: number;
+      text: string;
+      size: number;
+      color: string;
+      font: string;
+      align: CanvasTextAlign;
+    }
+  | {
+      type: "NoteStem";
+      notehead_x: number;
+      y_start: number;
+      y_end: number;
+      up: boolean;
+      flag_count: number;
+      color: string;
+    };
+
+export interface LayoutScene {
+  width: number;
+  height: number;
+  staff_space: number;
+  primitives: DrawPrimitive[];
+}
+
+export interface StatusSnapshot {
+  staff_index: number;
+  staff_name: string;
+  clef: ClefType;
+  bar_number: number;
+  item_index: number;
+  item_count: number;
+  pos: number;
+  pitch_label: string;
+  duration_base: DurationBase;
+  duration_label: string;
+  dots: number;
+  triplet: boolean;
+  accidental: Accidental | null;
+  accidental_label: string;
+  tie: boolean;
+  slur: boolean;
+  staccato: boolean;
+  accent: boolean;
+  tenuto: boolean;
+  dirty: boolean;
+  can_undo: boolean;
+  can_redo: boolean;
+}
+
+export interface EditorFrame {
+  scene: LayoutScene;
+  status: StatusSnapshot;
+  file_path: string | null;
+}

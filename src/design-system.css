@@ -1,0 +1,560 @@
+/* ============================================================================
+ * Keystroke Composer — Design System (Tokens, Themes & Matching UI Primitives)
+ * ============================================================================
+ * Future color palettes can be added as `[data-palette="<name>"]` overrides
+ * without touching component styles.
+ */
+
+:root {
+  /* Typography */
+  --kc-font-sans: "Inter", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+  --kc-font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+  --kc-font-music: "Leland", "Bravura", "Petaluma", serif;
+
+  /* Spacing & Sizing */
+  --kc-space-1: 4px;
+  --kc-space-2: 8px;
+  --kc-space-3: 12px;
+  --kc-space-4: 16px;
+  --kc-space-5: 24px;
+  --kc-space-6: 32px;
+
+  --kc-titlebar-h: 40px;
+  --kc-toolbar-h: 52px;
+  --kc-statusbar-h: 32px;
+  --kc-control-h: 28px;
+
+  /* Radii */
+  --kc-radius-xs: 4px;
+  --kc-radius-sm: 6px;
+  --kc-radius-md: 9px;
+  --kc-radius-lg: 12px;
+  --kc-radius-pill: 999px;
+
+  /* Motion */
+  --kc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --kc-dur-fast: 120ms;
+  --kc-dur-med: 180ms;
+}
+
+/* ---------- Light Theme ("Studio Paper") ---------- */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --kc-bg-window: #ededf0;
+  --kc-bg-chrome: rgba(250, 250, 252, 0.92);
+  --kc-bg-surface: #ffffff;
+  --kc-bg-surface-hover: #f3f4f7;
+  --kc-bg-surface-active: #e8ebf2;
+  --kc-bg-paper: #fdfcf9;
+
+  --kc-border: rgba(15, 23, 42, 0.09);
+  --kc-border-strong: rgba(15, 23, 42, 0.16);
+
+  --kc-text: #14161a;
+  --kc-text-muted: #586070;
+  --kc-text-subtle: #828a99;
+
+  --kc-accent: #2563eb;
+  --kc-accent-soft: rgba(37, 99, 235, 0.09);
+  --kc-accent-border: rgba(37, 99, 235, 0.38);
+  --kc-accent-text: #1d4ed8;
+
+  --kc-warn: #d97706;
+  --kc-warn-soft: rgba(217, 119, 6, 0.11);
+  --kc-danger: #e11d48;
+  --kc-danger-text: #ffffff;
+
+  --kc-score-ink: #17191d;
+  --kc-score-muted: #646c7a;
+  --kc-score-staff: #5a606d;
+  --kc-shadow-paper: 0 1px 2px rgba(15, 23, 42, 0.06), 0 14px 36px rgba(15, 23, 42, 0.08);
+  --kc-shadow-toast: 0 10px 30px rgba(15, 23, 42, 0.18);
+  --kc-scrollbar: rgba(15, 23, 42, 0.18);
+}
+
+/* ---------- Dark Theme ("Midnight Score") ---------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --kc-bg-window: #0d0f13;
+  --kc-bg-chrome: rgba(20, 23, 29, 0.94);
+  --kc-bg-surface: #1d212a;
+  --kc-bg-surface-hover: #252a35;
+  --kc-bg-surface-active: #2e3442;
+  --kc-bg-paper: #161920;
+
+  --kc-border: rgba(255, 255, 255, 0.08);
+  --kc-border-strong: rgba(255, 255, 255, 0.15);
+
+  --kc-text: #eef0f5;
+  --kc-text-muted: #9aa3b2;
+  --kc-text-subtle: #6d7686;
+
+  --kc-accent: #60a5fa;
+  --kc-accent-soft: rgba(96, 165, 250, 0.14);
+  --kc-accent-border: rgba(96, 165, 250, 0.48);
+  --kc-accent-text: #93c5fd;
+
+  --kc-warn: #f59e0b;
+  --kc-warn-soft: rgba(245, 158, 11, 0.15);
+  --kc-danger: #f43f5e;
+  --kc-danger-text: #ffffff;
+
+  --kc-score-ink: #e9ecf2;
+  --kc-score-muted: #8b94a5;
+  --kc-score-staff: #596274;
+  --kc-shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 44px rgba(0, 0, 0, 0.45);
+  --kc-shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --kc-scrollbar: rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- Base Reset ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--kc-font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  background: var(--kc-bg-window);
+  color: var(--kc-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--kc-border);
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------- Custom Frameless Title Bar ---------- */
+.kc-titlebar {
+  height: var(--kc-titlebar-h);
+  display: flex;
+  align-items: center;
+  padding-left: var(--kc-space-3);
+  background: var(--kc-bg-chrome);
+  border-bottom: 1px solid var(--kc-border);
+  user-select: none;
+  flex-shrink: 0;
+  backdrop-filter: blur(12px);
+}
+
+.kc-titlebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kc-space-2);
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: -0.015em;
+  color: var(--kc-text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.kc-logo-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--kc-radius-sm);
+  display: grid;
+  place-items: center;
+  background: var(--kc-text);
+  color: var(--kc-bg-surface);
+  flex-shrink: 0;
+}
+
+.kc-logo-mark svg {
+  width: 12px;
+  height: 12px;
+}
+
+.kc-doc-sep {
+  color: var(--kc-text-subtle);
+  margin: 0 2px;
+  font-weight: 400;
+}
+
+.kc-doc-name {
+  font-weight: 400;
+  color: var(--kc-text-muted);
+}
+
+.kc-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kc-warn);
+  box-shadow: 0 0 0 3px var(--kc-warn-soft);
+  margin-left: 2px;
+}
+
+/* Generous uncluttered drag area */
+.kc-drag-region {
+  flex: 1;
+  height: 100%;
+  min-width: 120px;
+  cursor: default;
+}
+
+.kc-win-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.kc-win-btn {
+  width: 44px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--kc-text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background var(--kc-dur-fast) var(--kc-ease), color var(--kc-dur-fast) var(--kc-ease);
+}
+
+.kc-win-btn:hover {
+  background: var(--kc-bg-surface-hover);
+  color: var(--kc-text);
+}
+
+.kc-win-btn:active {
+  background: var(--kc-bg-surface-active);
+}
+
+.kc-win-btn.close:hover {
+  background: var(--kc-danger);
+  color: var(--kc-danger-text);
+}
+
+.kc-win-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------- Studio Toolbar & Matching UI Components ---------- */
+.kc-toolbar {
+  height: var(--kc-toolbar-h);
+  padding: 0 var(--kc-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--kc-space-2);
+  background: var(--kc-bg-chrome);
+  border-bottom: 1px solid var(--kc-border);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.kc-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kc-spacer {
+  flex: 1;
+}
+
+.kc-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--kc-border-strong);
+  margin: 0 2px;
+}
+
+/* Button Primitive */
+.kc-btn {
+  height: var(--kc-control-h);
+  padding: 0 10px;
+  border-radius: var(--kc-radius-sm);
+  border: 1px solid var(--kc-border);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background var(--kc-dur-fast) var(--kc-ease), border-color var(--kc-dur-fast) var(--kc-ease), color var(--kc-dur-fast) var(--kc-ease);
+}
+
+.kc-btn:hover:not(:disabled) {
+  background: var(--kc-bg-surface-hover);
+  border-color: var(--kc-border-strong);
+}
+
+.kc-btn:active:not(:disabled) {
+  background: var(--kc-bg-surface-active);
+}
+
+.kc-btn:focus-visible {
+  outline: 2px solid var(--kc-accent);
+  outline-offset: 1px;
+}
+
+.kc-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.kc-btn-icon {
+  width: var(--kc-control-h);
+  padding: 0;
+  justify-content: center;
+}
+
+.kc-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+/* Segmented Control Primitive (Font Selector, etc.) */
+.kc-segmented {
+  height: var(--kc-control-h);
+  padding: 2px;
+  border-radius: var(--kc-radius-sm);
+  border: 1px solid var(--kc-border);
+  background: var(--kc-bg-window);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kc-seg-item {
+  height: 100%;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--kc-radius-xs);
+  background: transparent;
+  color: var(--kc-text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--kc-dur-fast) var(--kc-ease), color var(--kc-dur-fast) var(--kc-ease);
+}
+
+.kc-seg-item:hover {
+  color: var(--kc-text);
+}
+
+.kc-seg-item[aria-pressed="true"] {
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.kc-seg-item:focus-visible {
+  outline: 2px solid var(--kc-accent);
+  outline-offset: -1px;
+}
+
+/* Badge / Pill Primitive */
+.kc-badge {
+  height: var(--kc-control-h);
+  padding: 0 10px;
+  border-radius: var(--kc-radius-pill);
+  border: 1px solid var(--kc-border);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.kc-badge.accent {
+  background: var(--kc-accent-soft);
+  border-color: var(--kc-accent-border);
+  color: var(--kc-accent-text);
+}
+
+.kc-badge.muted {
+  color: var(--kc-text-muted);
+  background: transparent;
+}
+
+.kc-badge:empty {
+  display: none;
+}
+
+/* Fixed-width live engraved note indicator */
+.kc-note-preview {
+  width: 96px;
+  height: 38px;
+  flex: 0 0 96px;
+  border-radius: var(--kc-radius-md);
+  border: 1px solid var(--kc-accent-border);
+  background: var(--kc-accent-soft);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: background var(--kc-dur-fast) var(--kc-ease), border-color var(--kc-dur-fast) var(--kc-ease);
+}
+
+#note-preview-canvas,
+#clef-preview-canvas {
+  display: block;
+}
+
+/* Fixed-width miniature indicator chunks matching .kc-note-preview */
+.kc-readout {
+  height: 38px;
+  border-radius: var(--kc-radius-md);
+  border: 1px solid var(--kc-border);
+  background: var(--kc-bg-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: background var(--kc-dur-fast) var(--kc-ease), border-color var(--kc-dur-fast) var(--kc-ease);
+}
+
+.kc-readout-clef {
+  width: 58px;
+  flex: 0 0 58px;
+}
+
+.kc-readout-pitch {
+  width: 68px;
+  flex: 0 0 68px;
+}
+
+.kc-readout-bar {
+  width: 60px;
+  flex: 0 0 60px;
+}
+
+.kc-readout-label {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--kc-text-subtle);
+  margin-bottom: 3px;
+}
+
+.kc-readout-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--kc-text);
+  white-space: nowrap;
+}
+
+/* ---------- Desk Stage & Floating Engraving Paper ---------- */
+.kc-stage {
+  flex: 1;
+  overflow: auto;
+  padding: var(--kc-space-5) var(--kc-space-6);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--kc-bg-window);
+}
+
+.kc-paper {
+  border-radius: var(--kc-radius-lg);
+  border: 1px solid var(--kc-border);
+  background: var(--kc-bg-paper);
+  box-shadow: var(--kc-shadow-paper);
+  overflow: hidden;
+  transition: background var(--kc-dur-med) var(--kc-ease), border-color var(--kc-dur-med) var(--kc-ease);
+}
+
+#score-canvas {
+  display: block;
+  outline: none;
+}
+
+/* ---------- Quiet Bottom Status Bar ---------- */
+.kc-statusbar {
+  height: var(--kc-statusbar-h);
+  padding: 0 var(--kc-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--kc-space-3);
+  background: var(--kc-bg-chrome);
+  border-top: 1px solid var(--kc-border);
+  color: var(--kc-text-muted);
+  font-size: 11px;
+  user-select: none;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.kc-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.kc-kbd {
+  padding: 1px 5px;
+  border-radius: var(--kc-radius-xs);
+  border: 1px solid var(--kc-border-strong);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  font-family: var(--kc-font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+/* ---------- Floating Toast ---------- */
+.kc-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 44px;
+  padding: 8px 13px;
+  border-radius: var(--kc-radius-md);
+  border: 1px solid var(--kc-border-strong);
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: var(--kc-shadow-toast);
+  pointer-events: none;
+}
+
+/* ---------- Minimal Scrollbars ---------- */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--kc-scrollbar);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}

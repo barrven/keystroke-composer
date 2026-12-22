@@ -1,0 +1,45 @@
+# Project Status
+
+Living tracker for **Keystroke Composer**—state, decisions, and learnings in one place. Keep entries concise.
+
+## Current State
+
+- **Active Milestone:** Milestone 2 — SoundFont Audio Engine (`rustysynth` + `cpal`)
+- **Status:** Implementing live note auditioning & score playback
+- **Done:**
+  - Read and analyzed `keystroke-composer-spec.md`
+  - Established minimal LLM-agnostic doc layout (`AGENTS.md`, `CLAUDE.md` shim, `README.md`, `STATUS.md`)
+  - Scaffolded Tauri v2 + Vite + TypeScript project structure (`package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, `src-tauri/Cargo.toml`, `tauri.conf.json`, `capabilities/default.json`, placeholder `icons/icon.{png,ico}`)
+  - Implemented pure-Rust core modules: `model.rs`, `editor.rs`, `layout.rs`, `ksc.rs` + Tauri IPC commands in `lib.rs`
+  - Fixed `Ctrl+Enter` chord insertion to attach to the note directly under `cursor.item_index` (only falling back to `item_index - 1` when on the empty trailing slot right after entering a note)
+  - Bundled three real SMuFL engraving fonts via `@vexflow-fonts/*`: **Leland** (36 kB), **Bravura** (247 kB), and **Petaluma** (225 kB) with live switcher & exact per-font stem anchor metrics
+  - Created `src/design-system.css` with Light ("Studio Paper") and Dark ("Midnight Score") themes, reusable matching UI primitives (`.kc-btn`, `.kc-segmented`, `.kc-badge`, `.kc-kbd`, `.kc-paper`, `.kc-toast`), and frameless custom title bar (`decorations: false`) with wide open drag region
+  - Replaced text duration/modifier badges with fixed-width (`38px`-tall) studio readout cards: live SMuFL note preview (`96×38`), live SMuFL clef indicator (`58×38`), `PITCH` (`68×38`), and `BAR` (`60×38`) — zero toolbar jitter
+  - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
+- **Subtasks / Backlog:**
+  - [ ] **Auto-beaming** — group consecutive 8th/16th/32nd notes within beats using beams instead of individual flags in `layout.rs` / `canvas.ts`
+  - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
+  - [ ] **Native `.ksc` & `.sf2` Open/Save dialogs** — replace `window.prompt` with `tauri-plugin-dialog`
+  - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments
+  - [ ] **Expand theme palettes** using `[data-palette="..."]` overrides in `src/design-system.css`
+
+## Decisions
+
+| Date | Decision | Rationale |
+| :--- | :--- | :--- |
+| 2026-12-21 | **3-doc + shim layout** (`README.md`, `AGENTS.md`, `CLAUDE.md` -> `@AGENTS.md`, `STATUS.md`) | Simplest setup that works across Claude, Gemini, Codex, Cursor, etc. Single source of truth for rules (`AGENTS.md`) and one combined living doc (`STATUS.md`) instead of splitting state/decisions/learnings too early. |
+| 2026-12-21 | **`T` toggles Triplet; `3` stays Quarter duration** | Spec Section 4 listed `3` for both Quarter note and Triplet toggle. Keeping `3` strictly for Quarter avoids a hotkey conflict. |
+| 2026-12-21 | **Native `.ksc` starts as versioned UTF-8 JSON** (`format_version: 1`) | Spec allows either compact binary or Git-friendly UTF-8 text. Versioned JSON is easy to inspect, diff, and test in Milestone 1; compressed binary (`postcard` + `zstd`) can be added later without changing the AST. |
+| 2026-12-21 | **Keep Rust core pure (decoupled from Tauri)** | Putting AST, editing, layout, and `.ksc` I/O in plain Rust modules lets `cargo test` run fast without spinning up Tauri/WebView2. |
+| 2026-12-21 | **Vanilla TS + Canvas with browser-dev fallback** | Zero framework overhead matches the spec. Adding a small in-memory fallback in `src/bridge.ts` lets the Canvas UI be tested in a normal browser when Tauri runtime isn't attached. |
+| 2026-12-22 | **Bundle Leland, Bravura, and Petaluma SMuFL fonts** | Replacing Windows fallback glyphs with real SMuFL fonts (`@vexflow-fonts/*`, ~508 kB total `.woff2`) fixes all alignment/glyph issues and lets users pick between modern (Leland), classic (Bravura), and jazz/handwritten (Petaluma) engraving live. |
+| 2026-12-22 | **Semantic color/font tokens across Rust -> Canvas** | `layout.rs` emits semantic tokens (`"ink"`, `"staff"`, `"accent-soft"`, `"smufl"`) resolved by `canvas.ts` against the active theme and font, so switching Light/Dark mode or future color palettes requires zero Rust recomputation. |
+| 2026-12-22 | **Tap `Alt` inserts note (alongside `Enter`)** | Ergonomic thumb trigger near arrow/duration keys. Fires on `keyup` only when no other key, pointer event, or window `blur` occurred, so `Alt+Tab`, `Alt+F4`, `Alt+Enter`, and `AltGr` remain safe. |
+
+## Learnings / Gotchas
+
+- **Windows linker shadowing (`MSYS2` vs `MSVC`):** On this machine, `C:\msys64\usr\bin\link.exe` appears ahead of MSVC on `PATH`, causing `rustc` to fail with `0xc0000142` / `NtCreateDirectoryObject`. Load VS 2022 Build Tools first (`"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"`) before running `cargo` / `npm run tauri dev`.
+- **SMuFL codepoints & Bravura metrics:** Until the Bravura font binary and `bravura_metadata.json` are added under `public/fonts/` and `src-tauri/assets/`, the Canvas renderer draws clean fallback primitives/text glyphs so Milestone 1 compiles and renders immediately. Swap to real SMuFL glyphs once assets are bundled.
+- **Tauri v2 icons & capabilities:** Tauri v2 requires `src-tauri/capabilities/default.json` and `src-tauri/icons/icon.ico` on Windows (`tauri-build` fails without it). Minimal placeholder icons are in place; replace with final artwork using `npx tauri icon` later.
+- **Rust release profile:** Release profile in `Cargo.toml` uses `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true` per spec Section 8. Dev builds keep defaults for fast iteration.
+- **Duplicate/implicit accidentals on ties:** Remember spec Section 6.4 when implementing Milestone 3 (`.nwctxt`/`.nwc`)—tied notes crossing a barline must retain the prior measure's accidental until the tie chain ends.

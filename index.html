@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Keystroke Composer</title>
+  </head>
+  <body>
+    <!-- Custom Frameless Title Bar with generous open drag region -->
+    <header class="kc-titlebar">
+      <div class="kc-titlebar-brand">
+        <span class="kc-logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M5 12V3.5l7-1.5v8.5" />
+            <circle cx="3.5" cy="12" r="1.8" fill="currentColor" stroke="none" />
+            <circle cx="10.5" cy="10.5" r="1.8" fill="currentColor" stroke="none" />
+          </svg>
+        </span>
+        <span>Keystroke Composer</span>
+        <span class="kc-doc-sep">/</span>
+        <span id="doc-name" class="kc-doc-name">Untitled Score</span>
+        <span id="dirty-dot" class="kc-dirty-dot hidden" title="Unsaved changes"></span>
+      </div>
+
+      <!-- Wide uncluttered click-and-drag area -->
+      <div class="kc-drag-region" data-tauri-drag-region></div>
+
+      <div class="kc-win-controls">
+        <button id="win-min" class="kc-win-btn" type="button" title="Minimize" aria-label="Minimize window">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2">
+            <path d="M2 6h8" />
+          </svg>
+        </button>
+        <button id="win-max" class="kc-win-btn" type="button" title="Maximize" aria-label="Maximize window">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2">
+            <rect x="2" y="2" width="8" height="8" rx="1" />
+          </svg>
+        </button>
+        <button id="win-close" class="kc-win-btn close" type="button" title="Close" aria-label="Close window">
+          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+            <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Minimal Studio Toolbar -->
+    <nav class="kc-toolbar" aria-label="Composition controls">
+      <div class="kc-group">
+        <div id="note-preview-wrap" class="kc-note-preview" title="Selected note preview" aria-live="polite">
+          <canvas id="note-preview-canvas" width="96" height="38" aria-label="Quarter note"></canvas>
+        </div>
+        <div id="clef-badge" class="kc-readout kc-readout-clef" title="Active clef">
+          <canvas id="clef-preview-canvas" width="58" height="38" aria-label="Treble clef"></canvas>
+        </div>
+        <div id="pitch-badge" class="kc-readout kc-readout-pitch" title="Current cursor pitch">
+          <span class="kc-readout-label">Pitch</span>
+          <span id="status-pitch" class="kc-readout-value">B4</span>
+        </div>
+        <div id="bar-badge" class="kc-readout kc-readout-bar" title="Current bar number">
+          <span class="kc-readout-label">Bar</span>
+          <span id="status-bar" class="kc-readout-value">1</span>
+        </div>
+      </div>
+
+      <div class="kc-spacer"></div>
+
+      <div class="kc-group">
+        <button id="btn-undo" class="kc-btn kc-btn-icon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3.5 6.5h6a3.5 3.5 0 0 1 0 7H7" />
+            <path d="M6 4 3.5 6.5 6 9" />
+          </svg>
+        </button>
+        <button id="btn-redo" class="kc-btn kc-btn-icon" type="button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.5 6.5h-6a3.5 3.5 0 0 0 0 7H9" />
+            <path d="M10 4l2.5 2.5L10 9" />
+          </svg>
+        </button>
+      </div>
+
+      <span class="kc-divider" aria-hidden="true"></span>
+
+      <!-- SMuFL Music Font Switcher -->
+      <div class="kc-segmented" role="group" aria-label="Music font">
+        <button class="kc-seg-item" type="button" data-font="Leland" aria-pressed="true" title="Leland (MuseScore Studio modern)">Leland</button>
+        <button class="kc-seg-item" type="button" data-font="Bravura" aria-pressed="false" title="Bravura (Steinberg classic)">Bravura</button>
+        <button class="kc-seg-item" type="button" data-font="Petaluma" aria-pressed="false" title="Petaluma (Jazz / handwritten)">Petaluma</button>
+      </div>
+
+      <span class="kc-divider" aria-hidden="true"></span>
+
+      <!-- Theme Toggle (Light / Dark) -->
+      <button id="btn-theme" class="kc-btn kc-btn-icon" type="button" title="Toggle light/dark mode" aria-label="Toggle theme">
+        <svg id="icon-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <circle cx="8" cy="8" r="3" />
+          <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+        </svg>
+        <svg id="icon-moon" class="hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z" />
+        </svg>
+      </button>
+    </nav>
+
+    <!-- Matte Studio Stage + Floating Engraving Sheet -->
+    <main id="canvas-wrap" class="kc-stage">
+      <div class="kc-paper">
+        <canvas id="score-canvas" tabindex="0" aria-label="Score editor canvas"></canvas>
+      </div>
+    </main>
+
+    <!-- Quiet Bottom Shortcut Legend -->
+    <footer class="kc-statusbar" aria-label="Keyboard shortcuts">
+      <span class="kc-shortcut"><kbd class="kc-kbd">↑↓←→</kbd> Move</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Enter</kbd> / <kbd class="kc-kbd">Alt</kbd> Note</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+Enter</kbd> Chord</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Space</kbd> Rest</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Tab</kbd> Bar</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">1–6</kbd> Duration</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">7–0</kbd> Accid</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">PgUp/Dn</kbd> Staff</span>
+      <span class="kc-spacer"></span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+S</kbd> Save</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+O</kbd> Open</span>
+    </footer>
+
+    <div id="toast" class="kc-toast hidden" role="status"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,101 @@
+import type { EditorCommand } from "./types";
+
+export type KeyAction =
+  | { kind: "editor"; cmd: EditorCommand }
+  | { kind: "save" }
+  | { kind: "open" };
+
+/**
+ * NoteWorthy-style single-keystroke bindings.
+ * Note: `3` selects Quarter duration; `t`/`T` toggles Triplet.
+ */
+export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
+  const ctrl = e.ctrlKey || e.metaKey;
+
+  if (ctrl) {
+    switch (e.key.toLowerCase()) {
+      case "z":
+        return { kind: "editor", cmd: { action: e.shiftKey ? "Redo" : "Undo" } };
+      case "y":
+        return { kind: "editor", cmd: { action: "Redo" } };
+      case "s":
+        return { kind: "save" };
+      case "o":
+        return { kind: "open" };
+      case "n":
+        return { kind: "editor", cmd: { action: "NewScore" } };
+      case "arrowleft":
+        return { kind: "editor", cmd: { action: "JumpMeasureLeft" } };
+      case "arrowright":
+        return { kind: "editor", cmd: { action: "JumpMeasureRight" } };
+      case "enter":
+        return { kind: "editor", cmd: { action: "AddChordNote" } };
+      case ".":
+        return { kind: "editor", cmd: { action: "ToggleDoubleDot" } };
+      default:
+        return null;
+    }
+  }
+
+  switch (e.key) {
+    case "ArrowUp":
+      return { kind: "editor", cmd: { action: "MoveUp" } };
+    case "ArrowDown":
+      return { kind: "editor", cmd: { action: "MoveDown" } };
+    case "ArrowLeft":
+      return { kind: "editor", cmd: { action: "MoveLeft" } };
+    case "ArrowRight":
+      return { kind: "editor", cmd: { action: "MoveRight" } };
+    case "PageUp":
+      return { kind: "editor", cmd: { action: "StaffUp" } };
+    case "PageDown":
+      return { kind: "editor", cmd: { action: "StaffDown" } };
+    case "Enter":
+      return { kind: "editor", cmd: { action: "InsertNote" } };
+    case " ":
+      return { kind: "editor", cmd: { action: "InsertRest" } };
+    case "Tab":
+      return { kind: "editor", cmd: { action: "InsertBarline" } };
+    case "Backspace":
+      return { kind: "editor", cmd: { action: "DeleteBefore" } };
+    case "Delete":
+      return { kind: "editor", cmd: { action: "DeleteAt" } };
+    case "1":
+      return { kind: "editor", cmd: { action: "SetDurationBase", base: "Whole" } };
+    case "2":
+      return { kind: "editor", cmd: { action: "SetDurationBase", base: "Half" } };
+    case "3":
+      return { kind: "editor", cmd: { action: "SetDurationBase", base: "Quarter" } };
+    case "4":
+      return { kind: "editor", cmd: { action: "SetDurationBase", base: "Eighth" } };
+    case "5":
+      return { kind: "editor", cmd: { action: "SetDurationBase", base: "Sixteenth" } };
+    case "6":
+      return { kind: "editor", cmd: { action: "SetDurationBase", base: "ThirtySecond" } };
+    case ".":
+      return { kind: "editor", cmd: { action: "ToggleDot" } };
+    case "t":
+    case "T":
+      return { kind: "editor", cmd: { action: "ToggleTriplet" } };
+    case "7":
+      return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Sharp" } };
+    case "8":
+      return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Flat" } };
+    case "9":
+      return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Natural" } };
+    case "0":
+      return { kind: "editor", cmd: { action: "CycleDoubleAccidental" } };
+    case ";":
+      return { kind: "editor", cmd: { action: "ToggleTie" } };
+    case "/":
+      return { kind: "editor", cmd: { action: "ToggleSlur" } };
+    case "'":
+      return { kind: "editor", cmd: { action: "ToggleStaccato" } };
+    case ">":
+      return { kind: "editor", cmd: { action: "ToggleAccent" } };
+    case "_":
+      return { kind: "editor", cmd: { action: "ToggleTenuto" } };
+    default:
+      return null;
+  }
+}

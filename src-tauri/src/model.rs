@@ -1,0 +1,426 @@
+use serde::{Deserialize, Serialize};
+
+/// Canonical score document (stream-based NoteWorthy-style AST).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Score {
+    pub metadata: ScoreMetadata,
+    pub staves: Vec<Staff>,
+    pub tempo_map: TempoMap,
+}
+
+impl Default for Score {
+    fn default() -> Self {
+        Self::new_starter()
+    }
+}
+
+impl Score {
+    /// Creates a clean starter score with a Treble staff and a Bass staff.
+    pub fn new_starter() -> Self {
+        Self {
+            metadata: ScoreMetadata {
+                title: "Untitled Score".to_string(),
+                composer: String::new(),
+                copyright: String::new(),
+                margin_top: 56.0,
+                margin_left: 48.0,
+                margin_right: 48.0,
+                margin_bottom: 48.0,
+            },
+            staves: vec![
+                Staff {
+                    name: "Treble".to_string(),
+                    instrument: MidiPatch::default(),
+                    transposition: 0,
+                    items: vec![
+                        StaffItem::Clef(ClefType::Treble),
+                        StaffItem::KeySignature(0),
+                        StaffItem::TimeSignature {
+                            numerator: 4,
+                            denominator: 4,
+                        },
+                    ],
+                },
+                Staff {
+                    name: "Bass".to_string(),
+                    instrument: MidiPatch {
+                        program: 0,
+                        channel: 1,
+                        ..MidiPatch::default()
+                    },
+                    transposition: 0,
+                    items: vec![
+                        StaffItem::Clef(ClefType::Bass),
+                        StaffItem::KeySignature(0),
+                        StaffItem::TimeSignature {
+                            numerator: 4,
+                            denominator: 4,
+                        },
+                    ],
+                },
+            ],
+            tempo_map: TempoMap::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScoreMetadata {
+    pub title: String,
+    pub composer: String,
+    pub copyright: String,
+    pub margin_top: f32,
+    pub margin_left: f32,
+    pub margin_right: f32,
+    pub margin_bottom: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TempoMap {
+    pub base_bpm: u16,
+    pub changes: Vec<TempoChange>,
+}
+
+impl Default for TempoMap {
+    fn default() -> Self {
+        Self {
+            base_bpm: 120,
+            changes: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TempoChange {
+    pub staff_index: usize,
+    pub item_index: usize,
+    pub bpm: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MidiPatch {
+    pub bank: u16,
+    pub program: u8,
+    pub channel: u8,
+    pub volume: u8,
+    pub pan: u8,
+}
+
+impl Default for MidiPatch {
+    fn default() -> Self {
+        Self {
+            bank: 0,
+            program: 0, // Acoustic Grand Piano
+            channel: 0,
+            volume: 100,
+            pan: 64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Staff {
+    pub name: String,
+    pub instrument: MidiPatch,
+    pub transposition: i8,
+    pub items: Vec<StaffItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data")]
+pub enum StaffItem {
+    Clef(ClefType),
+    KeySignature(i8), // -7 (Cb) to +7 (C#)
+    TimeSignature { numerator: u8, denominator: u8 },
+    Barline(BarlineType),
+    Note(NoteEvent),
+    Chord(Vec<NoteEvent>),
+    Rest(Duration),
+    Dynamic(DynamicMarking),
+    Tempo(u16),
+    Text(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClefType {
+    Treble,
+    Bass,
+    Alto,
+    Tenor,
+    Percussion,
+}
+
+impl ClefType {
+    /// Diatonic step (C0 = 0) of the center staff line (`Pos = 0`).
+    /// Matches NWC coordinate system from spec Section 6.1 / 6.3.
+    pub fn center_diatonic_step(self) -> i32 {
+        match self {
+            ClefType::Treble | ClefType::Percussion => 4 * 7 + 6, // B4
+            ClefType::Bass => 3 * 7 + 1,                          // D3
+            ClefType::Alto => 4 * 7 + 0,                          // C4
+            ClefType::Tenor => 3 * 7 + 5,                         // A3
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ClefType::Treble => "Treble",
+            ClefType::Bass => "Bass",
+            ClefType::Alto => "Alto",
+            ClefType::Tenor => "Tenor",
+            ClefType::Percussion => "Perc",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BarlineType {
+    Single,
+    Double,
+    RepeatStart,
+    RepeatEnd,
+    Final,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DurationBase {
+    Whole,
+    Half,
+    Quarter,
+    Eighth,
+    Sixteenth,
+    ThirtySecond,
+}
+
+impl DurationBase {
+    pub fn label(self) -> &'static str {
+        match self {
+            DurationBase::Whole => "Whole",
+            DurationBase::Half => "Half",
+            DurationBase::Quarter => "Quarter",
+            DurationBase::Eighth => "8th",
+            DurationBase::Sixteenth => "16th",
+            DurationBase::ThirtySecond => "32nd",
+        }
+    }
+
+    /// Relative beat length in quarter-note units (1.0 = quarter).
+    pub fn quarter_units(self) -> f32 {
+        match self {
+            DurationBase::Whole => 4.0,
+            DurationBase::Half => 2.0,
+            DurationBase::Quarter => 1.0,
+            DurationBase::Eighth => 0.5,
+            DurationBase::Sixteenth => 0.25,
+            DurationBase::ThirtySecond => 0.125,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Duration {
+    pub base: DurationBase,
+    pub dots: u8,       // 0, 1 (dotted), 2 (double-dotted)
+    pub triplet: bool,  // 3 in the space of 2
+}
+
+impl Default for Duration {
+    fn default() -> Self {
+        Self {
+            base: DurationBase::Quarter,
+            dots: 0,
+            triplet: false,
+        }
+    }
+}
+
+impl Duration {
+    pub fn quarter_units(self) -> f32 {
+        let mut units = self.base.quarter_units();
+        let dot_factor = match self.dots {
+            0 => 1.0,
+            1 => 1.5,
+            _ => 1.75,
+        };
+        units *= dot_factor;
+        if self.triplet {
+            units *= 2.0 / 3.0;
+        }
+        units
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Accidental {
+    DoubleFlat,
+    Flat,
+    Natural,
+    Sharp,
+    DoubleSharp,
+}
+
+impl Accidental {
+    pub fn semitones(self) -> i8 {
+        match self {
+            Accidental::DoubleFlat => -2,
+            Accidental::Flat => -1,
+            Accidental::Natural => 0,
+            Accidental::Sharp => 1,
+            Accidental::DoubleSharp => 2,
+        }
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Accidental::DoubleFlat => "𝄫",
+            Accidental::Flat => "♭",
+            Accidental::Natural => "♮",
+            Accidental::Sharp => "♯",
+            Accidental::DoubleSharp => "𝄪",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Articulations {
+    pub staccato: bool,
+    pub accent: bool,
+    pub tenuto: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteEvent {
+    /// Diatonic steps from center line of active clef (0 = center line, +1 = space above).
+    pub pos: i32,
+    pub duration: Duration,
+    pub accidental: Option<Accidental>,
+    pub tie: bool,
+    pub slur: bool,
+    pub articulations: Articulations,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DynamicMarking {
+    Ppp,
+    Pp,
+    P,
+    Mp,
+    Mf,
+    F,
+    Ff,
+    Fff,
+    CrescendoStart,
+    CrescendoEnd,
+    DiminuendoStart,
+    DiminuendoEnd,
+}
+
+/// Converts a clef + diatonic `pos` into a readable pitch name such as `"B4"` or `"D3"`.
+pub fn pitch_name(clef: ClefType, pos: i32, accidental: Option<Accidental>) -> String {
+    const NAMES: [&str; 7] = ["C", "D", "E", "F", "G", "A", "B"];
+    let abs_step = clef.center_diatonic_step() + pos;
+    let octave = abs_step.div_euclid(7);
+    let step_idx = abs_step.rem_euclid(7) as usize;
+    let acc = match accidental {
+        Some(Accidental::Sharp) => "#",
+        Some(Accidental::Flat) => "b",
+        Some(Accidental::DoubleSharp) => "x",
+        Some(Accidental::DoubleFlat) => "bb",
+        Some(Accidental::Natural) | None => "",
+    };
+    format!("{}{}{}", NAMES[step_idx], acc, octave)
+}
+
+/// Returns the key signature accidental map for C..B (`-1` flat, `0` natural, `+1` sharp).
+pub fn key_signature_accidentals(fifths: i8) -> [i8; 7] {
+    // Step indices in C=0, D=1, E=2, F=3, G=4, A=5, B=6
+    const SHARP_ORDER: [usize; 7] = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
+    const FLAT_ORDER: [usize; 7] = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F
+    let mut acc = [0i8; 7];
+    let count = fifths.unsigned_abs().min(7) as usize;
+    if fifths > 0 {
+        for &idx in &SHARP_ORDER[..count] {
+            acc[idx] = 1;
+        }
+    } else if fifths < 0 {
+        for &idx in &FLAT_ORDER[..count] {
+            acc[idx] = -1;
+        }
+    }
+    acc
+}
+
+/// Resolves the active clef at `item_index` within `staff`.
+pub fn active_clef_at(staff: &Staff, item_index: usize) -> ClefType {
+    let mut clef = ClefType::Treble;
+    let end = item_index.min(staff.items.len());
+    for item in &staff.items[..end] {
+        if let StaffItem::Clef(c) = *item {
+            clef = c;
+        }
+    }
+    clef
+}
+
+/// Resolves the MIDI note number (0..=127) for a diatonic `pos` under a clef and accidentals.
+pub fn resolve_midi(
+    clef: ClefType,
+    pos: i32,
+    key_fifths: i8,
+    explicit: Option<Accidental>,
+) -> u8 {
+    const SEMITONES: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+    let abs_step = clef.center_diatonic_step() + pos;
+    let octave = abs_step.div_euclid(7);
+    let step_idx = abs_step.rem_euclid(7) as usize;
+    let acc = explicit
+        .map(Accidental::semitones)
+        .unwrap_or_else(|| key_signature_accidentals(key_fifths)[step_idx]);
+    ((octave + 1) * 12 + SEMITONES[step_idx] + acc as i32).clamp(0, 127) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clef_center_lines_match_spec() {
+        assert_eq!(pitch_name(ClefType::Treble, 0, None), "B4");
+        assert_eq!(pitch_name(ClefType::Bass, 0, None), "D3");
+        assert_eq!(pitch_name(ClefType::Alto, 0, None), "C4");
+        assert_eq!(pitch_name(ClefType::Tenor, 0, None), "A3");
+    }
+
+    #[test]
+    fn resolve_midi_matches_reference_pitches() {
+        assert_eq!(resolve_midi(ClefType::Treble, 0, 0, None), 71); // B4
+        assert_eq!(resolve_midi(ClefType::Bass, 0, 0, None), 50); // D3
+        assert_eq!(resolve_midi(ClefType::Alto, 0, 0, None), 60); // C4
+        assert_eq!(resolve_midi(ClefType::Tenor, 0, 0, None), 57); // A3
+        // Bb major key signature (2 flats: Bb, Eb) makes B4 -> Bb4 (70)
+        assert_eq!(resolve_midi(ClefType::Treble, 0, -2, None), 70);
+        // Explicit natural overrides key signature
+        assert_eq!(
+            resolve_midi(ClefType::Treble, 0, -2, Some(Accidental::Natural)),
+            71
+        );
+    }
+
+    #[test]
+    fn duration_units_account_for_dots_and_triplets() {
+        let q = Duration::default();
+        assert!((q.quarter_units() - 1.0).abs() < 1e-6);
+
+        let dq = Duration {
+            dots: 1,
+            ..Default::default()
+        };
+        assert!((dq.quarter_units() - 1.5).abs() < 1e-6);
+
+        let tq = Duration {
+            triplet: true,
+            ..Default::default()
+        };
+        assert!((tq.quarter_units() - (2.0 / 3.0)).abs() < 1e-6);
+    }
+}

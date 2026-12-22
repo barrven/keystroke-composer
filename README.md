@@ -1,0 +1,99 @@
+# Keystroke Composer
+
+A lightweight, keyboard-driven desktop sheet music composition and engraving app inspired by NoteWorthy Composer, built with **Rust**, **Tauri v2**, and a thin **HTML5 Canvas + SMuFL (Bravura)** frontend.
+
+Full specification: [keystroke-composer-spec.md](keystroke-composer-spec.md)  
+Current progress, decisions, and gotchas: [STATUS.md](STATUS.md)  
+AI agent instructions (cross-LLM): [AGENTS.md](AGENTS.md)
+
+## Goals
+
+- Sub-200ms cold startup, minimal memory footprint, and <15 MB bundle (+ SoundFont)
+- Mouse-free, linear stream-based keyboard entry around a persistent staff cursor
+- Strict separation of **data**, **layout**, **rendering**, and **audio**
+
+## Prerequisites
+
+- [Rust](https://www.rust-lang.org/) (stable, tested with 1.99+)
+- [Node.js](https://nodejs.org/) 20+ and `npm`
+- Tauri v2 platform prerequisites (on Windows: WebView2 Runtime, MSVC C++ Build Tools)
+
+## Repository Layout
+
+```text
+keystroke-composer/
+├── keystroke-composer-spec.md   # Technical spec & roadmap
+├── AGENTS.md                    # Single source of truth for AI coding tools
+├── CLAUDE.md                    # 1-line import pointing Claude Code to AGENTS.md
+├── STATUS.md                    # Living state, decisions, and learnings
+├── README.md                    # This file
+├── index.html                   # Thin HTML5 Canvas entry point
+├── package.json                 # Frontend scripts & dependencies (Vite + TypeScript)
+├── tsconfig.json                # Strict TypeScript config
+├── vite.config.ts               # Vite bundler config for Tauri v2
+├── src/                         # Thin Canvas renderer + keyboard input engine
+│   ├── main.ts                  # App bootstrap, input dispatch, RAF loop
+│   ├── canvas.ts                # 2D Canvas staff/glyph/cursor renderer
+│   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
+│   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
+│   └── bridge.ts                # Tauri IPC wrapper (with mock fallback for browser dev)
+└── src-tauri/                   # Rust core + Tauri v2 shell
+    ├── Cargo.toml
+    ├── tauri.conf.json
+    └── src/
+        ├── lib.rs               # Tauri command wiring & app builder
+        ├── main.rs              # Desktop binary entry point
+        ├── model.rs             # Canonical Score / Staff / StaffItem AST
+        ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
+        ├── layout.rs            # Staff spatial layout -> draw primitives
+        └── ksc.rs               # Native .ksc save/load (versioned UTF-8 JSON)
+```
+
+## Development Commands
+
+```powershell
+# Run Rust core unit tests
+cd src-tauri
+cargo test
+
+# Install frontend dependencies
+npm install
+
+# Type-check & build frontend
+npm run typecheck
+npm run build
+
+# Run full desktop app in dev mode (Tauri v2)
+npm run tauri dev
+
+# Build release binary
+npm run tauri build
+```
+
+## Keyboard Quick Reference (Milestone 1)
+
+| Key | Action |
+| :--- | :--- |
+| `Up` / `Down` | Move cursor diatonically up/down one line or space |
+| `Left` / `Right` | Step cursor horizontally (`Ctrl+Left/Right` jumps by barline) |
+| `PageUp` / `PageDown` | Switch active staff |
+| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration |
+| `Ctrl+Enter` | Add notehead at current position (build chord) |
+| `Space` | Insert rest of selected duration |
+| `Tab` | Insert barline |
+| `Backspace` / `Delete` | Delete item before / at cursor |
+| `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second |
+| `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
+| `T` | Triplet toggle |
+| `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle |
+| `;` / `/` | Toggle tie / slur on next note |
+| `'` / `>` / `_` | Toggle staccato / accent / tenuto |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
+| `Ctrl+S` / `Ctrl+O` | Save / Open `.ksc` score |
+
+## Roadmap
+
+1. **Milestone 1 — Core Canvas & Keyboard Entry** *(in progress)*
+2. **Milestone 2 — SoundFont Audio Engine** (`rustysynth` + `cpal`)
+3. **Milestone 3 — NoteWorthy Interop** (`.nwctxt`, then binary `.nwc`)
+4. **Milestone 4 — MusicXML, MIDI & Print Engraving** (`.musicxml`/`.mxl`, `.mid`, PDF/SVG)
