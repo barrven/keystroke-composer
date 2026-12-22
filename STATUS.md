@@ -17,7 +17,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Replaced text duration/modifier badges with fixed-width (`38px`-tall) studio readout cards: live SMuFL note preview (`96×38`), live SMuFL clef indicator (`58×38`), `PITCH` (`68×38`), and `BAR` (`60×38`) — zero toolbar jitter
   - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
   - Added automatic beaming by beat plus a per-note manual override (`Beam` toolbar control, `B` key) in `beaming.rs`
-  - Aligned barlines across staves: `layout.rs::system_item_xs` gives the Nth bar one shared width (its widest staff). Notes within a bar are still spaced per staff, not aligned by beat
+  - Beat alignment across staves (`spacing.rs`): notes on the same beat share an x, and barlines line up when the staves have the same number of beats before them
+  - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the new settings panel (`Ctrl+,`)
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
 - **Subtasks / Backlog:**
@@ -48,7 +49,9 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Built-in SoundFont is synthesized in code** | Gives sound on every machine with no binary asset or third-party license in a public repo. A user file at `<app data>/soundfont.sf2` overrides it until a GM font is bundled. |
 | 2026-12-22 | **Accidentals apply to their own line/space until the barline** | Standard notation. The spec 6.3 sample keys them by note letter, which would also alter other octaves. |
 | 2026-12-22 | **Editing the score stops playback** | The timeline is a snapshot, so the playhead would otherwise point at the wrong notes. Moving the cursor does not stop it. |
-| 2026-12-22 | **One playhead per staff; UI polls position at 10 Hz and extrapolates** | Notes are not aligned by beat within a bar, so a single line can't cross them. Step times and x positions are sent once, at play. |
+| 2026-12-22 | **One playhead per staff; UI polls position at 10 Hz and extrapolates** | Notes now line up by beat, but staves can still be at different places in a repeat. Step times and x positions are sent once, at play. |
+| 2026-12-22 | **One timeline for the whole system** | A bar that is short on one staff leaves that staff's later barlines out of line until the beat counts agree again, which matches what playback does. |
+| 2026-12-22 | **Short first bars are flagged too; the open last bar only when too long** | A pickup can't be told apart from a miscount. An unfinished last bar is still being entered. |
 | 2026-12-22 | **Binary `.nwc` is read into `.nwctxt`-style records first** | One converter serves both formats, and the same piece in both forms can be compared directly. |
 | 2026-12-22 | **Imports open unsaved and without a path** | Saving can't overwrite the NoteWorthy original, which holds things the score model drops. |
 

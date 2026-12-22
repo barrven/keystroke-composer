@@ -125,7 +125,22 @@
           <path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z" />
         </svg>
       </button>
+
+      <button id="btn-settings" class="kc-btn kc-btn-icon" type="button" popovertarget="settings" title="Settings (Ctrl+,)" aria-label="Settings">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14" />
+          <circle cx="10.5" cy="4.5" r="1.9" />
+          <circle cx="5.5" cy="11.5" r="1.9" />
+        </svg>
+      </button>
     </nav>
+
+    <div id="settings" class="kc-settings" popover aria-label="Settings">
+      <label class="kc-setting">
+        <input id="setting-bar-warnings" type="checkbox" autofocus />
+        <span>Mark bars with the wrong number of beats</span>
+      </label>
+    </div>
 
     <!-- Matte Studio Stage + Floating Engraving Sheet -->
     <main id="canvas-wrap" class="kc-stage">

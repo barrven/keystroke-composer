@@ -7,6 +7,7 @@ pub mod model;
 pub mod nwc;
 pub mod playback;
 pub mod soundfont;
+pub mod spacing;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

@@ -4,6 +4,7 @@ export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
   | { kind: "save" }
   | { kind: "open" }
+  | { kind: "settings" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
 
@@ -24,6 +25,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "save" };
       case "o":
         return { kind: "open" };
+      case ",":
+        return { kind: "settings" };
       case "n":
         return { kind: "editor", cmd: { action: "NewScore" } };
       case "arrowleft":

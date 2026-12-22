@@ -49,7 +49,8 @@ fn base_ticks(base: DurationBase) -> u32 {
     }
 }
 
-fn item_ticks(item: &StaffItem) -> u32 {
+/// Musical length of an item; 0 for everything but notes, chords and rests.
+pub(crate) fn item_ticks(item: &StaffItem) -> u32 {
     match item {
         StaffItem::Rest(d) => duration_ticks(*d),
         _ => item
@@ -61,14 +62,14 @@ fn item_ticks(item: &StaffItem) -> u32 {
 }
 
 /// Beat structure of one measure.
-struct Meter {
-    measure: u32,
+pub(crate) struct Meter {
+    pub(crate) measure: u32,
     /// End tick of each beat within the measure.
     beat_ends: Vec<u32>,
 }
 
 impl Meter {
-    fn new(numerator: u8, denominator: u8) -> Self {
+    pub(crate) fn new(numerator: u8, denominator: u8) -> Self {
         let num = u32::from(numerator.max(1));
         let den = u32::from(denominator.max(1));
         let unit = (TICKS_PER_WHOLE / den).max(1);
