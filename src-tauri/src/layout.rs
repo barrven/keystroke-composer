@@ -9,6 +9,7 @@ use crate::model::{
     StaffItem,
 };
 use crate::playback::Timeline;
+use crate::signatures::key_signature_marks;
 use crate::spacing::{miscounted_bars, system_item_xs};
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
@@ -444,20 +445,13 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                         align: "left".to_string(),
                     });
                 }
-                StaffItem::KeySignature(fifths) => {
-                    let count = fifths.unsigned_abs().min(7);
-                    let sym = if *fifths > 0 { ACC_SHARP } else { ACC_FLAT };
-                    for i in 0..count {
-                        let kx = x + (i as f32) * 11.0;
-                        let offset_steps: i32 = if *fifths > 0 {
-                            [4, 1, 5, 2, -1, 3, 0][i as usize]
-                        } else {
-                            [0, 3, -1, 2, -2, 1, -3][i as usize]
-                        };
+                StaffItem::KeySignature(_) => {
+                    let (sign, positions) = key_signature_marks(&staff.items, item_idx);
+                    for (i, pos) in positions.iter().enumerate() {
                         primitives.push(DrawPrimitive::Text {
-                            x: kx,
-                            y: center_y - (offset_steps as f32) * STEP_Y,
-                            text: sym.to_string(),
+                            x: x + (i as f32) * 11.0,
+                            y: center_y - (*pos as f32) * STEP_Y,
+                            text: accidental_glyph(sign).to_string(),
                             size: SMUF_EM,
                             color: "ink".to_string(),
                             font: "smufl".to_string(),
