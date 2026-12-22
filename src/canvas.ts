@@ -200,6 +200,22 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function stemWidth(metrics: SmuflMetrics, staffSpace: number): number {
+  return Math.max(1.2, metrics.stemThickness * staffSpace);
+}
+
+function stemCenterX(
+  noteheadX: number,
+  up: boolean,
+  metrics: SmuflMetrics,
+  staffSpace: number,
+): number {
+  const halfStem = stemWidth(metrics, staffSpace) * 0.5;
+  return up
+    ? noteheadX + metrics.stemUpSeX * staffSpace - halfStem
+    : noteheadX + metrics.stemDownNwX * staffSpace + halfStem;
+}
+
 function drawPrimitive(
   ctx: CanvasRenderingContext2D,
   p: DrawPrimitive,
@@ -265,10 +281,8 @@ function drawPrimitive(
       break;
     }
     case "NoteStem": {
-      const stemW = Math.max(1.2, metrics.stemThickness * staffSpace);
-      const sx = p.up
-        ? p.notehead_x + metrics.stemUpSeX * staffSpace - stemW * 0.5
-        : p.notehead_x + metrics.stemDownNwX * staffSpace + stemW * 0.5;
+      const stemW = stemWidth(metrics, staffSpace);
+      const sx = stemCenterX(p.notehead_x, p.up, metrics, staffSpace);
       const color = resolveColor(p.color, palette);
 
       ctx.beginPath();
@@ -289,6 +303,22 @@ function drawPrimitive(
           ctx.fillText(flag, sx - stemW * 0.5, p.y_end);
         }
       }
+      break;
+    }
+    case "Beam": {
+      const halfStem = stemWidth(metrics, staffSpace) * 0.5;
+      const left = stemCenterX(p.x1, p.up, metrics, staffSpace) - halfStem;
+      const right = stemCenterX(p.x2, p.up, metrics, staffSpace) + halfStem;
+      const inward = p.up ? p.thickness : -p.thickness;
+
+      ctx.beginPath();
+      ctx.fillStyle = resolveColor(p.color, palette);
+      ctx.moveTo(left, p.y1);
+      ctx.lineTo(right, p.y2);
+      ctx.lineTo(right, p.y2 + inward);
+      ctx.lineTo(left, p.y1 + inward);
+      ctx.closePath();
+      ctx.fill();
       break;
     }
   }

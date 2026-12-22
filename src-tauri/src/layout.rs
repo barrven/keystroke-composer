@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS};
 use crate::editor::EditorState;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
@@ -10,6 +11,7 @@ use crate::playback::Timeline;
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
 pub const STEP_Y: f32 = STAFF_LINE_SPACING / 2.0; // One diatonic step (line or space)
 pub const STAFF_GAP: f32 = 112.0; // Vertical distance between staff top lines
+const NOTEHEAD_HALF_WIDTH: f32 = 7.5;
 pub const SMUF_EM: f32 = STAFF_LINE_SPACING * 4.0; // SMuFL standard: 1em = 4 staff spaces (48px)
 
 // Canonical SMuFL codepoints (Bravura / Leland / Petaluma compatible)
@@ -121,6 +123,17 @@ pub enum DrawPrimitive {
         y_end: f32,
         up: bool,
         flag_count: u8,
+        color: String,
+    },
+    /// Beam between two stems. `x1`/`x2` are notehead origins and `y1`/`y2` the edge farthest
+    /// from the noteheads; the renderer adds the active SMuFL font's stem anchor.
+    Beam {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        up: bool,
+        thickness: f32,
         color: String,
     },
 }
@@ -291,6 +304,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         });
 
         let xs = &staff_xs[staff_idx];
+        let notehead_xs: Vec<f32> = xs.iter().map(|x| x + 16.0 - NOTEHEAD_HALF_WIDTH).collect();
+        let beams = layout_beams(staff, &notehead_xs, center_y);
 
         // Draw staff items
         for (item_idx, item) in staff.items.iter().enumerate() {
@@ -367,11 +382,9 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                 StaffItem::Barline(kind) => {
                     draw_barline(&mut primitives, x + 8.0, staff_top, staff_bottom, *kind);
                 }
-                StaffItem::Note(note) => {
-                    draw_note_stack(&mut primitives, x + 16.0, center_y, std::slice::from_ref(note));
-                }
-                StaffItem::Chord(notes) => {
-                    draw_note_stack(&mut primitives, x + 16.0, center_y, notes);
+                StaffItem::Note(_) | StaffItem::Chord(_) => {
+                    let stem = beams.stems.get(&item_idx).copied();
+                    draw_note_stack(&mut primitives, x + 16.0, center_y, item.notes(), stem);
                 }
                 StaffItem::Rest(dur) => {
                     draw_rest(&mut primitives, x + 16.0, staff_top, center_y, *dur);
@@ -412,6 +425,24 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                     });
                 }
             }
+        }
+
+        for beam in &beams.segments {
+            primitives.push(DrawPrimitive::Beam {
+                x1: beam.x1,
+                y1: beam.y1,
+                x2: beam.x2,
+                y2: beam.y2,
+                up: beam.up,
+                thickness: BEAM_THICKNESS,
+                color: "ink".to_string(),
+            });
+        }
+        for label in &beams.triplets {
+            // Center over the stems, which sit on opposite sides of the notehead.
+            let stem_dx = if label.up { NOTEHEAD_HALF_WIDTH * 2.0 } else { 0.0 };
+            let y = label.y + if label.up { -5.0 } else { 13.0 };
+            draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
         }
 
         // Persistent cursor indicator on active staff
@@ -653,28 +684,46 @@ fn draw_ledger_lines(
     }
 }
 
-fn draw_note_stack(out: &mut Vec<DrawPrimitive>, cx: f32, center_y: f32, notes: &[NoteEvent]) {
+fn draw_triplet_numeral(out: &mut Vec<DrawPrimitive>, x: f32, y: f32) {
+    out.push(DrawPrimitive::Text {
+        x,
+        y,
+        text: "3".to_string(),
+        size: 11.5,
+        color: "muted".to_string(),
+        font: "italic".to_string(),
+        align: "center".to_string(),
+    });
+}
+
+/// Draws a note or chord. `beamed` replaces its own stem, flag and triplet numeral.
+fn draw_note_stack(
+    out: &mut Vec<DrawPrimitive>,
+    cx: f32,
+    center_y: f32,
+    notes: &[NoteEvent],
+    beamed: Option<BeamedStem>,
+) {
     if notes.is_empty() {
         return;
     }
     let dur = notes[0].duration;
-    let notehead_x = cx - 7.5;
+    let notehead_x = cx - NOTEHEAD_HALF_WIDTH;
     let notehead_glyph = match dur.base {
         DurationBase::Whole => NOTEHEAD_WHOLE,
         DurationBase::Half => NOTEHEAD_HALF,
         _ => NOTEHEAD_BLACK,
     };
     let has_stem = !matches!(dur.base, DurationBase::Whole);
-    let flag_count = match dur.base {
-        DurationBase::Eighth => 1,
-        DurationBase::Sixteenth => 2,
-        DurationBase::ThirtySecond => 3,
-        _ => 0,
+    let flag_count = if beamed.is_some() {
+        0
+    } else {
+        dur.base.flag_count()
     };
 
     let min_pos = notes.iter().map(|n| n.pos).min().unwrap_or(0);
     let max_pos = notes.iter().map(|n| n.pos).max().unwrap_or(0);
-    let stem_up = (min_pos + max_pos) < 0;
+    let stem_up = beamed.map_or((min_pos + max_pos) < 0, |stem| stem.up);
 
     for note in notes {
         let cy = center_y - (note.pos as f32) * STEP_Y;
@@ -802,6 +851,7 @@ fn draw_note_stack(out: &mut Vec<DrawPrimitive>, cx: f32, center_y: f32, notes: 
         } else {
             (top_y + 2.0, bot_y + stem_len)
         };
+        let y_end = beamed.map_or(y_end, |stem| stem.y_end);
         out.push(DrawPrimitive::NoteStem {
             notehead_x,
             y_start,
@@ -813,17 +863,9 @@ fn draw_note_stack(out: &mut Vec<DrawPrimitive>, cx: f32, center_y: f32, notes: 
     }
 
     // Triplet numeral
-    if dur.triplet {
+    if dur.triplet && beamed.is_none() {
         let label_y = center_y - (max_pos as f32) * STEP_Y - 46.0;
-        out.push(DrawPrimitive::Text {
-            x: cx,
-            y: label_y,
-            text: "3".to_string(),
-            size: 11.5,
-            color: "muted".to_string(),
-            font: "italic".to_string(),
-            align: "center".to_string(),
-        });
+        draw_triplet_numeral(out, cx, label_y);
     }
 }
 
@@ -912,6 +954,32 @@ mod tests {
         assert_eq!(xs, heads);
         assert!(xs[1] - xs[0] > 4.0 * 44.0);
         assert!(tracks[1].y > tracks[0].y);
+    }
+
+    #[test]
+    fn beamed_notes_draw_a_beam_instead_of_flags() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::SetDurationBase {
+            base: DurationBase::Eighth,
+        });
+        let count = |ed: &EditorState| {
+            let scene = build_layout(ed);
+            let beams = scene
+                .primitives
+                .iter()
+                .filter(|p| matches!(p, DrawPrimitive::Beam { .. }))
+                .count();
+            let flags = scene
+                .primitives
+                .iter()
+                .filter(|p| matches!(p, DrawPrimitive::NoteStem { flag_count: 1.., .. }))
+                .count();
+            (beams, flags)
+        };
+        ed.apply(EditorCommand::InsertNote);
+        assert_eq!(count(&ed), (0, 1));
+        ed.apply(EditorCommand::InsertNote);
+        assert_eq!(count(&ed), (1, 0));
     }
 
     fn staff(bars: &[(usize, DurationBase)], closed: bool) -> Staff {

@@ -45,6 +45,7 @@ keystroke-composer/
         ├── main.rs              # Desktop binary entry point
         ├── model.rs             # Canonical Score / Staff / StaffItem AST
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
+        ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
         ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
@@ -88,6 +89,7 @@ npm run tauri build
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second |
 | `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
 | `T` | Triplet toggle |
+| `B` | Cycle beam of the note at the cursor: Auto / Join / Break / Flag |
 | `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle |
 | `;` / `/` | Toggle tie / slur on next note |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |

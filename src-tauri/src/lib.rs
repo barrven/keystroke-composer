@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod beaming;
 pub mod editor;
 pub mod ksc;
 pub mod layout;
@@ -57,7 +58,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    if cmd.edits_score() {
+    if cmd.edits_music() {
         // What is playing no longer matches the page.
         state.audio.stop();
     }

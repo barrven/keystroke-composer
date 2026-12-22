@@ -16,7 +16,7 @@ import {
 } from "./bridge";
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { mapKeyEvent } from "./keymap";
-import type { EditorFrame, MusicFontId, PlayheadTrack, ThemeMode } from "./types";
+import type { BeamMode, EditorFrame, MusicFontId, PlayheadTrack, ThemeMode } from "./types";
 
 const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
@@ -59,6 +59,11 @@ const elMoon = document.getElementById("icon-moon")!;
 const elToast = document.getElementById("toast")!;
 const fontButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-font]"),
+);
+
+const beamControl = document.getElementById("beam-control")!;
+const beamButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-beam]"),
 );
 
 let currentFrame: EditorFrame | null = null;
@@ -167,6 +172,12 @@ function updateUI(frame: EditorFrame): void {
   elPitch.textContent = s.pitch_label;
   elBar.textContent = String(s.bar_number);
   barBadge.title = `Bar ${s.bar_number} · Item ${s.item_index}/${s.item_count}`;
+  beamControl.title =
+    s.beam_mode === null ? "Move the cursor to an eighth note or shorter to set its beam" : "";
+  for (const btn of beamButtons) {
+    btn.disabled = s.beam_mode === null;
+    btn.setAttribute("aria-pressed", String(btn.dataset.beam === s.beam_mode));
+  }
   elUndo.disabled = !s.can_undo;
   elRedo.disabled = !s.can_redo;
   scheduleRender();
@@ -336,6 +347,15 @@ elPlay.addEventListener("click", () => {
   else void handlePlay(false);
   canvas.focus();
 });
+
+for (const btn of beamButtons) {
+  btn.addEventListener("click", () => {
+    void applyCommand({ action: "SetBeamMode", mode: btn.dataset.beam as BeamMode })
+      .then(updateUI)
+      .catch((err) => showToast(String(err)));
+    canvas.focus();
+  });
+}
 
 elUndo.addEventListener("click", () => {
   void applyCommand({ action: "Undo" })

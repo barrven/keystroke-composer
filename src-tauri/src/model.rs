@@ -141,6 +141,41 @@ pub enum StaffItem {
     Text(String),
 }
 
+impl StaffItem {
+    /// Noteheads of a note or chord; empty for every other item.
+    pub fn notes(&self) -> &[NoteEvent] {
+        match self {
+            StaffItem::Note(note) => std::slice::from_ref(note),
+            StaffItem::Chord(notes) => notes,
+            _ => &[],
+        }
+    }
+
+    /// Number of flags or beams this item carries (0 when it cannot be beamed).
+    pub fn beam_count(&self) -> u8 {
+        self.notes()
+            .first()
+            .map(|n| n.duration.base.flag_count())
+            .unwrap_or(0)
+    }
+
+    pub fn is_beamable(&self) -> bool {
+        self.beam_count() > 0
+    }
+
+    pub fn beam_mode(&self) -> BeamMode {
+        self.notes().first().map(|n| n.beam).unwrap_or_default()
+    }
+
+    pub fn set_beam_mode(&mut self, mode: BeamMode) {
+        match self {
+            StaffItem::Note(note) => note.beam = mode,
+            StaffItem::Chord(notes) => notes.iter_mut().for_each(|n| n.beam = mode),
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClefType {
     Treble,
@@ -201,6 +236,15 @@ impl DurationBase {
             DurationBase::Eighth => "8th",
             DurationBase::Sixteenth => "16th",
             DurationBase::ThirtySecond => "32nd",
+        }
+    }
+
+    pub fn flag_count(self) -> u8 {
+        match self {
+            DurationBase::Eighth => 1,
+            DurationBase::Sixteenth => 2,
+            DurationBase::ThirtySecond => 3,
+            _ => 0,
         }
     }
 
@@ -297,6 +341,38 @@ pub struct NoteEvent {
     pub tie: bool,
     pub slur: bool,
     pub articulations: Articulations,
+    /// Manual beaming choice. All notes of a chord share one value.
+    #[serde(default, skip_serializing_if = "BeamMode::is_auto")]
+    pub beam: BeamMode,
+}
+
+/// How a note (eighth or shorter) connects to the note before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum BeamMode {
+    /// Beamed by beat, following the time signature.
+    #[default]
+    Auto,
+    /// Always beamed to the previous note.
+    Join,
+    /// Always starts a new beam.
+    Break,
+    /// Never beamed; keeps its own flag.
+    Flag,
+}
+
+impl BeamMode {
+    fn is_auto(&self) -> bool {
+        *self == BeamMode::Auto
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            BeamMode::Auto => BeamMode::Join,
+            BeamMode::Join => BeamMode::Break,
+            BeamMode::Break => BeamMode::Flag,
+            BeamMode::Flag => BeamMode::Auto,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

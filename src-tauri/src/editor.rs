@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    active_clef_at, pitch_name, Accidental, Articulations, BarlineType, ClefType, Duration,
-    DurationBase, NoteEvent, Score, StaffItem,
+    active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
+    Duration, DurationBase, NoteEvent, Score, StaffItem,
 };
 
 const MAX_UNDO_DEPTH: usize = 200;
@@ -49,6 +49,8 @@ pub struct StatusSnapshot {
     pub staccato: bool,
     pub accent: bool,
     pub tenuto: bool,
+    /// Beaming of the note at the cursor; `None` when there is no beamable note there.
+    pub beam_mode: Option<BeamMode>,
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -83,14 +85,17 @@ pub enum EditorCommand {
     ToggleStaccato,
     ToggleAccent,
     ToggleTenuto,
+    SetBeamMode { mode: BeamMode },
+    CycleBeamMode,
     Undo,
     Redo,
     NewScore,
 }
 
 impl EditorCommand {
-    /// Whether the command can alter the score itself, as opposed to the cursor or entry settings.
-    pub fn edits_score(&self) -> bool {
+    /// Whether the command can change what the score sounds like or where its notes sit.
+    /// Beaming does neither.
+    pub fn edits_music(&self) -> bool {
         matches!(
             self,
             EditorCommand::InsertNote
@@ -195,6 +200,7 @@ impl EditorState {
             staccato: self.entry.articulations.staccato,
             accent: self.entry.articulations.accent,
             tenuto: self.entry.articulations.tenuto,
+            beam_mode: self.beam_target().map(|i| staff.items[i].beam_mode()),
             dirty: self.dirty,
             can_undo: !self.undo_stack.is_empty(),
             can_redo: !self.redo_stack.is_empty(),
@@ -268,27 +274,12 @@ impl EditorState {
                 self.dirty = true;
             }
             EditorCommand::AddChordNote => {
-                let new_note = self.build_note_event();
+                let mut new_note = self.build_note_event();
+                let target_idx = self.note_at_cursor();
                 self.push_undo();
                 let staff = &mut self.score.staves[self.cursor.staff_index];
-                let target_idx = match staff.items.get(self.cursor.item_index) {
-                    Some(StaffItem::Note(_)) | Some(StaffItem::Chord(_)) => {
-                        Some(self.cursor.item_index)
-                    }
-                    // When sitting on the empty trailing slot right after entering a note,
-                    // allow Enter -> Up -> Ctrl+Enter to stack onto the note just entered.
-                    None if self.cursor.item_index > 0
-                        && matches!(
-                            staff.items.get(self.cursor.item_index - 1),
-                            Some(StaffItem::Note(_)) | Some(StaffItem::Chord(_))
-                        ) =>
-                    {
-                        Some(self.cursor.item_index - 1)
-                    }
-                    _ => None,
-                };
-
                 if let Some(idx) = target_idx {
+                    new_note.beam = staff.items[idx].beam_mode();
                     match staff.items.get_mut(idx) {
                         Some(StaffItem::Note(existing)) => {
                             let mut notes = vec![existing.clone()];
@@ -397,6 +388,12 @@ impl EditorState {
             EditorCommand::ToggleTenuto => {
                 self.entry.articulations.tenuto = !self.entry.articulations.tenuto;
             }
+            EditorCommand::SetBeamMode { mode } => self.set_beam_mode(mode),
+            EditorCommand::CycleBeamMode => {
+                if let Some(current) = self.status().beam_mode {
+                    self.set_beam_mode(current.next());
+                }
+            }
             EditorCommand::Undo => {
                 if let Some(prev) = self.undo_stack.pop() {
                     self.redo_stack.push(UndoSnapshot {
@@ -452,7 +449,38 @@ impl EditorState {
             tie: self.entry.tie,
             slur: self.entry.slur,
             articulations: self.entry.articulations,
+            beam: BeamMode::Auto,
         }
+    }
+
+    /// Index of the note or chord the cursor refers to: the one under it, or, on the empty
+    /// trailing slot, the one just entered (so Enter -> Up -> Ctrl+Enter stacks onto it).
+    fn note_at_cursor(&self) -> Option<usize> {
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        let idx = if self.cursor.item_index < items.len() {
+            self.cursor.item_index
+        } else {
+            items.len().checked_sub(1)?
+        };
+        matches!(items[idx], StaffItem::Note(_) | StaffItem::Chord(_)).then_some(idx)
+    }
+
+    fn beam_target(&self) -> Option<usize> {
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        self.note_at_cursor().filter(|&i| items[i].is_beamable())
+    }
+
+    fn set_beam_mode(&mut self, mode: BeamMode) {
+        let Some(idx) = self.beam_target() else {
+            return;
+        };
+        let staff_index = self.cursor.staff_index;
+        if self.score.staves[staff_index].items[idx].beam_mode() == mode {
+            return;
+        }
+        self.push_undo();
+        self.score.staves[staff_index].items[idx].set_beam_mode(mode);
+        self.dirty = true;
     }
 
     /// Clear per-note accidental/tie flags after insertion while preserving duration and dots.
@@ -585,6 +613,38 @@ mod tests {
         // Stacked onto the note under the cursor.
         assert_eq!(enter(&mut ed, EditorCommand::AddChordNote), Some(start + 1));
         assert_eq!(enter(&mut ed, EditorCommand::InsertRest), None);
+    }
+
+    #[test]
+    fn beam_mode_applies_to_note_at_cursor_and_undoes() {
+        let mut ed = EditorState::new();
+        let start = ed.score.staves[0].items.len();
+        ed.apply(EditorCommand::InsertNote);
+        assert_eq!(ed.status().beam_mode, None); // Quarter notes have no beam
+
+        ed.apply(EditorCommand::SetDurationBase {
+            base: DurationBase::Eighth,
+        });
+        ed.apply(EditorCommand::InsertNote);
+        assert_eq!(ed.status().beam_mode, Some(BeamMode::Auto));
+
+        // On the trailing slot this edits the note just entered.
+        ed.apply(EditorCommand::CycleBeamMode);
+        assert_eq!(ed.status().beam_mode, Some(BeamMode::Join));
+
+        // Noteheads added to a chord take on its beaming, even below the existing note.
+        ed.apply(EditorCommand::MoveDown);
+        ed.apply(EditorCommand::AddChordNote);
+        let chord = &ed.score.staves[0].items[start + 1];
+        assert!(chord.notes().iter().all(|n| n.beam == BeamMode::Join));
+
+        ed.apply(EditorCommand::MoveLeft);
+        ed.apply(EditorCommand::SetBeamMode {
+            mode: BeamMode::Flag,
+        });
+        assert_eq!(ed.status().beam_mode, Some(BeamMode::Flag));
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(ed.status().beam_mode, Some(BeamMode::Join));
     }
 
     #[test]
