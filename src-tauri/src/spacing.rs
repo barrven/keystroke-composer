@@ -6,6 +6,7 @@
 
 use crate::beaming::{item_ticks, Meter};
 use crate::model::{Duration, DurationBase, Staff, StaffItem};
+use crate::signatures::items_for_spacing;
 
 pub const BARLINE_ADVANCE: f32 = 26.0;
 /// Least distance between two different moments, even when they are on different staves.
@@ -46,11 +47,12 @@ fn width(items: &[StaffItem]) -> f32 {
 
 /// X position of every item on every staff, plus one trailing insertion slot per staff.
 pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
-    let mut lanes: Vec<Lane> = staves
+    let measured: Vec<Vec<StaffItem>> = staves.iter().map(items_for_spacing).collect();
+    let mut lanes: Vec<Lane> = measured
         .iter()
-        .map(|staff| Lane {
-            items: &staff.items,
-            xs: Vec::with_capacity(staff.items.len() + 1),
+        .map(|items| Lane {
+            items,
+            xs: Vec::with_capacity(items.len() + 1),
             tick: 0,
             end_x: start_x,
             done: false,

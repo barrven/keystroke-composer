@@ -22,14 +22,14 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
   - System Open/Save/Save As pickers (`src/files.ts`), unsaved-changes prompts on New, Open and close, and MusicXML (`.musicxml`, `.mxl`) as the default format (`document.rs`, `musicxml/`)
+  - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the settings panel to make room
 - **Subtasks / Backlog:**
   - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
   - [ ] **Model gaps that imports lose** — lyrics, grace notes, two rhythms in one chord, 64ths, 1st/2nd endings, D.C./D.S. playback, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Staff mute/solo** — last playback item in spec Milestone 2
-  - [ ] **Tempo control** — playback honors `base_bpm` and tempo items, but nothing in the UI sets them (always 120)
   - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
   - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
-  - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
+  - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
   - [ ] **More MusicXML notation** — grace notes, lyrics, fermatas, first/second endings and other tuplets are dropped on import
   - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments (its handbook listing says GPL-2; check the license against this repo first)
@@ -60,6 +60,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming, slur flags on each chord note) while other programs ignore it. Only honored when the file's `<software>` is this app. |
 | 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
 | 2026-12-22 | **Extra voices and braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
+| 2026-12-22 | **Key and time signatures apply to the whole bar on all staves; clef and tempo from the cursor** | Matches how they are written. Staves are matched by bar number, and transposing staves get their own written key. |
+| 2026-12-22 | **A clef change keeps pitches; a key change keeps written notes** | A clef only changes how notes are read. Setting the key after entering notes usually means it was forgotten, so no accidentals are added. |
 
 ## Learnings / Gotchas
 
