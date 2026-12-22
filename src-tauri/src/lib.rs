@@ -1,18 +1,30 @@
+pub mod audio;
 pub mod editor;
 pub mod ksc;
 pub mod layout;
 pub mod model;
+pub mod playback;
+pub mod soundfont;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
+use audio::AudioEngine;
 use editor::{EditorCommand, EditorState, StatusSnapshot};
-use layout::{build_layout, LayoutScene};
+use layout::{build_layout, build_playhead, LayoutScene, PlayheadTrack};
 
 struct AppState {
     editor: Mutex<EditorState>,
+    audio: AudioEngine,
+}
+
+/// Everything the canvas needs to follow a playback without further layout calls.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlaybackStart {
+    pub start_seconds: f64,
+    pub tracks: Vec<PlayheadTrack>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,7 +57,17 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    editor.apply(cmd);
+    if cmd.edits_score() {
+        // What is playing no longer matches the page.
+        state.audio.stop();
+    }
+    editor.apply(cmd.clone());
+    if let Some(notes) = editor
+        .entered_item(&cmd)
+        .and_then(|item| playback::audition(&editor.score, editor.cursor.staff_index, item))
+    {
+        state.audio.audition(notes);
+    }
     Ok(frame_from(&editor))
 }
 
@@ -68,21 +90,72 @@ fn load_ksc(state: State<'_, AppState>, path: String) -> Result<EditorFrame, Str
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
+    state.audio.stop();
     editor.load_score(score, Some(path));
     Ok(frame_from(&editor))
+}
+
+/// Plays the score from the beginning or from the cursor. Runs off the main thread because the
+/// audio device may need to be opened first.
+#[tauri::command(async)]
+fn play(state: State<'_, AppState>, from_cursor: bool) -> Result<PlaybackStart, String> {
+    let (timeline, tracks, start_seconds) = {
+        let editor = state
+            .editor
+            .lock()
+            .map_err(|_| "Editor state mutex poisoned".to_string())?;
+        let timeline = playback::build_timeline(&editor.score);
+        if timeline.duration == 0.0 {
+            return Err("There are no notes to play yet".to_string());
+        }
+        let start = if from_cursor {
+            timeline
+                .seconds_at(editor.cursor.staff_index, editor.cursor.item_index)
+                .ok_or("There is nothing to play after the cursor")?
+        } else {
+            0.0
+        };
+        let tracks = build_playhead(&editor.score, &timeline);
+        (Arc::new(timeline), tracks, start)
+    };
+    state.audio.play(timeline, start_seconds)?;
+    Ok(PlaybackStart {
+        start_seconds,
+        tracks,
+    })
+}
+
+#[tauri::command]
+fn stop_playback(state: State<'_, AppState>) {
+    state.audio.stop();
+}
+
+/// Seconds from the start of the score, or `null` when nothing is playing.
+#[tauri::command]
+fn playback_position(state: State<'_, AppState>) -> Option<f64> {
+    state.audio.position()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(AppState {
-            editor: Mutex::new(EditorState::new()),
+        .setup(|app| {
+            // A SoundFont placed here replaces the built-in piano.
+            let custom_font = app.path().app_data_dir().ok().map(|d| d.join("soundfont.sf2"));
+            app.manage(AppState {
+                editor: Mutex::new(EditorState::new()),
+                audio: AudioEngine::start(custom_font),
+            });
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_frame,
             apply_command,
             save_ksc,
-            load_ksc
+            load_ksc,
+            play,
+            stop_playback,
+            playback_position
         ])
         .run(tauri::generate_context!())
         .expect("error while running Keystroke Composer");

@@ -88,6 +88,24 @@ pub enum EditorCommand {
     NewScore,
 }
 
+impl EditorCommand {
+    /// Whether the command can alter the score itself, as opposed to the cursor or entry settings.
+    pub fn edits_score(&self) -> bool {
+        matches!(
+            self,
+            EditorCommand::InsertNote
+                | EditorCommand::AddChordNote
+                | EditorCommand::InsertRest
+                | EditorCommand::InsertBarline
+                | EditorCommand::DeleteBefore
+                | EditorCommand::DeleteAt
+                | EditorCommand::Undo
+                | EditorCommand::Redo
+                | EditorCommand::NewScore
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 struct UndoSnapshot {
     score: Score,
@@ -407,6 +425,25 @@ impl EditorState {
         }
     }
 
+    /// Item index of the note or chord that `cmd`, just applied, wrote to.
+    /// `None` when `cmd` does not enter a pitch.
+    pub fn entered_item(&self, cmd: &EditorCommand) -> Option<usize> {
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        let at_cursor = items.get(self.cursor.item_index);
+        match cmd {
+            // Stacks onto the note under the cursor without moving, when there is one.
+            EditorCommand::AddChordNote
+                if matches!(at_cursor, Some(StaffItem::Note(_) | StaffItem::Chord(_))) =>
+            {
+                Some(self.cursor.item_index)
+            }
+            EditorCommand::InsertNote | EditorCommand::AddChordNote => {
+                self.cursor.item_index.checked_sub(1)
+            }
+            _ => None,
+        }
+    }
+
     fn build_note_event(&self) -> NoteEvent {
         NoteEvent {
             pos: self.cursor.pos,
@@ -528,6 +565,26 @@ mod tests {
             }
             other => panic!("expected Chord at current cursor index, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn entered_item_points_at_the_note_just_written() {
+        let mut ed = EditorState::new();
+        let start = ed.score.staves[0].items.len();
+        let enter = |ed: &mut EditorState, cmd: EditorCommand| {
+            ed.apply(cmd.clone());
+            ed.entered_item(&cmd)
+        };
+        assert_eq!(enter(&mut ed, EditorCommand::InsertNote), Some(start));
+        // Stacked from the trailing slot onto the note just entered.
+        ed.apply(EditorCommand::MoveUp);
+        assert_eq!(enter(&mut ed, EditorCommand::AddChordNote), Some(start));
+        // Inserted before an existing note.
+        ed.apply(EditorCommand::MoveLeft);
+        assert_eq!(enter(&mut ed, EditorCommand::InsertNote), Some(start));
+        // Stacked onto the note under the cursor.
+        assert_eq!(enter(&mut ed, EditorCommand::AddChordNote), Some(start + 1));
+        assert_eq!(enter(&mut ed, EditorCommand::InsertRest), None);
     }
 
     #[test]

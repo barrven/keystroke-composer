@@ -142,6 +142,19 @@ export interface StatusSnapshot {
   can_redo: boolean;
 }
 
+/** Where and when to draw the playhead on one staff. */
+export interface PlayheadTrack {
+  y: number;
+  height: number;
+  steps: { seconds: number; x: number }[];
+  end_seconds: number;
+}
+
+export interface PlaybackStart {
+  start_seconds: number;
+  tracks: PlayheadTrack[];
+}
+
 export interface EditorFrame {
   scene: LayoutScene;
   status: StatusSnapshot;

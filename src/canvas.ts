@@ -58,6 +58,13 @@ const CLEF_GLYPH: Record<ClefType, string> = {
   Percussion: "\u{E069}",
 };
 
+/** Highlight behind the note, chord, or rest a staff is currently playing. */
+export interface Playhead {
+  x: number;
+  y: number;
+  height: number;
+}
+
 interface ScorePalette {
   paper: string;
   ink: string;
@@ -67,6 +74,7 @@ interface ScorePalette {
   accentSoft: string;
   accentBorder: string;
   accentGhost: string;
+  playhead: string;
 }
 
 const PALETTES: Record<ThemeMode, ScorePalette> = {
@@ -79,6 +87,7 @@ const PALETTES: Record<ThemeMode, ScorePalette> = {
     accentSoft: "rgba(37, 99, 235, 0.08)",
     accentBorder: "rgba(37, 99, 235, 0.38)",
     accentGhost: "rgba(37, 99, 235, 0.42)",
+    playhead: "rgba(22, 163, 74, 0.26)",
   },
   dark: {
     paper: "#161920",
@@ -89,6 +98,7 @@ const PALETTES: Record<ThemeMode, ScorePalette> = {
     accentSoft: "rgba(96, 165, 250, 0.13)",
     accentBorder: "rgba(96, 165, 250, 0.46)",
     accentGhost: "rgba(96, 165, 250, 0.5)",
+    playhead: "rgba(74, 222, 128, 0.32)",
   },
 };
 
@@ -137,6 +147,7 @@ export function renderScene(
   scene: LayoutScene,
   theme: ThemeMode,
   musicFont: MusicFontId,
+  playheads: readonly Playhead[] = [],
 ): void {
   const palette = PALETTES[theme];
   const metrics = FONT_METRICS[musicFont];
@@ -157,6 +168,12 @@ export function renderScene(
   ctx.scale(dpr, dpr);
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, width, height);
+
+  for (const head of playheads) {
+    drawRoundedRect(ctx, head.x - 13, head.y, 26, head.height, 6);
+    ctx.fillStyle = palette.playhead;
+    ctx.fill();
+  }
 
   for (const p of scene.primitives) {
     drawPrimitive(ctx, p, palette, metrics, scene.staff_space, musicFont);

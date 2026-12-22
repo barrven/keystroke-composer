@@ -66,6 +66,19 @@
       <div class="kc-spacer"></div>
 
       <div class="kc-group">
+        <button id="btn-play" class="kc-btn kc-btn-icon" type="button" title="Play from the beginning (F5)" aria-label="Play">
+          <svg id="icon-play" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M5 3.2v9.6a.6.6 0 0 0 .92.5l7.3-4.8a.6.6 0 0 0 0-1l-7.3-4.8A.6.6 0 0 0 5 3.2Z" />
+          </svg>
+          <svg id="icon-stop" class="hidden" viewBox="0 0 16 16" fill="currentColor">
+            <rect x="4" y="4" width="8" height="8" rx="1.2" />
+          </svg>
+        </button>
+      </div>
+
+      <span class="kc-divider" aria-hidden="true"></span>
+
+      <div class="kc-group">
         <button id="btn-undo" class="kc-btn kc-btn-icon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3.5 6.5h6a3.5 3.5 0 0 1 0 7H7" />
@@ -121,6 +134,8 @@
       <span class="kc-shortcut"><kbd class="kc-kbd">7–0</kbd> Accid</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">PgUp/Dn</kbd> Staff</span>
       <span class="kc-spacer"></span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">F5</kbd> Play</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Esc</kbd> Stop</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+S</kbd> Save</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+O</kbd> Open</span>
     </footer>

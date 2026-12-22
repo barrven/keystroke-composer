@@ -475,12 +475,14 @@ body {
   overflow: auto;
   padding: var(--kc-space-5) var(--kc-space-6);
   display: flex;
-  justify-content: center;
   align-items: flex-start;
   background: var(--kc-bg-window);
 }
 
 .kc-paper {
+  /* Centered when it fits; full width and scrollable from its left edge when it doesn't. */
+  flex-shrink: 0;
+  margin-inline: auto;
   border-radius: var(--kc-radius-lg);
   border: 1px solid var(--kc-border);
   background: var(--kc-bg-paper);

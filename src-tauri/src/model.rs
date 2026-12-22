@@ -369,14 +369,19 @@ pub fn resolve_midi(
     key_fifths: i8,
     explicit: Option<Accidental>,
 ) -> u8 {
-    const SEMITONES: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
     let abs_step = clef.center_diatonic_step() + pos;
-    let octave = abs_step.div_euclid(7);
     let step_idx = abs_step.rem_euclid(7) as usize;
     let acc = explicit
         .map(Accidental::semitones)
         .unwrap_or_else(|| key_signature_accidentals(key_fifths)[step_idx]);
-    ((octave + 1) * 12 + SEMITONES[step_idx] + acc as i32).clamp(0, 127) as u8
+    midi_for_step(abs_step, acc).clamp(0, 127) as u8
+}
+
+/// MIDI number of an absolute diatonic step (C0 = 0) altered by `alter` semitones. Unclamped.
+pub fn midi_for_step(abs_step: i32, alter: i8) -> i32 {
+    const SEMITONES: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+    let octave = abs_step.div_euclid(7);
+    (octave + 1) * 12 + SEMITONES[abs_step.rem_euclid(7) as usize] + alter as i32
 }
 
 #[cfg(test)]

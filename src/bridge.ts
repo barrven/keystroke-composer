@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EditorCommand, EditorFrame } from "./types";
+import type { EditorCommand, EditorFrame, PlaybackStart } from "./types";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -31,6 +31,23 @@ export async function loadKsc(path: string): Promise<EditorFrame> {
     throw new Error("Opening .ksc files requires the Tauri desktop shell (npm run tauri dev).");
   }
   return invoke<EditorFrame>("load_ksc", { path });
+}
+
+export async function play(fromCursor: boolean): Promise<PlaybackStart> {
+  if (!isTauriRuntime()) {
+    throw new Error("Playback requires the Tauri desktop shell (npm run tauri dev).");
+  }
+  return invoke<PlaybackStart>("play", { fromCursor });
+}
+
+export async function stopPlayback(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("stop_playback");
+}
+
+/** Seconds from the start of the score, or `null` when nothing is playing. */
+export async function playbackPosition(): Promise<number | null> {
+  return invoke<number | null>("playback_position");
 }
 
 function fallbackNoticeFrame(): EditorFrame {

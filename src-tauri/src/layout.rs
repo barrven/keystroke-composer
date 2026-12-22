@@ -2,8 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::editor::EditorState;
 use crate::model::{
-    Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, StaffItem,
+    Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
+    Staff, StaffItem,
 };
+use crate::playback::Timeline;
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
 pub const STEP_Y: f32 = STAFF_LINE_SPACING / 2.0; // One diatonic step (line or space)
@@ -123,6 +125,66 @@ pub enum DrawPrimitive {
     },
 }
 
+/// Where and when to draw the playhead on one staff.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayheadTrack {
+    pub y: f32,
+    pub height: f32,
+    /// Notes, chords, and rests in the order they are performed.
+    pub steps: Vec<PlayheadStep>,
+    pub end_seconds: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PlayheadStep {
+    pub seconds: f64,
+    /// Center of the notehead or rest.
+    pub x: f32,
+}
+
+fn first_staff_top(score: &Score) -> f32 {
+    score.metadata.margin_top + 56.0
+}
+
+/// Left edge of each item in a staff, plus the trailing insertion slot.
+fn staff_item_xs(score: &Score, staff: &Staff) -> Vec<f32> {
+    let mut x = score.metadata.margin_left + 16.0;
+    let mut xs = Vec::with_capacity(staff.items.len() + 1);
+    for item in &staff.items {
+        xs.push(x);
+        x += item_advance(item);
+    }
+    xs.push(x);
+    xs
+}
+
+/// Pairs a compiled timeline with positions on the page. Staves are spaced independently, so each
+/// one has its own playhead.
+pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> {
+    score
+        .staves
+        .iter()
+        .zip(&timeline.tracks)
+        .enumerate()
+        .map(|(i, (staff, track))| {
+            let xs = staff_item_xs(score, staff);
+            PlayheadTrack {
+                y: first_staff_top(score) + (i as f32) * STAFF_GAP - 12.0,
+                height: 4.0 * STAFF_LINE_SPACING + 24.0,
+                steps: track
+                    .steps
+                    .iter()
+                    .map(|s| PlayheadStep {
+                        seconds: s.seconds,
+                        x: xs[s.item_index] + 16.0,
+                    })
+                    .collect(),
+                end_seconds: track.end_seconds,
+            }
+        })
+        .collect()
+}
+
 fn time_sig_glyphs(n: u8) -> String {
     n.to_string()
         .chars()
@@ -159,7 +221,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let score = &editor.score;
     let margin_left = score.metadata.margin_left;
     let margin_right = score.metadata.margin_right;
-    let top_y = score.metadata.margin_top + 56.0;
+    let top_y = first_staff_top(score);
 
     let mut primitives = Vec::new();
     let mut max_x: f32 = 960.0;
@@ -178,14 +240,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     // Compute x positions per staff first so total sheet width is known
     let mut staff_xs: Vec<Vec<f32>> = Vec::with_capacity(score.staves.len());
     for staff in &score.staves {
-        let mut x = margin_left + 16.0;
-        let mut xs = Vec::with_capacity(staff.items.len() + 1);
-        for item in &staff.items {
-            xs.push(x);
-            x += item_advance(item);
-        }
-        xs.push(x); // trailing insertion slot
-        max_x = max_x.max(x + margin_right + 120.0);
+        let xs = staff_item_xs(score, staff);
+        max_x = max_x.max(xs[xs.len() - 1] + margin_right + 120.0);
         staff_xs.push(xs);
     }
 
@@ -791,5 +847,30 @@ mod tests {
         ed.apply(EditorCommand::InsertNote);
         let filled_scene = build_layout(&ed);
         assert!(filled_scene.primitives.len() > empty_scene.primitives.len());
+    }
+
+    #[test]
+    fn playhead_lands_on_the_drawn_noteheads() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::InsertBarline);
+        ed.apply(EditorCommand::InsertNote);
+        let heads: Vec<f32> = build_layout(&ed)
+            .primitives
+            .iter()
+            .filter_map(|p| match p {
+                DrawPrimitive::Text { x, text, color, .. }
+                    if text == NOTEHEAD_BLACK && color == "ink" =>
+                {
+                    Some(*x + 7.5)
+                }
+                _ => None,
+            })
+            .collect();
+        let tracks = build_playhead(&ed.score, &crate::playback::build_timeline(&ed.score));
+        let xs: Vec<f32> = tracks[0].steps.iter().map(|s| s.x).collect();
+        assert_eq!(xs, heads);
+        assert!(tracks[1].steps.is_empty());
+        assert!(tracks[1].y > tracks[0].y);
     }
 }

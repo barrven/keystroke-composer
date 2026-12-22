@@ -5,7 +5,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 ## Current State
 
 - **Active Milestone:** Milestone 2 — SoundFont Audio Engine (`rustysynth` + `cpal`)
-- **Status:** Implementing live note auditioning & score playback
+- **Status:** Note auditioning, score playback & playhead work; staff mute/solo and a real GM SoundFont remain
 - **Done:**
   - Read and analyzed `keystroke-composer-spec.md`
   - Established minimal LLM-agnostic doc layout (`AGENTS.md`, `CLAUDE.md` shim, `README.md`, `STATUS.md`)
@@ -16,11 +16,16 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Created `src/design-system.css` with Light ("Studio Paper") and Dark ("Midnight Score") themes, reusable matching UI primitives (`.kc-btn`, `.kc-segmented`, `.kc-badge`, `.kc-kbd`, `.kc-paper`, `.kc-toast`), and frameless custom title bar (`decorations: false`) with wide open drag region
   - Replaced text duration/modifier badges with fixed-width (`38px`-tall) studio readout cards: live SMuFL note preview (`96×38`), live SMuFL clef indicator (`58×38`), `PITCH` (`68×38`), and `BAR` (`60×38`) — zero toolbar jitter
   - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
+  - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
 - **Subtasks / Backlog:**
+  - [ ] **Staff mute/solo** — last playback item in spec Milestone 2
+  - [ ] **Tempo control** — playback honors `base_bpm` and tempo items, but nothing in the UI sets them (always 120)
+  - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
+  - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
   - [ ] **Auto-beaming** — group consecutive 8th/16th/32nd notes within beats using beams instead of individual flags in `layout.rs` / `canvas.ts`
   - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
   - [ ] **Native `.ksc` & `.sf2` Open/Save dialogs** — replace `window.prompt` with `tauri-plugin-dialog`
-  - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments
+  - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments (its handbook listing says GPL-2; check the license against this repo first)
   - [ ] **Expand theme palettes** using `[data-palette="..."]` overrides in `src/design-system.css`
 
 ## Decisions
@@ -35,9 +40,15 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Bundle Leland, Bravura, and Petaluma SMuFL fonts** | Replacing Windows fallback glyphs with real SMuFL fonts (`@vexflow-fonts/*`, ~508 kB total `.woff2`) fixes all alignment/glyph issues and lets users pick between modern (Leland), classic (Bravura), and jazz/handwritten (Petaluma) engraving live. |
 | 2026-12-22 | **Semantic color/font tokens across Rust -> Canvas** | `layout.rs` emits semantic tokens (`"ink"`, `"staff"`, `"accent-soft"`, `"smufl"`) resolved by `canvas.ts` against the active theme and font, so switching Light/Dark mode or future color palettes requires zero Rust recomputation. |
 | 2026-12-22 | **Tap `Alt` inserts note (alongside `Enter`)** | Ergonomic thumb trigger near arrow/duration keys. Fires on `keyup` only when no other key, pointer event, or window `blur` occurred, so `Alt+Tab`, `Alt+F4`, `Alt+Enter`, and `AltGr` remain safe. |
+| 2026-12-22 | **Built-in SoundFont is synthesized in code** | Gives sound on every machine with no binary asset or third-party license in a public repo. A user file at `<app data>/soundfont.sf2` overrides it until a GM font is bundled. |
+| 2026-12-22 | **Accidentals apply to their own line/space until the barline** | Standard notation. The spec 6.3 sample keys them by note letter, which would also alter other octaves. |
+| 2026-12-22 | **Editing the score stops playback** | The timeline is a snapshot, so the playhead would otherwise point at the wrong notes. Moving the cursor does not stop it. |
+| 2026-12-22 | **One playhead per staff; UI polls position at 10 Hz and extrapolates** | Staves are not yet time-aligned horizontally, so a single line can't cross them. Step times and x positions are sent once, at play. |
 
 ## Learnings / Gotchas
 
+- **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
+- **`rustysynth` needs `opt-level = 3` in dev builds** (set in `Cargo.toml`); unoptimized synthesis risks audible dropouts.
 - **Windows linker shadowing (`MSYS2` vs `MSVC`):** On this machine, `C:\msys64\usr\bin\link.exe` appears ahead of MSVC on `PATH`, causing `rustc` to fail with `0xc0000142` / `NtCreateDirectoryObject`. Load VS 2022 Build Tools first (`"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"`) before running `cargo` / `npm run tauri dev`.
 - **SMuFL codepoints & Bravura metrics:** Until the Bravura font binary and `bravura_metadata.json` are added under `public/fonts/` and `src-tauri/assets/`, the Canvas renderer draws clean fallback primitives/text glyphs so Milestone 1 compiles and renders immediately. Swap to real SMuFL glyphs once assets are bundled.
 - **Tauri v2 icons & capabilities:** Tauri v2 requires `src-tauri/capabilities/default.json` and `src-tauri/icons/icon.ico` on Windows (`tauri-build` fails without it). Minimal placeholder icons are in place; replace with final artwork using `npx tauri icon` later.
