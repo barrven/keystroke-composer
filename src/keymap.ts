@@ -6,6 +6,8 @@ export type KeyAction =
   | { kind: "new" }
   | { kind: "save"; as: boolean }
   | { kind: "open" }
+  | { kind: "print" }
+  | { kind: "exportPdf" }
   | { kind: "settings" }
   | { kind: "signature"; which: SignatureKind }
   | { kind: "play"; fromCursor: boolean }
@@ -28,6 +30,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "save", as: e.shiftKey };
       case "o":
         return { kind: "open" };
+      case "p":
+        return { kind: e.shiftKey ? "exportPdf" : "print" };
       case ",":
         return { kind: "settings" };
       case "n":
