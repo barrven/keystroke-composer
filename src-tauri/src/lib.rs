@@ -4,9 +4,11 @@ pub mod editor;
 pub mod ksc;
 pub mod layout;
 pub mod model;
+pub mod nwc;
 pub mod playback;
 pub mod soundfont;
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -84,16 +86,43 @@ fn save_ksc(state: State<'_, AppState>, path: String) -> Result<EditorFrame, Str
     Ok(frame_from(&editor))
 }
 
+/// An opened score, plus what the file held that the app can't represent.
+#[derive(Debug, Clone, Serialize)]
+pub struct OpenedScore {
+    #[serde(flatten)]
+    pub frame: EditorFrame,
+    pub unsupported: Vec<String>,
+}
+
+/// Opens a `.ksc`, `.nwctxt` or `.nwc` file.
 #[tauri::command]
-fn load_ksc(state: State<'_, AppState>, path: String) -> Result<EditorFrame, String> {
-    let score = ksc::load_ksc_file(&path)?;
+fn load_ksc(state: State<'_, AppState>, path: String) -> Result<OpenedScore, String> {
+    let extension = Path::new(&path).extension().and_then(|e| e.to_str());
+    let is_nwc = extension
+        .is_some_and(|e| e.eq_ignore_ascii_case("nwc") || e.eq_ignore_ascii_case("nwctxt"));
+    let (score, unsupported) = if is_nwc {
+        let bytes = std::fs::read(&path).map_err(|e| format!("Could not open {path}: {e}"))?;
+        let import = nwc::import_nwc(&bytes)?;
+        (import.score, import.unsupported)
+    } else {
+        (ksc::load_ksc_file(&path)?, Vec::new())
+    };
     let mut editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
     state.audio.stop();
-    editor.load_score(score, Some(path));
-    Ok(frame_from(&editor))
+    if is_nwc {
+        // No path, so that saving never writes over the NoteWorthy file.
+        editor.load_score(score, None);
+        editor.dirty = true;
+    } else {
+        editor.load_score(score, Some(path));
+    }
+    Ok(OpenedScore {
+        frame: frame_from(&editor),
+        unsupported,
+    })
 }
 
 /// Plays the score from the beginning or from the cursor. Runs off the main thread because the

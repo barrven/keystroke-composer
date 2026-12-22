@@ -57,6 +57,10 @@ const elThemeBtn = document.getElementById("btn-theme") as HTMLButtonElement;
 const elSun = document.getElementById("icon-sun")!;
 const elMoon = document.getElementById("icon-moon")!;
 const elToast = document.getElementById("toast")!;
+const elImportNotice = document.getElementById("import-notice")!;
+const elImportNoticeTitle = document.getElementById("import-notice-title")!;
+const elImportNoticeList = document.getElementById("import-notice-list")!;
+const elImportNoticeClose = document.getElementById("import-notice-close")!;
 const fontButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-font]"),
 );
@@ -194,6 +198,19 @@ function showToast(msg: string): void {
   }, 2400);
 }
 
+/** Lists what an opened file lost. Stays until closed, without blocking the keyboard. */
+function showImportNotice(fileName: string, unsupported: string[]): void {
+  elImportNotice.classList.toggle("hidden", unsupported.length === 0);
+  elImportNoticeTitle.textContent = `Not fully kept from ${fileName}`;
+  elImportNoticeList.replaceChildren(
+    ...unsupported.map((phrase) => {
+      const item = document.createElement("li");
+      item.textContent = phrase;
+      return item;
+    }),
+  );
+}
+
 function currentPlayheads(): Playhead[] {
   if (!playback) return [];
   const heads: Playhead[] = [];
@@ -299,11 +316,12 @@ async function handleSave(): Promise<void> {
 }
 
 async function handleOpen(): Promise<void> {
-  const path = window.prompt("Open score (.ksc path):", currentFrame?.file_path ?? "");
+  const path = window.prompt("Open score (.ksc, .nwc or .nwctxt path):", currentFrame?.file_path ?? "");
   if (!path) return;
   try {
     const frame = await loadKsc(path);
     updateUI(frame);
+    showImportNotice(basename(path), frame.unsupported);
     showToast(`Opened ${basename(path)}`);
   } catch (err) {
     showToast(String(err));
@@ -356,6 +374,11 @@ for (const btn of beamButtons) {
     canvas.focus();
   });
 }
+
+elImportNoticeClose.addEventListener("click", () => {
+  elImportNotice.classList.add("hidden");
+  elImportNoticeClose.blur();
+});
 
 elUndo.addEventListener("click", () => {
   void applyCommand({ action: "Undo" })
@@ -416,6 +439,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (action.kind === "stop") {
+    elImportNotice.classList.add("hidden");
     handleStop();
     return;
   }
