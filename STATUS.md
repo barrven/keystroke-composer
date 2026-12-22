@@ -5,7 +5,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 ## Current State
 
 - **Active Milestone:** Milestone 2 — SoundFont Audio Engine (`rustysynth` + `cpal`)
-- **Status:** Playback is complete except hairpins: realistic instruments, mixer, auditioning and playhead work
+- **Status:** Realistic instruments, mixer, auditioning and playhead work; hairpins, D.C./D.S. and fermatas in playback remain
 - **Done:**
   - Read and analyzed `keystroke-composer-spec.md`
   - Established minimal LLM-agnostic doc layout (`AGENTS.md`, `CLAUDE.md` shim, `README.md`, `STATUS.md`)
