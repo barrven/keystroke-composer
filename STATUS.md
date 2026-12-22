@@ -17,6 +17,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Replaced text duration/modifier badges with fixed-width (`38px`-tall) studio readout cards: live SMuFL note preview (`96×38`), live SMuFL clef indicator (`58×38`), `PITCH` (`68×38`), and `BAR` (`60×38`) — zero toolbar jitter
   - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
   - Added automatic beaming by beat plus a per-note manual override (`Beam` toolbar control, `B` key) in `beaming.rs`
+  - Aligned barlines across staves: `layout.rs::system_item_xs` gives the Nth bar one shared width (its widest staff). Notes within a bar are still spaced per staff, not aligned by beat
 - **Subtasks / Backlog:**
   - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
   - [ ] **Native `.ksc` & `.sf2` Open/Save dialogs** — replace `window.prompt` with `tauri-plugin-dialog`

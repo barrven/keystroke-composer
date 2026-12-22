@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS};
 use crate::editor::EditorState;
 use crate::model::{
-    Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, StaffItem,
+    Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Staff,
+    StaffItem,
 };
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
@@ -188,18 +189,10 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         align: "left".to_string(),
     });
 
-    // Compute x positions per staff first so total sheet width is known
-    let mut staff_xs: Vec<Vec<f32>> = Vec::with_capacity(score.staves.len());
-    for staff in &score.staves {
-        let mut x = margin_left + 16.0;
-        let mut xs = Vec::with_capacity(staff.items.len() + 1);
-        for item in &staff.items {
-            xs.push(x);
-            x += item_advance(item);
-        }
-        xs.push(x); // trailing insertion slot
-        max_x = max_x.max(x + margin_right + 120.0);
-        staff_xs.push(xs);
+    // Compute x positions for the whole system first so total sheet width is known
+    let staff_xs = system_item_xs(&score.staves, margin_left + 16.0);
+    for end_x in staff_xs.iter().filter_map(|xs| xs.last()) {
+        max_x = max_x.max(end_x + margin_right + 120.0);
     }
 
     let line_end_x = max_x - margin_right;
@@ -443,6 +436,53 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         staff_space: STAFF_LINE_SPACING,
         primitives,
     }
+}
+
+/// X position of every item on every staff, plus one trailing insertion slot per staff.
+///
+/// The Nth bar spans the same width on all staves: it is as wide as its widest staff needs,
+/// so the Nth barlines line up vertically. A staff whose Nth bar has no closing barline yet
+/// still counts toward that width, keeping its notes from spilling under the next bar.
+fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
+    // Width of each bar's contents, excluding the barline that closes it
+    let mut bar_widths: Vec<f32> = Vec::new();
+    for staff in staves {
+        for (bar, items) in staff.items.split(is_barline).enumerate() {
+            let width: f32 = items.iter().map(item_advance).sum();
+            if bar == bar_widths.len() {
+                bar_widths.push(width);
+            } else {
+                bar_widths[bar] = bar_widths[bar].max(width);
+            }
+        }
+    }
+
+    staves
+        .iter()
+        .map(|staff| {
+            let mut bar = 0;
+            let mut bar_start = start_x;
+            let mut x = start_x;
+            let mut xs = Vec::with_capacity(staff.items.len() + 1);
+            for item in &staff.items {
+                if is_barline(item) {
+                    x = bar_start + bar_widths[bar];
+                }
+                xs.push(x);
+                x += item_advance(item);
+                if is_barline(item) {
+                    bar += 1;
+                    bar_start = x;
+                }
+            }
+            xs.push(x); // trailing insertion slot
+            xs
+        })
+        .collect()
+}
+
+fn is_barline(item: &StaffItem) -> bool {
+    matches!(item, StaffItem::Barline(_))
 }
 
 fn item_advance(item: &StaffItem) -> f32 {
@@ -859,5 +899,69 @@ mod tests {
         assert_eq!(count(&ed), (0, 1));
         ed.apply(EditorCommand::InsertNote);
         assert_eq!(count(&ed), (1, 0));
+    }
+
+    fn staff(bars: &[(usize, DurationBase)], closed: bool) -> Staff {
+        let mut staff = crate::model::Score::new_starter().staves.remove(0);
+        for (i, (count, base)) in bars.iter().enumerate() {
+            let rest = StaffItem::Rest(Duration {
+                base: *base,
+                ..Default::default()
+            });
+            staff.items.extend(std::iter::repeat(rest).take(*count));
+            if closed || i + 1 < bars.len() {
+                staff.items.push(StaffItem::Barline(BarlineType::Single));
+            }
+        }
+        staff
+    }
+
+    fn barline_xs(staff: &Staff, xs: &[f32]) -> Vec<f32> {
+        staff
+            .items
+            .iter()
+            .zip(xs)
+            .filter(|(item, _)| is_barline(item))
+            .map(|(_, x)| *x)
+            .collect()
+    }
+
+    #[test]
+    fn barlines_align_across_all_staves() {
+        use DurationBase::{Eighth, Quarter, Whole};
+        // The widest staff differs from bar to bar, and key signatures differ in width
+        let mut staves = vec![
+            staff(&[(8, Eighth), (1, Whole), (4, Quarter)], true),
+            staff(&[(1, Whole), (4, Quarter), (8, Eighth)], true),
+            staff(&[(4, Quarter), (8, Eighth), (1, Whole)], true),
+        ];
+        staves[1].items[1] = StaffItem::KeySignature(-5);
+
+        let xs = system_item_xs(&staves, 64.0);
+        let expected = barline_xs(&staves[0], &xs[0]);
+        assert_eq!(expected.len(), 3);
+        for (staff, xs) in staves.iter().zip(&xs) {
+            assert_eq!(barline_xs(staff, xs), expected);
+            assert_eq!(xs.len(), staff.items.len() + 1);
+            for (i, item) in staff.items.iter().enumerate() {
+                assert!(xs[i] + item_advance(item) <= xs[i + 1]);
+            }
+        }
+    }
+
+    #[test]
+    fn staves_with_fewer_or_unclosed_bars_still_align() {
+        use DurationBase::{Eighth, Quarter, Whole};
+        let staves = vec![
+            staff(&[(1, Whole), (4, Quarter), (1, Whole)], true),
+            staff(&[(8, Eighth), (8, Eighth)], false), // bar 2 has no barline yet
+            staff(&[], true),
+        ];
+
+        let xs = system_item_xs(&staves, 64.0);
+        let full = barline_xs(&staves[0], &xs[0]);
+        assert_eq!(barline_xs(&staves[1], &xs[1]), full[..1]);
+        // The unclosed bar 2 stays left of the barline that ends bar 2
+        assert!(*xs[1].last().unwrap() <= full[1]);
     }
 }
