@@ -48,6 +48,7 @@ impl Rng {
                 tenuto: self.chance(20),
             },
             beam: self.beam(),
+            grace: false,
         }
     }
 
@@ -65,11 +66,12 @@ impl Rng {
             3..=5 => StaffItem::Barline(self.pick(&[
                 Single, Single, Double, RepeatStart, RepeatEnd, Final,
             ])),
-            6..=11 => StaffItem::Note(self.note()),
+            6..=11 => StaffItem::Note(NoteEvent { grace: self.chance(20), ..self.note() }),
             12..=14 => {
+                let grace = self.chance(20);
                 let mut notes: Vec<NoteEvent> = Vec::new();
                 while notes.len() < 2 + self.0 as usize % 2 {
-                    let note = self.note();
+                    let note = NoteEvent { grace, ..self.note() };
                     if notes.iter().all(|n| n.pos != note.pos) {
                         notes.push(note);
                     }
@@ -257,12 +259,25 @@ fn second_voice_and_second_staff_become_staves() {
 #[test]
 fn names_what_it_cannot_keep() {
     let import = foreign(&format!(
-        "<measure>{START}{}{}<note><grace/><pitch><step>C</step><octave>4</octave></pitch></note>\
+        "<measure>{START}{}{}<note><grace slash=\"yes\"/><pitch><step>C</step><octave>4</octave></pitch></note>\
          <harmony/></measure>",
         note("C5", "").replace("</note>", "<lyric/></note>"),
         note("D5", "").replace("</note>", "<lyric/></note>"),
     ));
-    assert_eq!(import.unsupported, ["lyrics (2)", "grace notes", "chord symbols"]);
+    assert_eq!(import.unsupported, ["lyrics (2)", "slashes through grace notes", "chord symbols"]);
+}
+
+#[test]
+fn grace_notes_take_no_time() {
+    let grace = "<note><grace/><pitch><step>C</step><octave>5</octave></pitch><type>16th</type>\
+        </note>";
+    let import = foreign(&format!("<measure>{START}{grace}{}{}</measure>", note("B4", ""), note("A4", "")));
+    assert!(import.unsupported.is_empty());
+    let staff = &import.score.staves[0];
+    let graces: Vec<_> = notes(staff).iter().map(|n| n.grace).collect();
+    assert_eq!(graces, [true, false, false]);
+    assert_eq!(notes(staff)[0].duration.base, DurationBase::Sixteenth);
+    assert!(crate::spacing::miscounted_bars(staff).is_empty());
 }
 
 #[test]
@@ -342,7 +357,7 @@ fn every_slurred_and_tied_note_of_a_chord_is_kept() {
                     tie,
                     slur,
                     articulations: Articulations::default(),
-                    beam: BeamMode::Auto,
+                    ..NoteEvent::default()
                 })
                 .collect(),
         )

@@ -258,6 +258,7 @@ struct RawNote {
     beam: BeamMode,
     /// Slurred to the next note, known only for our own files.
     slur: bool,
+    grace: bool,
 }
 
 struct MeasureData<'a> {
@@ -800,18 +801,23 @@ impl<'a, 'l> PartReader<'a, 'l> {
     }
 
     fn read_note(&mut self, node: Node<'a, 'a>, data: &mut MeasureData<'a>, position: &mut i64) {
-        if child(node, "grace").is_some() {
-            return self.lost.add("grace notes");
+        let grace = child(node, "grace");
+        if grace.is_some_and(|g| g.attribute("slash") == Some("yes")) {
+            self.lost.add("slashes through grace notes");
         }
+        let grace = grace.is_some();
         if child(node, "cue").is_some() {
             self.lost.add("cue-size notes (now full size)");
         }
         if node.attribute("print-object") == Some("no") && child(node, "rest").is_none() {
             self.lost.add("hidden notes (now visible)");
         }
-        let ticks = self.ticks(node);
+        let ticks = if grace { 0 } else { self.ticks(node) };
         let is_chord_tone = child(node, "chord").is_some();
-        let durations = self.read_durations(node, ticks);
+        let mut durations = self.read_durations(node, ticks);
+        if grace {
+            durations.truncate(1);
+        }
 
         let mut starts = Vec::new();
         let mut stops = Vec::new();
@@ -845,7 +851,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         }
         for other in node.children().filter(Node::is_element) {
             match other.tag_name().name() {
-                "chord" | "pitch" | "unpitched" | "rest" | "duration" | "tie" | "cue"
+                "chord" | "grace" | "pitch" | "unpitched" | "rest" | "duration" | "tie" | "cue"
                 | "instrument" | "footnote" | "level" | "voice" | "type" | "dot"
                 | "accidental" | "time-modification" | "stem" | "staff" | "beam" | "notations"
                 | "play" | "listen" => {}
@@ -864,7 +870,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         let mut notes = Vec::new();
         if child(node, "rest").is_none() {
             if let Some(note) = self.read_pitch(node, tie, articulations, durations[0]) {
-                notes.push(note);
+                notes.push(RawNote { grace, ..note });
             }
         }
 
@@ -1006,6 +1012,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         Some(RawNote {
             beam,
             slur,
+            grace: false,
             step,
             alter: alter.round().clamp(-2.0, 2.0) as i8,
             accidental,
@@ -1080,8 +1087,11 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 })
                 .collect();
             // Signs at a given moment come before the note that starts there. The sort is stable,
-            // so everything else keeps its order in the file.
-            events.sort_by_key(|e| (e.onset, matches!(e.kind, EventKind::Timed(_))));
+            // so everything else keeps its order in the file. Our own files are in order already,
+            // and there a sign may stand between a grace note and the note after it.
+            if !self.own {
+                events.sort_by_key(|e| (e.onset, matches!(e.kind, EventKind::Timed(_))));
+            }
 
             let mut position = 0;
             for event in events {
@@ -1190,7 +1200,7 @@ fn push_timed(
 ) {
     if timed.notes.is_empty() {
         items.extend(timed.durations.iter().map(|d| StaffItem::Rest(*d)));
-        state.finish_event();
+        state.finish_event(false);
         return;
     }
     let pieces = timed.durations.len();
@@ -1218,9 +1228,10 @@ fn push_timed(
             slur: raw.slur,
             articulations: raw.articulations,
             beam: raw.beam,
+            grace: raw.grace,
         });
     }
-    state.finish_event();
+    state.finish_event(timed.notes.iter().any(|n| n.grace));
     written.sort_by_key(|n| n.pos);
 
     for (i, duration) in timed.durations.iter().enumerate() {

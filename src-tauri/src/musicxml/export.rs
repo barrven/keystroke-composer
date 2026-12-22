@@ -343,7 +343,7 @@ impl<'a> PartWriter<'a> {
                 write_note_type(x, *duration, None);
                 write_notations(x, marks, None);
                 x.close("note");
-                self.accidentals.finish_event();
+                self.accidentals.finish_event(false);
             }
             StaffItem::Dynamic(mark) => write_dynamic(x, *mark),
             StaffItem::Tempo(bpm) => {
@@ -372,6 +372,7 @@ impl<'a> PartWriter<'a> {
 
     fn write_notes(&mut self, x: &mut Xml, notes: &[NoteEvent], marks: Marks) {
         // A chord advances by its first note's duration, and the others may not be longer.
+        let grace = notes.first().is_some_and(|n| n.grace);
         let mut notes: Vec<&NoteEvent> = notes.iter().collect();
         notes.sort_by_key(|n| std::cmp::Reverse(divisions(n.duration)));
 
@@ -388,6 +389,9 @@ impl<'a> PartWriter<'a> {
             }
             if note.slur {
                 x.app_instruction(SLUR_INSTRUCTION);
+            }
+            if grace {
+                x.empty("grace");
             }
             if i > 0 {
                 x.empty("chord");
@@ -406,7 +410,9 @@ impl<'a> PartWriter<'a> {
                 x.leaf("octave", &octave);
                 x.close("pitch");
             }
-            x.leaf("duration", &divisions(note.duration).to_string());
+            if !grace {
+                x.leaf("duration", &divisions(note.duration).to_string());
+            }
             if tied_into {
                 x.empty("tie type=\"stop\"");
             }
@@ -424,7 +430,7 @@ impl<'a> PartWriter<'a> {
             write_notations(x, marks, Some((note, tied_into)));
             x.close("note");
         }
-        self.accidentals.finish_event();
+        self.accidentals.finish_event(grace);
     }
 
     fn write_full_bar_rest(&self, x: &mut Xml) {
@@ -459,6 +465,7 @@ impl<'a> PartWriter<'a> {
         let mut group: Option<(usize, u32, u32)> = None; // first index, total, shortest
         for (i, item) in items.iter().enumerate() {
             let duration = match item {
+                _ if item.is_grace() => continue,
                 StaffItem::Note(n) => n.duration,
                 StaffItem::Chord(notes) => match notes.iter().max_by_key(|n| divisions(n.duration)) {
                     Some(n) => n.duration,

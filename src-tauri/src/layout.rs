@@ -2,15 +2,15 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS};
+use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     StaffItem,
 };
 use crate::playback::Timeline;
+use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
-use crate::spacing::{miscounted_bars, system_item_xs};
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
 pub const STEP_Y: f32 = STAFF_LINE_SPACING / 2.0; // One diatonic step (line or space)
@@ -132,6 +132,8 @@ pub enum DrawPrimitive {
         up: bool,
         flag_count: u8,
         color: String,
+        /// Size of the note relative to a normal one, which moves the stem anchor with it.
+        scale: f32,
     },
     /// Beam between two stems. `x1`/`x2` are notehead origins and `y1`/`y2` the edge farthest
     /// from the noteheads; the renderer adds the active SMuFL font's stem anchor.
@@ -143,6 +145,8 @@ pub enum DrawPrimitive {
         up: bool,
         thickness: f32,
         color: String,
+        /// As for `NoteStem`.
+        scale: f32,
     },
 }
 
@@ -188,13 +192,29 @@ pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> 
                     .iter()
                     .map(|s| PlayheadStep {
                         seconds: s.seconds,
-                        x: xs[s.item_index] + 16.0,
+                        x: head_center(score.staves[i].items.get(s.item_index), xs[s.item_index]),
                     })
                     .collect(),
                 end_seconds: track.end_seconds,
             }
         })
         .collect()
+}
+
+/// Center of the notehead or rest drawn for an item at `x`; `None` is the trailing slot.
+fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
+    match item {
+        Some(item) if item.is_grace() => {
+            x + grace_head_offset(item) + NOTEHEAD_HALF_WIDTH * GRACE_SCALE
+        }
+        _ => x + 16.0,
+    }
+}
+
+/// Left edge of the notehead of an item at `x`.
+fn head_left(item: &StaffItem, x: f32) -> f32 {
+    let scale = if item.is_grace() { GRACE_SCALE } else { 1.0 };
+    head_center(Some(item), x) - NOTEHEAD_HALF_WIDTH * scale
 }
 
 fn time_sig_glyphs(n: u8) -> String {
@@ -303,7 +323,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
         // Persistent cursor indicator on active staff
         if staff_idx == editor.cursor.staff_index {
-            let cx = xs[editor.cursor.item_index.min(xs.len() - 1)] + 16.0;
+            let slot = editor.cursor.item_index.min(xs.len() - 1);
+            let cx = head_center(staff.items.get(slot), xs[slot]);
             let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
 
             // Soft rounded guide pill behind active slot
@@ -318,7 +339,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             });
 
             // Ledger lines when cursor sits outside the 5 staff lines
-            draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border");
+            draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border", 1.0);
 
             // Ghost notehead preview using real SMuFL notehead shape
             primitives.push(DrawPrimitive::Text {
@@ -414,7 +435,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
         });
 
         let xs = &item_xs[staff_idx];
-        let notehead_xs: Vec<f32> = xs.iter().map(|x| x + 16.0 - NOTEHEAD_HALF_WIDTH).collect();
+        let notehead_xs: Vec<f32> = staff.items.iter().zip(xs).map(|(item, x)| head_left(item, *x)).collect();
         let range = item_ranges[staff_idx].clone();
         let beams = layout_beams(staff, range.clone(), &notehead_xs, center_y);
 
@@ -488,7 +509,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 }
                 StaffItem::Note(_) | StaffItem::Chord(_) => {
                     let stem = beams.stems.get(&item_idx).copied();
-                    draw_note_stack(&mut primitives, x + 16.0, center_y, item.notes(), stem);
+                    draw_note_stack(&mut primitives, head_center(Some(item), x), center_y, item.notes(), stem);
                 }
                 StaffItem::Rest(dur) => {
                     draw_rest(&mut primitives, x + 16.0, staff_top, center_y, *dur);
@@ -538,7 +559,8 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 x2: beam.x2,
                 y2: beam.y2,
                 up: beam.up,
-                thickness: BEAM_THICKNESS,
+                thickness: BEAM_THICKNESS * beam.scale,
+                scale: beam.scale,
                 color: "ink".to_string(),
             });
         }
@@ -652,8 +674,9 @@ fn draw_ledger_lines(
     center_y: f32,
     pos: i32,
     color: &str,
+    scale: f32,
 ) {
-    let half_w = 11.5;
+    let half_w = 11.5 * scale;
     if pos >= 6 {
         let mut p = 6;
         while p <= pos {
@@ -709,7 +732,10 @@ fn draw_note_stack(
         return;
     }
     let dur = notes[0].duration;
-    let notehead_x = cx - NOTEHEAD_HALF_WIDTH;
+    let grace = notes[0].grace;
+    let scale = if grace { GRACE_SCALE } else { 1.0 };
+    let em = SMUF_EM * scale;
+    let notehead_x = cx - NOTEHEAD_HALF_WIDTH * scale;
     let notehead_glyph = match dur.base {
         DurationBase::Whole => NOTEHEAD_WHOLE,
         DurationBase::Half => NOTEHEAD_HALF,
@@ -724,19 +750,19 @@ fn draw_note_stack(
 
     let min_pos = notes.iter().map(|n| n.pos).min().unwrap_or(0);
     let max_pos = notes.iter().map(|n| n.pos).max().unwrap_or(0);
-    let stem_up = beamed.map_or((min_pos + max_pos) < 0, |stem| stem.up);
+    let stem_up = beamed.map_or(grace || (min_pos + max_pos) < 0, |stem| stem.up);
 
     for note in notes {
         let cy = center_y - (note.pos as f32) * STEP_Y;
-        draw_ledger_lines(out, cx, center_y, note.pos, "staff");
+        draw_ledger_lines(out, cx, center_y, note.pos, "staff", scale);
 
         // Accidental
         if let Some(acc) = note.accidental {
             out.push(DrawPrimitive::Text {
-                x: notehead_x - 14.0,
+                x: notehead_x - 14.0 * scale,
                 y: cy,
                 text: accidental_glyph(acc).to_string(),
-                size: SMUF_EM,
+                size: em,
                 color: "ink".to_string(),
                 font: "smufl".to_string(),
                 align: "left".to_string(),
@@ -748,7 +774,7 @@ fn draw_note_stack(
             x: notehead_x,
             y: cy,
             text: notehead_glyph.to_string(),
-            size: SMUF_EM,
+            size: em,
             color: "ink".to_string(),
             font: "smufl".to_string(),
             align: "left".to_string(),
@@ -762,10 +788,10 @@ fn draw_note_stack(
         };
         for d in 0..note.duration.dots {
             out.push(DrawPrimitive::Text {
-                x: notehead_x + 19.0 + (d as f32) * 6.5,
+                x: notehead_x + (19.0 + (d as f32) * 6.5) * scale,
                 y: dot_y,
                 text: AUG_DOT.to_string(),
-                size: SMUF_EM,
+                size: em,
                 color: "ink".to_string(),
                 font: "smufl".to_string(),
                 align: "left".to_string(),
@@ -776,12 +802,12 @@ fn draw_note_stack(
         if note.tie || note.slur {
             let dir = if stem_up { 1.0 } else { -1.0 };
             out.push(DrawPrimitive::ArcCurve {
-                x1: cx + 5.0,
-                y1: cy + dir * 7.0,
-                cx: cx + 21.0,
-                cy: cy + dir * 18.0,
-                x2: cx + 37.0,
-                y2: cy + dir * 7.0,
+                x1: cx + 5.0 * scale,
+                y1: cy + dir * 7.0 * scale,
+                cx: cx + 21.0 * scale,
+                cy: cy + dir * 18.0 * scale,
+                x2: cx + 37.0 * scale,
+                y2: cy + dir * 7.0 * scale,
                 color: if note.tie { "ink" } else { "muted" }.to_string(),
                 width: 1.5,
             });
@@ -789,7 +815,7 @@ fn draw_note_stack(
 
         // Articulations (real SMuFL glyphs)
         let art_dir = if stem_up { 1.0 } else { -1.0 };
-        let mut ay = cy + art_dir * 16.0;
+        let mut ay = cy + art_dir * 16.0 * scale;
         if note.articulations.staccato {
             out.push(DrawPrimitive::Text {
                 x: cx,
@@ -800,12 +826,12 @@ fn draw_note_stack(
                     ART_STACCATO_ABOVE
                 }
                 .to_string(),
-                size: SMUF_EM,
+                size: em,
                 color: "ink".to_string(),
                 font: "smufl".to_string(),
                 align: "center".to_string(),
             });
-            ay += art_dir * 9.0;
+            ay += art_dir * 9.0 * scale;
         }
         if note.articulations.tenuto {
             out.push(DrawPrimitive::Text {
@@ -817,12 +843,12 @@ fn draw_note_stack(
                     ART_TENUTO_ABOVE
                 }
                 .to_string(),
-                size: SMUF_EM,
+                size: em,
                 color: "ink".to_string(),
                 font: "smufl".to_string(),
                 align: "center".to_string(),
             });
-            ay += art_dir * 9.0;
+            ay += art_dir * 9.0 * scale;
         }
         if note.articulations.accent {
             out.push(DrawPrimitive::Text {
@@ -834,7 +860,7 @@ fn draw_note_stack(
                     ART_ACCENT_ABOVE
                 }
                 .to_string(),
-                size: SMUF_EM,
+                size: em,
                 color: "ink".to_string(),
                 font: "smufl".to_string(),
                 align: "center".to_string(),
@@ -846,7 +872,7 @@ fn draw_note_stack(
     if has_stem {
         let top_y = center_y - (max_pos as f32) * STEP_Y;
         let bot_y = center_y - (min_pos as f32) * STEP_Y;
-        let stem_len = 3.5 * STAFF_LINE_SPACING; // Standard 3.5 staff spaces
+        let stem_len = 3.5 * STAFF_LINE_SPACING * scale; // Standard 3.5 staff spaces
         let (y_start, y_end) = if stem_up {
             (bot_y - 2.0, top_y - stem_len)
         } else {
@@ -860,12 +886,13 @@ fn draw_note_stack(
             up: stem_up,
             flag_count,
             color: "ink".to_string(),
+            scale,
         });
     }
 
     // Triplet numeral
     if dur.triplet && beamed.is_none() {
-        let label_y = center_y - (max_pos as f32) * STEP_Y - 46.0;
+        let label_y = center_y - (max_pos as f32) * STEP_Y - 46.0 * scale;
         draw_triplet_numeral(out, cx, label_y);
     }
 }

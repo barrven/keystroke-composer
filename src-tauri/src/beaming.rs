@@ -22,6 +22,8 @@ const STEM_LENGTH: f32 = STAFF_LINE_SPACING * 3.5;
 const STUB_LENGTH: f32 = STAFF_LINE_SPACING;
 const MAX_RISE: f32 = STAFF_LINE_SPACING;
 const MAX_SLOPE: f32 = 0.25;
+/// Size of a grace note relative to a normal one.
+pub const GRACE_SCALE: f32 = 0.6;
 /// How far a rest reaches from the staff's center line.
 const REST_HALF_HEIGHT: f32 = STAFF_LINE_SPACING * 1.75;
 
@@ -51,10 +53,11 @@ fn base_ticks(base: DurationBase) -> u32 {
     }
 }
 
-/// Musical length of an item; 0 for everything but notes, chords and rests.
+/// Musical length of an item; 0 for everything but rests, notes and chords, and for grace notes.
 pub(crate) fn item_ticks(item: &StaffItem) -> u32 {
     match item {
         StaffItem::Rest(d) => duration_ticks(*d),
+        _ if item.is_grace() => 0,
         _ => item
             .notes()
             .first()
@@ -137,6 +140,8 @@ struct Member {
 /// Groups of two or more notes that share a beam, in staff order.
 fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
     let mut groups: Vec<Vec<Member>> = Vec::new();
+    // Grace notes beam among themselves and leave the beams around them alone.
+    let mut grace_groups: Vec<Vec<Member>> = Vec::new();
     let mut meter = Meter::new(4, 4);
     let mut tick = 0;
     let mut first_measure = true;
@@ -165,6 +170,22 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
                 first_measure = false;
             }
             StaffItem::Rest(_) => auto_beat = None,
+            _ if item.is_grace() => {
+                let mode = item.beam_mode();
+                if !item.is_beamable() || mode == BeamMode::Flag {
+                    continue;
+                }
+                let member = Member { item_index, tick };
+                match grace_groups.last_mut() {
+                    Some(group)
+                        if mode != BeamMode::Break
+                            && group.last().is_some_and(|m| m.item_index + 1 == item_index) =>
+                    {
+                        group.push(member)
+                    }
+                    _ => grace_groups.push(vec![member]),
+                }
+            }
             StaffItem::Note(_) | StaffItem::Chord(_) => {
                 let mode = item.beam_mode();
                 if !item.is_beamable() || mode == BeamMode::Flag {
@@ -191,7 +212,9 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
         tick += item_ticks(item);
     }
 
+    groups.append(&mut grace_groups);
     groups.retain(|g| g.len() > 1);
+    groups.sort_by_key(|g| g[0].item_index);
     groups
 }
 
@@ -219,6 +242,8 @@ pub struct BeamSegment {
     pub x2: f32,
     pub y2: f32,
     pub up: bool,
+    /// Size of the notes under the beam, relative to normal ones.
+    pub scale: f32,
 }
 
 /// Triplet numeral centered over a beam.
@@ -276,7 +301,10 @@ fn layout_group(
     let ranges: Vec<(i32, i32)> = group.iter().map(|m| pos_range(item(m).notes())).collect();
     let lowest = ranges.iter().map(|r| r.0).min().unwrap_or(0);
     let highest = ranges.iter().map(|r| r.1).max().unwrap_or(0);
-    let up = lowest + highest < 0;
+    // Grace notes always point up, so they read apart from the notes they lead into.
+    let grace = item(first).is_grace();
+    let scale = if grace { GRACE_SCALE } else { 1.0 };
+    let up = grace || lowest + highest < 0;
     // Direction from noteheads to beam, in canvas y.
     let dir = if up { -1.0 } else { 1.0 };
 
@@ -301,8 +329,8 @@ fn layout_group(
 
     // Slide the beam outwards until every stem is long enough and rests under it are clear.
     let max_beams = group.iter().map(|m| item(m).beam_count()).max().unwrap_or(1);
-    let stack_depth = f32::from(max_beams - 1) * BEAM_PITCH + BEAM_THICKNESS;
-    let stem_length = STEM_LENGTH + f32::from(max_beams.saturating_sub(2)) * BEAM_PITCH;
+    let stack_depth = (f32::from(max_beams - 1) * BEAM_PITCH + BEAM_THICKNESS) * scale;
+    let stem_length = (STEM_LENGTH + f32::from(max_beams.saturating_sub(2)) * BEAM_PITCH) * scale;
     let note_limits = group
         .iter()
         .zip(&near_y)
@@ -323,13 +351,13 @@ fn layout_group(
             BeamedStem {
                 up,
                 // End inside the beam so a slanted edge never exposes the stem's corner.
-                y_end: beam_y(x_of(m)) - dir * BEAM_THICKNESS * 0.5,
+                y_end: beam_y(x_of(m)) - dir * BEAM_THICKNESS * 0.5 * scale,
             },
         );
     }
 
     for level in 0..max_beams {
-        let inset = dir * f32::from(level) * BEAM_PITCH;
+        let inset = dir * f32::from(level) * BEAM_PITCH * scale;
         let mut push = |xa: f32, xb: f32| {
             out.segments.push(BeamSegment {
                 x1: xa,
@@ -337,6 +365,7 @@ fn layout_group(
                 x2: xb,
                 y2: beam_y(xb) - inset,
                 up,
+                scale,
             })
         };
         let has_level = |i: usize| item(&group[i]).beam_count() > level;
@@ -354,9 +383,9 @@ fn layout_group(
             if i > start {
                 push(x, x_of(&group[i]));
             } else if stub_points_right(&group[start], start, group.len(), level) {
-                push(x, x + STUB_LENGTH);
+                push(x, x + STUB_LENGTH * scale);
             } else {
-                push(x - STUB_LENGTH, x);
+                push(x - STUB_LENGTH * scale, x);
             }
             i += 1;
         }
@@ -402,6 +431,27 @@ fn stub_points_right(member: &Member, index: usize, group_len: usize, level: u8)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grace_notes_beam_among_themselves() {
+        let grace = |pos| {
+            let mut item = note(DurationBase::Sixteenth, pos);
+            if let StaffItem::Note(n) = &mut item {
+                n.grace = true;
+            }
+            item
+        };
+        let mut staff = Score::new_starter().staves.remove(0);
+        staff.items = vec![
+            note(DurationBase::Eighth, 4),
+            grace(5),
+            grace(6),
+            note(DurationBase::Eighth, 4),
+        ];
+        assert_eq!(beamed_items(&staff), vec![vec![0, 3], vec![1, 2]]);
+        let beams = layout_beams(&staff, 0..4, &[0.0, 40.0, 55.0, 80.0], 100.0);
+        assert!(beams.stems[&1].up && !beams.stems[&0].up);
+    }
+
     use super::*;
     use crate::model::{Articulations, BarlineType, Score};
 
@@ -416,7 +466,7 @@ mod tests {
             tie: false,
             slur: false,
             articulations: Articulations::default(),
-            beam: BeamMode::Auto,
+            ..Default::default()
         })
     }
 
