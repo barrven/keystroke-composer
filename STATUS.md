@@ -16,8 +16,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Created `src/design-system.css` with Light ("Studio Paper") and Dark ("Midnight Score") themes, reusable matching UI primitives (`.kc-btn`, `.kc-segmented`, `.kc-badge`, `.kc-kbd`, `.kc-paper`, `.kc-toast`), and frameless custom title bar (`decorations: false`) with wide open drag region
   - Replaced text duration/modifier badges with fixed-width (`38px`-tall) studio readout cards: live SMuFL note preview (`96×38`), live SMuFL clef indicator (`58×38`), `PITCH` (`68×38`), and `BAR` (`60×38`) — zero toolbar jitter
   - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
+  - Added automatic beaming by beat plus a per-note manual override (`Beam` toolbar control, `B` key) in `beaming.rs`
 - **Subtasks / Backlog:**
-  - [ ] **Auto-beaming** — group consecutive 8th/16th/32nd notes within beats using beams instead of individual flags in `layout.rs` / `canvas.ts`
   - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
   - [ ] **Native `.ksc` & `.sf2` Open/Save dialogs** — replace `window.prompt` with `tauri-plugin-dialog`
   - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments
@@ -35,6 +35,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Bundle Leland, Bravura, and Petaluma SMuFL fonts** | Replacing Windows fallback glyphs with real SMuFL fonts (`@vexflow-fonts/*`, ~508 kB total `.woff2`) fixes all alignment/glyph issues and lets users pick between modern (Leland), classic (Bravura), and jazz/handwritten (Petaluma) engraving live. |
 | 2026-12-22 | **Semantic color/font tokens across Rust -> Canvas** | `layout.rs` emits semantic tokens (`"ink"`, `"staff"`, `"accent-soft"`, `"smufl"`) resolved by `canvas.ts` against the active theme and font, so switching Light/Dark mode or future color palettes requires zero Rust recomputation. |
 | 2026-12-22 | **Tap `Alt` inserts note (alongside `Enter`)** | Ergonomic thumb trigger near arrow/duration keys. Fires on `keyup` only when no other key, pointer event, or window `blur` occurred, so `Alt+Tab`, `Alt+F4`, `Alt+Enter`, and `AltGr` remain safe. |
+| 2026-12-22 | **Beaming is computed at layout time; only overrides are saved** | `NoteEvent.beam` (`Auto`/`Join`/`Break`/`Flag`, relative to the previous note) is omitted from `.ksc` when `Auto`, so old files open unchanged and `format_version` stays 1. `Join` may cross beats, rests and barlines. |
 
 ## Learnings / Gotchas
 

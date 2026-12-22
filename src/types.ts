@@ -13,6 +13,8 @@ export type Accidental =
   | "Sharp"
   | "DoubleSharp";
 
+export type BeamMode = "Auto" | "Join" | "Break" | "Flag";
+
 export type ClefType = "Treble" | "Bass" | "Alto" | "Tenor" | "Percussion";
 
 export type MusicFontId = "Leland" | "Bravura" | "Petaluma";
@@ -44,6 +46,8 @@ export type EditorCommand =
   | { action: "ToggleStaccato" }
   | { action: "ToggleAccent" }
   | { action: "ToggleTenuto" }
+  | { action: "SetBeamMode"; mode: BeamMode }
+  | { action: "CycleBeamMode" }
   | { action: "Undo" }
   | { action: "Redo" }
   | { action: "NewScore" };
@@ -108,6 +112,16 @@ export type DrawPrimitive =
       up: boolean;
       flag_count: number;
       color: string;
+    }
+  | {
+      type: "Beam";
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      up: boolean;
+      thickness: number;
+      color: string;
     };
 
 export interface LayoutScene {
@@ -137,6 +151,7 @@ export interface StatusSnapshot {
   staccato: boolean;
   accent: boolean;
   tenuto: boolean;
+  beam_mode: BeamMode | null;
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;

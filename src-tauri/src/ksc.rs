@@ -48,7 +48,7 @@ pub fn load_ksc_file(path: impl AsRef<Path>) -> Result<Score, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Accidental, Articulations, Duration, NoteEvent, StaffItem};
+    use crate::model::{Accidental, Articulations, BeamMode, Duration, NoteEvent, StaffItem};
 
     #[test]
     fn ksc_round_trips_score_losslessly() {
@@ -65,11 +65,30 @@ mod tests {
                 accent: false,
                 tenuto: false,
             },
+            beam: BeamMode::Join,
         }));
 
         let encoded = serialize_ksc(&score).expect("serialize");
         let decoded = deserialize_ksc(&encoded).expect("deserialize");
         assert_eq!(score, decoded);
+    }
+
+    #[test]
+    fn opens_scores_saved_before_beaming_existed() {
+        let raw = r#"{"format_version": 1, "score": {
+            "metadata": {"title": "Old", "composer": "", "copyright": "", "margin_top": 56.0,
+                "margin_left": 48.0, "margin_right": 48.0, "margin_bottom": 48.0},
+            "staves": [{"name": "Treble", "transposition": 0,
+                "instrument": {"bank": 0, "program": 0, "channel": 0, "volume": 100, "pan": 64},
+                "items": [{"kind": "Note", "data": {"pos": 0,
+                    "duration": {"base": "Eighth", "dots": 0, "triplet": false},
+                    "accidental": null, "tie": false, "slur": false,
+                    "articulations": {"staccato": false, "accent": false, "tenuto": false}}}]}],
+            "tempo_map": {"base_bpm": 120, "changes": []}}}"#;
+        let score = deserialize_ksc(raw).expect("old file opens");
+        assert_eq!(score.staves[0].items[0].beam_mode(), BeamMode::Auto);
+        // Automatic beaming adds nothing to the file.
+        assert!(!serialize_ksc(&score).unwrap().contains("beam"));
     }
 
     #[test]
