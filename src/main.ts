@@ -8,13 +8,12 @@ import {
   applyCommand,
   getFrame,
   isTauriRuntime,
-  loadKsc,
   play,
   playbackPosition,
-  saveKsc,
   stopPlayback,
 } from "./bridge";
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
+import { basename, createFileActions } from "./files";
 import { mapKeyEvent } from "./keymap";
 import type { BeamMode, EditorFrame, MusicFontId, PlayheadTrack, ThemeMode } from "./types";
 
@@ -151,11 +150,6 @@ function scheduleRender(): void {
   });
 }
 
-function basename(filePath: string): string {
-  const parts = filePath.split(/[/\\]/);
-  return parts[parts.length - 1] || filePath;
-}
-
 function describeEntry(frame: EditorFrame): string {
   const s = frame.status;
   const parts: string[] = [];
@@ -177,6 +171,7 @@ function updateUI(frame: EditorFrame): void {
   const s = frame.status;
 
   elDocName.textContent = frame.file_path ? basename(frame.file_path) : "Untitled Score";
+  elDocName.title = frame.file_path ?? "Not saved yet";
   elDirtyDot.classList.toggle("hidden", !s.dirty);
 
   const label = describeEntry(frame);
@@ -314,31 +309,12 @@ function handleStop(): void {
   void stopPlayback();
 }
 
-async function handleSave(): Promise<void> {
-  const defaultPath = currentFrame?.file_path ?? "untitled.ksc";
-  const path = window.prompt("Save score as (.ksc path):", defaultPath);
-  if (!path) return;
-  try {
-    const frame = await saveKsc(path);
-    updateUI(frame);
-    showToast(`Saved ${basename(path)}`);
-  } catch (err) {
-    showToast(String(err));
-  }
-}
-
-async function handleOpen(): Promise<void> {
-  const path = window.prompt("Open score (.ksc, .nwc or .nwctxt path):", currentFrame?.file_path ?? "");
-  if (!path) return;
-  try {
-    const frame = await loadKsc(path);
-    updateUI(frame);
-    showImportNotice(basename(path), frame.unsupported);
-    showToast(`Opened ${basename(path)}`);
-  } catch (err) {
-    showToast(String(err));
-  }
-}
+const files = createFileActions({
+  frame: () => currentFrame,
+  update: updateUI,
+  toast: showToast,
+  showUnsupported: showImportNotice,
+});
 
 function wireWindowControls(): void {
   if (!isTauriRuntime()) return;
@@ -352,6 +328,11 @@ function wireWindowControls(): void {
   });
   document.getElementById("win-close")?.addEventListener("click", () => {
     void win.close();
+  });
+  void win.onCloseRequested((event) => {
+    // Closing goes through the unsaved-changes check, which ends by destroying the window.
+    event.preventDefault();
+    void files.close();
   });
 }
 
@@ -397,6 +378,16 @@ for (const btn of beamButtons) {
     canvas.focus();
   });
 }
+
+document.getElementById("btn-open")!.addEventListener("click", () => {
+  void files.open();
+  canvas.focus();
+});
+
+document.getElementById("btn-save")!.addEventListener("click", () => {
+  void files.save(false);
+  canvas.focus();
+});
 
 elImportNoticeClose.addEventListener("click", () => {
   elImportNotice.classList.add("hidden");
@@ -453,11 +444,15 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
 
   if (action.kind === "save") {
-    void handleSave();
+    if (!e.repeat) void files.save(action.as);
     return;
   }
   if (action.kind === "open") {
-    void handleOpen();
+    if (!e.repeat) void files.open();
+    return;
+  }
+  if (action.kind === "new") {
+    if (!e.repeat) void files.newScore();
     return;
   }
   if (action.kind === "settings") {

@@ -176,9 +176,13 @@ export interface EditorFrame {
   scene: LayoutScene;
   status: StatusSnapshot;
   file_path: string | null;
-}
-
-export interface OpenedScore extends EditorFrame {
-  /** What the file held that the app can't represent. */
+  /** What the opened file has that the score could not keep, such as "lyrics (12)". */
   unsupported: string[];
 }
+
+export interface SaveOutcome {
+  /** Nothing was saved: replacing the opened file would drop `frame.unsupported`. */
+  needs_confirmation: boolean;
+  frame: EditorFrame;
+}
+

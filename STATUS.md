@@ -21,6 +21,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the new settings panel (`Ctrl+,`)
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
+  - System Open/Save/Save As pickers (`src/files.ts`), unsaved-changes prompts on New, Open and close, and MusicXML (`.musicxml`, `.mxl`) as the default format (`document.rs`, `musicxml/`)
 - **Subtasks / Backlog:**
   - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
   - [ ] **Model gaps that imports lose** — lyrics, grace notes, two rhythms in one chord, 64ths, 1st/2nd endings, D.C./D.S. playback, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
@@ -29,7 +30,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
   - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
   - [ ] **Clef, Key Signature & Time Signature controls** — allow changing beyond starter C major / 4/4
-  - [ ] **Native `.ksc` & `.sf2` Open/Save dialogs** — replace `window.prompt` with `tauri-plugin-dialog`
+  - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
+  - [ ] **More MusicXML notation** — grace notes, lyrics, fermatas, first/second endings and other tuplets are dropped on import
   - [ ] **Bundle default GM SoundFont** (e.g. `TimGM6mb.sf2`) for rich out-of-the-box `rustysynth` instruments (its handbook listing says GPL-2; check the license against this repo first)
   - [ ] **Expand theme palettes** using `[data-palette="..."]` overrides in `src/design-system.css`
 
@@ -54,9 +56,15 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Short first bars are flagged too; the open last bar only when too long** | A pickup can't be told apart from a miscount. An unfinished last bar is still being entered. |
 | 2026-12-22 | **Binary `.nwc` is read into `.nwctxt`-style records first** | One converter serves both formats, and the same piece in both forms can be compared directly. |
 | 2026-12-22 | **Imports open unsaved and without a path** | Saving can't overwrite the NoteWorthy original, which holds things the score model drops. |
+| 2026-12-22 | **MusicXML is the default save format; `.ksc` still opens and saves** | Replaces the earlier `.ksc` default. Files open in other notation programs. |
+| 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming) while other programs ignore it. Only honored when the file's `<software>` is this app. |
+| 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
+| 2026-12-22 | **Extra voices and braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
 
 ## Learnings / Gotchas
 
+- **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
+- **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.
 - **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.
 - **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.

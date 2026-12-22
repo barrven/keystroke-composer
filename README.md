@@ -52,7 +52,9 @@ keystroke-composer/
         ├── soundfont.rs         # Built-in piano-like SoundFont, generated in memory
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
         ├── nwc/                 # NoteWorthy import: .nwctxt text and binary .nwc -> Score
-        └── ksc.rs               # Native .ksc save/load (versioned UTF-8 JSON)
+        ├── document.rs          # Opens and saves files, picking the format by extension
+        ├── musicxml/            # MusicXML reading and writing (default save format)
+        └── ksc.rs               # Older .ksc format (versioned UTF-8 JSON)
 ```
 
 ## Development Commands
@@ -99,11 +101,18 @@ npm run tauri build
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
 | `Esc` | Stop playback, close the import notice |
 | `Ctrl+,` | Settings, such as hiding the wavy warning on bars with the wrong number of beats |
-| `Ctrl+S` / `Ctrl+O` | Save `.ksc` / open `.ksc`, `.nwctxt` or `.nwc` |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
+| `Ctrl+O` / `Ctrl+N` | Open / New score |
 
 ## Sound
 
 Notes sound as you enter them, and `F5` plays the score. The app generates its own simple piano sound, so nothing needs to be installed. To use a different one, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
+
+## Files
+
+Scores are saved as MusicXML (`.musicxml`) by default, so they also open in MuseScore, Sibelius and similar programs. Save As also offers compressed MusicXML (`.mxl`) and the older `.ksc`.
+
+When a file from another program has notation the app doesn't support, opening it lists what was left out, and saving asks before replacing the original.
 
 ## Opening NoteWorthy Files
 

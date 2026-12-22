@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::document::LoadedDocument;
 use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
     Duration, DurationBase, NoteEvent, Score, StaffItem,
@@ -123,6 +124,8 @@ pub struct EditorState {
     pub entry: EntryState,
     pub dirty: bool,
     pub file_path: Option<String>,
+    /// What the file at `file_path` has that the score could not keep.
+    pub unsupported: Vec<String>,
     undo_stack: Vec<UndoSnapshot>,
     redo_stack: Vec<UndoSnapshot>,
 }
@@ -147,6 +150,7 @@ impl EditorState {
             entry: EntryState::default(),
             dirty: false,
             file_path: None,
+            unsupported: Vec::new(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
@@ -164,6 +168,26 @@ impl EditorState {
         self.redo_stack.clear();
         self.dirty = false;
         self.file_path = file_path;
+        self.unsupported.clear();
+    }
+
+    pub fn load_document(&mut self, document: LoadedDocument) {
+        // A score converted from a read-only format exists nowhere on disk yet.
+        let dirty = document.save_path.is_none();
+        self.load_score(document.score, document.save_path);
+        self.unsupported = document.unsupported;
+        self.dirty = dirty;
+    }
+
+    /// Whether saving to `path` would replace the opened file with one that has less in it.
+    pub fn saving_loses_content(&self, path: &str) -> bool {
+        !self.unsupported.is_empty() && self.file_path.as_deref() == Some(path)
+    }
+
+    pub fn mark_saved(&mut self, path: String) {
+        self.file_path = Some(path);
+        self.unsupported.clear();
+        self.dirty = false;
     }
 
     pub fn status(&self) -> StatusSnapshot {
@@ -655,5 +679,32 @@ mod tests {
         ed.apply(EditorCommand::StaffDown);
         assert_eq!(ed.cursor.staff_index, 1);
         assert_eq!(ed.cursor.item_index, ed.score.staves[1].items.len());
+    }
+
+    #[test]
+    fn warns_once_before_replacing_a_file_it_could_not_fully_read() {
+        let mut ed = EditorState::new();
+        ed.load_document(LoadedDocument {
+            score: Score::new_starter(),
+            save_path: Some("theirs.musicxml".to_string()),
+            unsupported: vec!["lyrics".to_string()],
+        });
+        assert!(!ed.dirty);
+        assert!(ed.saving_loses_content("theirs.musicxml"));
+        assert!(!ed.saving_loses_content("copy.musicxml"));
+        ed.mark_saved("theirs.musicxml".to_string());
+        assert!(!ed.saving_loses_content("theirs.musicxml"));
+    }
+
+    #[test]
+    fn converted_scores_start_unsaved_and_without_a_path() {
+        let mut ed = EditorState::new();
+        ed.load_document(LoadedDocument {
+            score: Score::new_starter(),
+            save_path: None,
+            unsupported: Vec::new(),
+        });
+        assert!(ed.dirty);
+        assert_eq!(ed.file_path, None);
     }
 }

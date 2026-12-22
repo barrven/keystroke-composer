@@ -1,6 +1,3 @@
-use std::fs;
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 
 use crate::model::Score;
@@ -33,16 +30,6 @@ pub fn deserialize_ksc(raw: &str) -> Result<Score, String> {
         ));
     }
     Ok(env.score)
-}
-
-pub fn save_ksc_file(path: impl AsRef<Path>, score: &Score) -> Result<(), String> {
-    let data = serialize_ksc(score)?;
-    fs::write(path, data).map_err(|e| format!("Failed to write .ksc file: {e}"))
-}
-
-pub fn load_ksc_file(path: impl AsRef<Path>) -> Result<Score, String> {
-    let raw = fs::read_to_string(path).map_err(|e| format!("Failed to read .ksc file: {e}"))?;
-    deserialize_ksc(&raw)
 }
 
 #[cfg(test)]

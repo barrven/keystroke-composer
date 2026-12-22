@@ -1,0 +1,697 @@
+use std::collections::HashMap;
+use std::fmt::Write;
+
+use super::{AccidentalState, AppExtras, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS};
+use crate::beaming::beamed_items;
+use crate::model::{
+    Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
+    Staff, StaffItem,
+};
+
+/// Divisions per quarter note. 96 represents every `Duration` exactly, down to a
+/// double-dotted 32nd triplet.
+const DIVISIONS: u32 = 96;
+
+/// Writes a score as an uncompressed MusicXML 4.0 `score-partwise` document.
+pub fn export_musicxml(score: &Score) -> String {
+    let mut x = Xml::default();
+    x.out.push_str(concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+        "<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" ",
+        "\"http://www.musicxml.org/dtds/partwise.dtd\">\n",
+    ));
+    x.open("score-partwise version=\"4.0\"");
+    write_header(&mut x, score);
+
+    let parts: Vec<Vec<Measure>> = score.staves.iter().map(|s| split_measures(&s.items)).collect();
+    let measure_count = parts.iter().map(Vec::len).max().unwrap_or(0);
+    for (i, (staff, measures)) in score.staves.iter().zip(&parts).enumerate() {
+        x.open(&format!("part id=\"P{}\"", i + 1));
+        let base_bpm = (i == 0).then_some(score.tempo_map.base_bpm);
+        PartWriter::new(staff).write(&mut x, measures, measure_count, base_bpm);
+        x.close("part");
+    }
+    x.close("score-partwise");
+    x.out
+}
+
+fn write_header(x: &mut Xml, score: &Score) {
+    let meta = &score.metadata;
+    if !meta.title.is_empty() {
+        x.open("work");
+        x.leaf("work-title", &meta.title);
+        x.close("work");
+    }
+    x.open("identification");
+    if !meta.composer.is_empty() {
+        x.leaf("creator type=\"composer\"", &meta.composer);
+    }
+    if !meta.copyright.is_empty() {
+        x.leaf("rights", &meta.copyright);
+    }
+    x.open("encoding");
+    x.leaf("software", &format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION")));
+    x.close("encoding");
+    let extras = AppExtras {
+        margins: [
+            meta.margin_top,
+            meta.margin_left,
+            meta.margin_right,
+            meta.margin_bottom,
+        ],
+        tempo_changes: score.tempo_map.changes.clone(),
+    };
+    if let Ok(json) = serde_json::to_string(&extras) {
+        x.open("miscellaneous");
+        x.leaf(&format!("miscellaneous-field name=\"{APP_TAG}\""), &json);
+        x.close("miscellaneous");
+    }
+    x.close("identification");
+
+    x.open("part-list");
+    for (i, staff) in score.staves.iter().enumerate() {
+        let n = i + 1;
+        let patch = &staff.instrument;
+        x.open(&format!("score-part id=\"P{n}\""));
+        x.leaf("part-name", &staff.name);
+        x.open(&format!("score-instrument id=\"P{n}-I1\""));
+        x.leaf("instrument-name", &staff.name);
+        x.close("score-instrument");
+        x.open(&format!("midi-instrument id=\"P{n}-I1\""));
+        x.leaf("midi-channel", &(patch.channel as u32 + 1).to_string());
+        x.leaf("midi-bank", &(patch.bank as u32 + 1).to_string());
+        x.leaf("midi-program", &(patch.program as u32 + 1).to_string());
+        // MIDI 0..=127 becomes a percentage, and pan becomes degrees around center (64).
+        x.leaf("volume", &format!("{:.2}", patch.volume as f64 / 1.27));
+        x.leaf("pan", &format!("{:.2}", (patch.pan as f64 - 64.0) * 90.0 / 64.0));
+        x.close("midi-instrument");
+        x.close("score-part");
+    }
+    x.close("part-list");
+}
+
+/// One bar of a staff. `closing` is `None` when the staff ends without a barline.
+#[derive(Default)]
+struct Measure<'a> {
+    /// Index of the first item within the staff.
+    start: usize,
+    items: Vec<&'a StaffItem>,
+    closing: Option<BarlineType>,
+}
+
+fn is_timed(item: &StaffItem) -> bool {
+    matches!(
+        item,
+        StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)
+    )
+}
+
+/// Splits a staff's linear stream at its barlines.
+///
+/// MusicXML puts a start-repeat on the left edge of a measure, so `RepeatStart` stays in `items`
+/// as the first thing in the bar it opens. The bar before it then ends in a plain barline, unless
+/// there is nothing in between to put in a bar (start of the score, or `:||:`).
+fn split_measures(items: &[StaffItem]) -> Vec<Measure<'_>> {
+    let mut measures: Vec<Measure> = Vec::new();
+    let mut cur = Measure::default();
+    for (index, item) in items.iter().enumerate() {
+        if cur.items.is_empty() {
+            cur.start = index;
+        }
+        match item {
+            StaffItem::Barline(BarlineType::RepeatStart) => {
+                let after_plain_bar = measures
+                    .last()
+                    .is_some_and(|m| m.closing == Some(BarlineType::Single));
+                let has_content = cur
+                    .items
+                    .iter()
+                    .any(|i| is_timed(i) || matches!(i, StaffItem::Barline(_)));
+                if has_content || after_plain_bar {
+                    cur.closing = Some(BarlineType::Single);
+                    measures.push(std::mem::take(&mut cur));
+                    cur.start = index;
+                }
+                cur.items.push(item);
+            }
+            StaffItem::Barline(kind) => {
+                cur.closing = Some(*kind);
+                measures.push(std::mem::take(&mut cur));
+            }
+            _ => cur.items.push(item),
+        }
+    }
+    if !cur.items.is_empty() || measures.is_empty() {
+        measures.push(cur);
+    }
+    measures
+}
+
+/// Start/stop marks for one note, chord or rest.
+#[derive(Default, Clone, Copy)]
+struct Marks {
+    slur_start: bool,
+    slur_stop: bool,
+    tuplet_start: bool,
+    tuplet_stop: bool,
+    /// `<beam>` value for the eighth, 16th and 32nd beam.
+    beams: [Option<&'static str>; 3],
+}
+
+struct PartWriter<'a> {
+    staff: &'a Staff,
+    clef: ClefType,
+    /// Length of a full bar, in divisions.
+    bar_length: u32,
+    accidentals: AccidentalState,
+    slurring: bool,
+    beams: HashMap<usize, [Option<&'static str>; 3]>,
+}
+
+impl<'a> PartWriter<'a> {
+    fn new(staff: &'a Staff) -> Self {
+        Self {
+            staff,
+            clef: ClefType::Treble,
+            bar_length: 4 * DIVISIONS,
+            accidentals: AccidentalState::default(),
+            slurring: false,
+            beams: beam_marks(staff),
+        }
+    }
+
+    fn write(mut self, x: &mut Xml, measures: &[Measure], count: usize, base_bpm: Option<u16>) {
+        for (i, measure) in measures.iter().enumerate() {
+            x.open(&format!("measure number=\"{}\"", i + 1));
+            if measure.closing.is_none() {
+                x.app_instruction("open");
+            }
+            self.write_measure(x, measure, i == 0, base_bpm.filter(|_| i == 0));
+            x.close("measure");
+        }
+        for i in measures.len()..count {
+            x.open(&format!("measure number=\"{}\"", i + 1));
+            x.app_instruction("pad");
+            self.write_full_bar_rest(x);
+            x.close("measure");
+        }
+    }
+
+    fn write_measure(
+        &mut self,
+        x: &mut Xml,
+        measure: &Measure,
+        first: bool,
+        base_bpm: Option<u16>,
+    ) {
+        self.accidentals.start_bar();
+        let marks = self.marks(measure);
+        let mut rest = measure.items.as_slice();
+        let mut index = 0;
+
+        if first {
+            let n = self.write_attributes(x, rest, true);
+            rest = &rest[n..];
+            index += n;
+            if let Some(bpm) = base_bpm {
+                x.empty(&format!("sound tempo=\"{bpm}\""));
+            }
+        }
+        while let Some(item) = rest.first() {
+            let used = match item {
+                StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
+                    self.write_attributes(x, rest, false)
+                }
+                _ => {
+                    self.write_item(x, item, marks[index]);
+                    1
+                }
+            };
+            rest = &rest[used..];
+            index += used;
+        }
+        if !measure.items.iter().any(|i| is_timed(i)) {
+            x.app_instruction("filler");
+            self.write_full_bar_rest(x);
+        }
+        let style = match measure.closing {
+            Some(BarlineType::Double) => Some("light-light"),
+            Some(BarlineType::Final) | Some(BarlineType::RepeatEnd) => Some("light-heavy"),
+            _ => None,
+        };
+        if let Some(style) = style {
+            x.open("barline location=\"right\"");
+            x.leaf("bar-style", style);
+            if measure.closing == Some(BarlineType::RepeatEnd) {
+                x.empty("repeat direction=\"backward\"");
+            }
+            x.close("barline");
+        }
+    }
+
+    /// Writes the leading run of clef, key and time items as one `<attributes>` element and
+    /// returns how many items it used. The reader restores them in clef, key, time order, so an
+    /// item that breaks that order is left for another `<attributes>`.
+    fn write_attributes(&mut self, x: &mut Xml, items: &[&StaffItem], first: bool) -> usize {
+        let (mut clef, mut key, mut time) = (None, None, None);
+        let mut used = 0;
+        for item in items {
+            match item {
+                StaffItem::Clef(c) if clef.is_none() && key.is_none() && time.is_none() => {
+                    clef = Some(*c)
+                }
+                StaffItem::KeySignature(k) if key.is_none() && time.is_none() => key = Some(*k),
+                StaffItem::TimeSignature {
+                    numerator,
+                    denominator,
+                } if time.is_none() => time = Some((*numerator, *denominator)),
+                _ => break,
+            }
+            used += 1;
+        }
+
+        x.open("attributes");
+        if first {
+            x.leaf("divisions", &DIVISIONS.to_string());
+        }
+        if let Some(fifths) = key {
+            self.accidentals.fifths = fifths;
+            x.open("key");
+            x.leaf("fifths", &fifths.to_string());
+            x.close("key");
+        }
+        if let Some((beats, beat_type)) = time {
+            self.bar_length =
+                (4 * DIVISIONS * beats as u32 / (beat_type as u32).max(1)).max(1);
+            x.open("time");
+            x.leaf("beats", &beats.to_string());
+            x.leaf("beat-type", &beat_type.to_string());
+            x.close("time");
+        }
+        if let Some(clef) = clef {
+            self.clef = clef;
+            let (sign, line) = match clef {
+                ClefType::Treble => ("G", Some("2")),
+                ClefType::Bass => ("F", Some("4")),
+                ClefType::Alto => ("C", Some("3")),
+                ClefType::Tenor => ("C", Some("4")),
+                ClefType::Percussion => ("percussion", None),
+            };
+            x.open("clef");
+            x.leaf("sign", sign);
+            if let Some(line) = line {
+                x.leaf("line", line);
+            }
+            x.close("clef");
+        }
+        if first && self.staff.transposition != 0 {
+            const DIATONIC: [i32; 12] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+            let semitones = self.staff.transposition as i32;
+            let (octaves, chromatic) = (semitones / 12, semitones % 12);
+            x.open("transpose");
+            let diatonic = DIATONIC[chromatic.unsigned_abs() as usize] * chromatic.signum();
+            x.leaf("diatonic", &diatonic.to_string());
+            x.leaf("chromatic", &chromatic.to_string());
+            if octaves != 0 {
+                x.leaf("octave-change", &octaves.to_string());
+            }
+            x.close("transpose");
+        }
+        x.close("attributes");
+        used
+    }
+
+    fn write_item(&mut self, x: &mut Xml, item: &StaffItem, marks: Marks) {
+        match item {
+            StaffItem::Barline(_) => {
+                // Only `RepeatStart` is left inside a measure; see `split_measures`.
+                x.open("barline location=\"left\"");
+                x.leaf("bar-style", "heavy-light");
+                x.empty("repeat direction=\"forward\"");
+                x.close("barline");
+            }
+            StaffItem::Note(note) => self.write_notes(x, std::slice::from_ref(note), marks),
+            StaffItem::Chord(notes) => self.write_notes(x, notes, marks),
+            StaffItem::Rest(duration) => {
+                x.open("note");
+                x.empty("rest");
+                x.leaf("duration", &divisions(*duration).to_string());
+                x.leaf("voice", "1");
+                write_note_type(x, *duration, None);
+                write_notations(x, marks, None);
+                x.close("note");
+                self.accidentals.finish_event();
+            }
+            StaffItem::Dynamic(mark) => write_dynamic(x, *mark),
+            StaffItem::Tempo(bpm) => {
+                x.open("direction placement=\"above\"");
+                x.open("direction-type");
+                x.open("metronome");
+                x.leaf("beat-unit", "quarter");
+                x.leaf("per-minute", &bpm.to_string());
+                x.close("metronome");
+                x.close("direction-type");
+                x.empty(&format!("sound tempo=\"{bpm}\""));
+                x.close("direction");
+            }
+            StaffItem::Text(text) => {
+                x.open("direction placement=\"above\"");
+                x.open("direction-type");
+                x.leaf("words xml:space=\"preserve\"", text);
+                x.close("direction-type");
+                x.close("direction");
+            }
+            StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
+                unreachable!("handled by write_attributes")
+            }
+        }
+    }
+
+    fn write_notes(&mut self, x: &mut Xml, notes: &[NoteEvent], marks: Marks) {
+        // A chord advances by its first note's duration, and the others may not be longer.
+        let mut notes: Vec<&NoteEvent> = notes.iter().collect();
+        notes.sort_by_key(|n| std::cmp::Reverse(divisions(n.duration)));
+
+        for (i, note) in notes.into_iter().enumerate() {
+            let step = self.clef.center_diatonic_step() + note.pos;
+            let tied_into = self.accidentals.is_tied_into(step);
+            let alter = self.accidentals.write(step, note.accidental, note.tie);
+            let name = ["C", "D", "E", "F", "G", "A", "B"][step.rem_euclid(7) as usize];
+            let octave = step.div_euclid(7).clamp(0, 9).to_string();
+
+            x.open("note");
+            if let Some((_, name)) = BEAM_INSTRUCTIONS.iter().find(|(mode, _)| *mode == note.beam) {
+                x.app_instruction(name);
+            }
+            if i > 0 {
+                x.empty("chord");
+            }
+            if self.clef == ClefType::Percussion {
+                x.open("unpitched");
+                x.leaf("display-step", name);
+                x.leaf("display-octave", &octave);
+                x.close("unpitched");
+            } else {
+                x.open("pitch");
+                x.leaf("step", name);
+                if alter != 0 {
+                    x.leaf("alter", &alter.to_string());
+                }
+                x.leaf("octave", &octave);
+                x.close("pitch");
+            }
+            x.leaf("duration", &divisions(note.duration).to_string());
+            if tied_into {
+                x.empty("tie type=\"stop\"");
+            }
+            if note.tie {
+                x.empty("tie type=\"start\"");
+            }
+            x.leaf("voice", "1");
+            write_note_type(x, note.duration, note.accidental);
+            let marks = if i == 0 { marks } else { Marks::default() };
+            for (level, value) in marks.beams.iter().enumerate() {
+                if let Some(value) = value {
+                    x.leaf(&format!("beam number=\"{}\"", level + 1), value);
+                }
+            }
+            write_notations(x, marks, Some((note, tied_into)));
+            x.close("note");
+        }
+        self.accidentals.finish_event();
+    }
+
+    fn write_full_bar_rest(&self, x: &mut Xml) {
+        x.open("note");
+        x.empty("rest measure=\"yes\"");
+        x.leaf("duration", &self.bar_length.to_string());
+        x.leaf("voice", "1");
+        x.close("note");
+    }
+
+    /// Works out slur, beam and triplet-bracket marks for each item of a measure.
+    fn marks(&mut self, measure: &Measure) -> Vec<Marks> {
+        let items = &measure.items;
+        let mut marks = vec![Marks::default(); items.len()];
+        for (i, mark) in marks.iter_mut().enumerate() {
+            mark.beams = self.beams.get(&(measure.start + i)).copied().unwrap_or_default();
+        }
+
+        // The AST flags every slurred-to-the-next note; MusicXML wants one start and one stop.
+        for (item, mark) in items.iter().zip(&mut marks) {
+            let slurred = match item {
+                StaffItem::Note(n) => n.slur,
+                StaffItem::Chord(notes) => notes.iter().any(|n| n.slur),
+                _ => continue,
+            };
+            mark.slur_start = slurred && !self.slurring;
+            mark.slur_stop = !slurred && self.slurring;
+            self.slurring = slurred;
+        }
+
+        // A bracket closes once the triplet durations add up to three of the shortest one.
+        let mut group: Option<(usize, u32, u32)> = None; // first index, total, shortest
+        for (i, item) in items.iter().enumerate() {
+            let duration = match item {
+                StaffItem::Note(n) => n.duration,
+                StaffItem::Chord(notes) => match notes.iter().max_by_key(|n| divisions(n.duration)) {
+                    Some(n) => n.duration,
+                    None => continue,
+                },
+                StaffItem::Rest(d) => *d,
+                _ => continue,
+            };
+            if !duration.triplet {
+                group = None;
+                continue;
+            }
+            let length = divisions(duration);
+            let (first, total, shortest) = match group {
+                Some((first, total, shortest)) => (first, total + length, shortest.min(length)),
+                None => (i, length, length),
+            };
+            if first != i && total % (3 * shortest) == 0 {
+                marks[first].tuplet_start = true;
+                marks[i].tuplet_stop = true;
+                group = None;
+            } else {
+                group = Some((first, total, shortest));
+            }
+        }
+        marks
+    }
+}
+
+/// `<beam>` values for every beamed item of a staff, by item index.
+fn beam_marks(staff: &Staff) -> HashMap<usize, [Option<&'static str>; 3]> {
+    let mut marks = HashMap::new();
+    for group in beamed_items(staff) {
+        let has = |at: Option<usize>, level: u8| {
+            at.and_then(|at| group.get(at))
+                .is_some_and(|&item| staff.items[item].beam_count() > level)
+        };
+        for (at, &item) in group.iter().enumerate() {
+            let beams = [0, 1, 2].map(|level| {
+                let before = has(at.checked_sub(1), level);
+                let after = has(Some(at + 1), level);
+                has(Some(at), level).then_some(match (before, after) {
+                    (true, true) => "continue",
+                    (true, false) => "end",
+                    (false, true) => "begin",
+                    (false, false) if at == 0 => "forward hook",
+                    (false, false) => "backward hook",
+                })
+            });
+            marks.insert(item, beams);
+        }
+    }
+    marks
+}
+
+fn write_note_type(x: &mut Xml, duration: Duration, accidental: Option<Accidental>) {
+    x.leaf(
+        "type",
+        match duration.base {
+            DurationBase::Whole => "whole",
+            DurationBase::Half => "half",
+            DurationBase::Quarter => "quarter",
+            DurationBase::Eighth => "eighth",
+            DurationBase::Sixteenth => "16th",
+            DurationBase::ThirtySecond => "32nd",
+        },
+    );
+    for _ in 0..duration.dots.min(2) {
+        x.empty("dot");
+    }
+    if let Some(accidental) = accidental {
+        x.leaf(
+            "accidental",
+            match accidental {
+                Accidental::DoubleFlat => "flat-flat",
+                Accidental::Flat => "flat",
+                Accidental::Natural => "natural",
+                Accidental::Sharp => "sharp",
+                Accidental::DoubleSharp => "double-sharp",
+            },
+        );
+    }
+    if duration.triplet {
+        x.open("time-modification");
+        x.leaf("actual-notes", "3");
+        x.leaf("normal-notes", "2");
+        x.close("time-modification");
+    }
+}
+
+/// `note` pairs the note with whether a tie leads into it; rests pass `None`.
+fn write_notations(x: &mut Xml, marks: Marks, note: Option<(&NoteEvent, bool)>) {
+    let mut lines: Vec<&str> = Vec::new();
+    if let Some((note, tied_into)) = note {
+        if tied_into {
+            lines.push("tied type=\"stop\"");
+        }
+        if note.tie {
+            lines.push("tied type=\"start\"");
+        }
+    }
+    for (on, line) in [
+        (marks.slur_stop, "slur type=\"stop\" number=\"1\""),
+        (marks.slur_start, "slur type=\"start\" number=\"1\""),
+        (marks.tuplet_start, "tuplet type=\"start\""),
+        (marks.tuplet_stop, "tuplet type=\"stop\""),
+    ] {
+        if on {
+            lines.push(line);
+        }
+    }
+    let mut articulations: Vec<&str> = Vec::new();
+    if let Some((note, _)) = note {
+        let a = note.articulations;
+        for (on, name) in [
+            (a.accent, "accent"),
+            (a.staccato, "staccato"),
+            (a.tenuto, "tenuto"),
+        ] {
+            if on {
+                articulations.push(name);
+            }
+        }
+    }
+    if lines.is_empty() && articulations.is_empty() {
+        return;
+    }
+    x.open("notations");
+    for line in lines {
+        x.empty(line);
+    }
+    if !articulations.is_empty() {
+        x.open("articulations");
+        for name in articulations {
+            x.empty(name);
+        }
+        x.close("articulations");
+    }
+    x.close("notations");
+}
+
+fn write_dynamic(x: &mut Xml, mark: DynamicMarking) {
+    let (name, wedge) = match mark {
+        DynamicMarking::Ppp => ("ppp", false),
+        DynamicMarking::Pp => ("pp", false),
+        DynamicMarking::P => ("p", false),
+        DynamicMarking::Mp => ("mp", false),
+        DynamicMarking::Mf => ("mf", false),
+        DynamicMarking::F => ("f", false),
+        DynamicMarking::Ff => ("ff", false),
+        DynamicMarking::Fff => ("fff", false),
+        DynamicMarking::CrescendoStart => ("crescendo", true),
+        DynamicMarking::DiminuendoStart => ("diminuendo", true),
+        DynamicMarking::CrescendoEnd | DynamicMarking::DiminuendoEnd => ("stop", true),
+    };
+    x.open("direction placement=\"below\"");
+    x.open("direction-type");
+    if wedge {
+        x.empty(&format!("wedge type=\"{name}\""));
+    } else {
+        x.open("dynamics");
+        x.empty(name);
+        x.close("dynamics");
+    }
+    x.close("direction-type");
+    x.close("direction");
+}
+
+fn divisions(duration: Duration) -> u32 {
+    let base = match duration.base {
+        DurationBase::Whole => 4 * DIVISIONS,
+        DurationBase::Half => 2 * DIVISIONS,
+        DurationBase::Quarter => DIVISIONS,
+        DurationBase::Eighth => DIVISIONS / 2,
+        DurationBase::Sixteenth => DIVISIONS / 4,
+        DurationBase::ThirtySecond => DIVISIONS / 8,
+    };
+    let dotted = match duration.dots {
+        0 => base,
+        1 => base * 3 / 2,
+        _ => base * 7 / 4,
+    };
+    if duration.triplet {
+        dotted * 2 / 3
+    } else {
+        dotted
+    }
+}
+
+/// Minimal indenting XML writer. Tag arguments may include attributes, which callers build only
+/// from fixed text and numbers; element text is escaped here.
+#[derive(Default)]
+struct Xml {
+    out: String,
+    depth: usize,
+}
+
+impl Xml {
+    fn line(&mut self, args: std::fmt::Arguments) {
+        for _ in 0..self.depth {
+            self.out.push_str("  ");
+        }
+        let _ = self.out.write_fmt(args);
+        self.out.push('\n');
+    }
+
+    fn open(&mut self, tag: &str) {
+        self.line(format_args!("<{tag}>"));
+        self.depth += 1;
+    }
+
+    fn close(&mut self, name: &str) {
+        self.depth -= 1;
+        self.line(format_args!("</{name}>"));
+    }
+
+    fn empty(&mut self, tag: &str) {
+        self.line(format_args!("<{tag}/>"));
+    }
+
+    fn app_instruction(&mut self, what: &str) {
+        self.line(format_args!("<?{APP_TAG} {what}?>"));
+    }
+
+    fn leaf(&mut self, tag: &str, text: &str) {
+        let name = tag.split(' ').next().unwrap_or(tag);
+        let mut escaped = String::with_capacity(text.len());
+        for c in text.chars() {
+            match c {
+                '&' => escaped.push_str("&amp;"),
+                '<' => escaped.push_str("&lt;"),
+                '>' => escaped.push_str("&gt;"),
+                '\r' => escaped.push_str("&#13;"),
+                '\t' | '\n' => escaped.push(c),
+                // Other control characters and these two are not allowed in XML at all.
+                c if c < ' ' || c == '\u{fffe}' || c == '\u{ffff}' => {}
+                c => escaped.push(c),
+            }
+        }
+        self.line(format_args!("<{tag}>{escaped}</{name}>"));
+    }
+}
