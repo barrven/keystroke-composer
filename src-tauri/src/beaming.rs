@@ -5,6 +5,7 @@
 //! straight beam per group. Both are pure functions, so `layout.rs` only draws the result.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::layout::{STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{BeamMode, Duration, DurationBase, NoteEvent, Staff, StaffItem};
@@ -235,10 +236,19 @@ pub struct StaffBeams {
     pub triplets: Vec<TripletLabel>,
 }
 
-/// Lays out all beams of one staff. `notehead_xs` holds the notehead origin of every item.
-pub fn layout_beams(staff: &Staff, notehead_xs: &[f32], center_y: f32) -> StaffBeams {
+/// Lays out the beams that start within `items` on one staff. `notehead_xs` holds the notehead
+/// origin of every item.
+pub fn layout_beams(
+    staff: &Staff,
+    items: Range<usize>,
+    notehead_xs: &[f32],
+    center_y: f32,
+) -> StaffBeams {
     let mut out = StaffBeams::default();
     for group in beam_groups(staff) {
+        if !items.contains(&group[0].item_index) {
+            continue;
+        }
         layout_group(&mut out, staff, &group, notehead_xs, center_y);
     }
     out
@@ -462,7 +472,7 @@ mod tests {
     fn layout(items: Vec<StaffItem>) -> StaffBeams {
         let staff = staff(4, 4, items);
         let xs: Vec<f32> = (0..staff.items.len()).map(|i| i as f32 * 40.0).collect();
-        layout_beams(&staff, &xs, 100.0)
+        layout_beams(&staff, 0..staff.items.len(), &xs, 100.0)
     }
 
     #[test]
