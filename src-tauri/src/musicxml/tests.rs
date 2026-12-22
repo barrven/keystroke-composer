@@ -51,7 +51,7 @@ impl Rng {
         }
     }
 
-    fn item(&mut self, open_wedge: &mut Option<bool>) -> StaffItem {
+    fn item(&mut self) -> StaffItem {
         use BarlineType::*;
         use ClefType::*;
         use DynamicMarking::*;
@@ -69,38 +69,25 @@ impl Rng {
             12..=14 => {
                 let mut notes: Vec<NoteEvent> = Vec::new();
                 while notes.len() < 2 + self.0 as usize % 2 {
-                    let mut note = self.note();
-                    // A chord has one slur, which the reader puts on its lowest note.
-                    note.slur = false;
+                    let note = self.note();
                     if notes.iter().all(|n| n.pos != note.pos) {
                         notes.push(note);
                     }
                 }
                 notes.sort_by_key(|n| n.pos);
-                notes[0].slur = self.chance(40);
                 let mut chord = StaffItem::Chord(notes);
                 chord.set_beam_mode(self.beam());
                 chord
             }
             15..=16 => StaffItem::Rest(self.duration()),
-            17 => StaffItem::Dynamic(match open_wedge.take() {
-                Some(true) => CrescendoEnd,
-                Some(false) => DiminuendoEnd,
-                None => match self.below(10) {
-                    0 => {
-                        *open_wedge = Some(true);
-                        CrescendoStart
-                    }
-                    1 => {
-                        *open_wedge = Some(false);
-                        DiminuendoStart
-                    }
-                    n => [Ppp, Pp, P, Mp, Mf, F, Ff, Fff][n - 2],
-                },
-            }),
+            // Hairpin ends need no matching start: deleting items can leave them on their own.
+            17 => StaffItem::Dynamic(self.pick(&[
+                Ppp, Pp, P, Mp, Mf, F, Ff, Fff, CrescendoStart, CrescendoEnd, DiminuendoStart,
+                DiminuendoEnd,
+            ])),
             18 => StaffItem::Tempo(1 + self.below(400) as u16),
             _ => StaffItem::Text(
-                self.pick(&["dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"])
+                self.pick(&["", "dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"])
                     .to_string(),
             ),
         }
@@ -132,9 +119,8 @@ impl Rng {
             if self.chance(20) {
                 staff.items.clear();
             }
-            let mut open_wedge = None;
             for _ in 0..self.below(40) {
-                let item = self.item(&mut open_wedge);
+                let item = self.item();
                 staff.items.push(item);
             }
         }
@@ -341,4 +327,46 @@ fn keeps_another_programs_beams() {
     // The third eighth starts a new beat, and the fourth would join it, so both need an override.
     let modes: Vec<_> = notes(&import.score.staves[0]).iter().map(|n| n.beam).collect();
     assert_eq!(modes, [BeamMode::Auto, BeamMode::Auto, BeamMode::Join, BeamMode::Flag]);
+}
+
+#[test]
+fn every_slurred_and_tied_note_of_a_chord_is_kept() {
+    let chord = |flags: &[(i32, bool, bool)]| {
+        StaffItem::Chord(
+            flags
+                .iter()
+                .map(|&(pos, slur, tie)| NoteEvent {
+                    pos,
+                    duration: Duration::default(),
+                    accidental: None,
+                    tie,
+                    slur,
+                    articulations: Articulations::default(),
+                    beam: BeamMode::Auto,
+                })
+                .collect(),
+        )
+    };
+    let mut score = Score::new_starter();
+    score.staves[0].items.extend([
+        chord(&[(-2, true, false), (0, true, false), (2, true, false)]),
+        chord(&[(-2, false, true), (0, true, false), (2, false, true)]),
+        chord(&[(-2, false, false), (2, false, true)]),
+    ]);
+    assert_eq!(reopen(&score).score, score);
+    // Other programs still see one slur over the three chords.
+    let xml = export_musicxml(&score);
+    assert_eq!(xml.matches("<slur type=\"start\"").count(), 1);
+    assert_eq!(xml.matches("<slur type=\"stop\"").count(), 1);
+}
+
+#[test]
+fn reads_our_files_from_before_slurs_were_kept_per_note() {
+    let mut score = Score::new_starter();
+    let mut rng = Rng(1);
+    for slur in [true, true, false] {
+        score.staves[0].items.push(StaffItem::Note(NoteEvent { slur, ..rng.note() }));
+    }
+    let old = export_musicxml(&score).replace("<?keystroke-composer slur?>", "");
+    assert_eq!(import_musicxml(old.as_bytes()).unwrap().score, score);
 }

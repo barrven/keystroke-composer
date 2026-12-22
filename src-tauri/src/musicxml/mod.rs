@@ -10,6 +10,9 @@
 //! - `filler`: the next rest only fills a bar that is empty in the editor.
 //! - `beam-join`, `beam-break`, `beam-flag`: a note's manual beaming. The `<beam>` elements hold
 //!   the result for other programs, but not whether it was chosen by hand.
+//! - `slur`: this note is slurred to the next. In a chord each note has its own flag, while the
+//!   `<slur>` elements describe one slur for the whole chord.
+//! - `crescendo-end`, `diminuendo-end`: which hairpin a `<wedge type="stop">` ends.
 
 mod export;
 mod import;
@@ -17,7 +20,7 @@ mod mxl;
 
 use std::collections::HashMap;
 
-use crate::model::{key_signature_accidentals, Accidental, BeamMode, Score};
+use crate::model::{key_signature_accidentals, Accidental, BeamMode, DynamicMarking, Score};
 
 pub use export::export_musicxml;
 pub use import::import_musicxml;
@@ -38,6 +41,12 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
     (BeamMode::Join, "beam-join"),
     (BeamMode::Break, "beam-break"),
     (BeamMode::Flag, "beam-flag"),
+];
+
+const SLUR_INSTRUCTION: &str = "slur";
+const HAIRPIN_END_INSTRUCTIONS: [(DynamicMarking, &str); 2] = [
+    (DynamicMarking::CrescendoEnd, "crescendo-end"),
+    (DynamicMarking::DiminuendoEnd, "diminuendo-end"),
 ];
 
 /// App-only data that has no MusicXML counterpart, stored as JSON.
