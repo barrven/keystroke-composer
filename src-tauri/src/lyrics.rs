@@ -23,10 +23,11 @@ pub struct Lyric {
 /// More lines than this are dropped on import.
 pub const MAX_VERSES: usize = 32;
 
-const TEXT_SIZE: f32 = 14.0;
-const VERSE_GAP: f32 = 17.0;
+/// About 8 pt on paper, where a staff is 7 mm high.
+const TEXT_SIZE: f32 = 20.0;
+const VERSE_GAP: f32 = 23.0;
 /// Room between two words, and between two syllables with a hyphen.
-const WORD_GAP: f32 = 5.0;
+const WORD_GAP: f32 = 7.0;
 const HYPHEN_GAP: f32 = 11.0;
 /// Hyphens repeat at about this distance under long notes.
 const HYPHEN_DISTANCE: f32 = 70.0;
@@ -149,6 +150,19 @@ pub(crate) fn draw_lyrics(
     };
     let center = |i: usize| head_center(items.get(i), xs[i]);
     let mut held = Vec::new();
+    // Words held on from an earlier system
+    if let Some(first) = range.clone().find(|&i| !items[i].notes().is_empty()) {
+        for verse in 0..MAX_VERSES as u8 {
+            let sung = |i: &usize| items[*i].lyrics().iter().any(|l| l.verse == verse && !l.hyphen);
+            let Some(last) = (0..range.start).rev().find(sung).and_then(|i| held_until(items, i, verse)) else {
+                continue;
+            };
+            if last >= range.start {
+                let to = if last < range.end { center(last) + 6.0 } else { right };
+                held.push((center(first) - 8.0, to, baseline + f32::from(verse) * VERSE_GAP));
+            }
+        }
+    }
     for index in range.clone() {
         for lyric in items[index].lyrics() {
             let y = baseline + f32::from(lyric.verse) * VERSE_GAP;
@@ -297,6 +311,11 @@ mod tests {
             .collect();
         assert_eq!(texts, ["A", "-", "men"]);
         assert!(matches!(out[3], DrawPrimitive::Line { x2, .. } if x2 == 202.0));
+
+        // The word goes on below a system that starts in the middle of it.
+        out.clear();
+        draw_lyrics(&mut out, &items, 2..4, &xs, 100.0, 300.0);
+        assert!(matches!(out[..], [DrawPrimitive::Line { x1, x2, .. }] if x1 == 128.0 && x2 == 202.0));
     }
 
     #[test]

@@ -380,7 +380,7 @@ body {
 }
 
 /* Keep every toolbar control visible down to the minimum window width */
-@media (max-width: 940px) {
+@media (max-width: 1150px) {
   #beam-control .kc-readout-label {
     display: none;
   }
@@ -637,7 +637,7 @@ button.kc-readout:focus-visible {
   width: 50px;
   flex: 0 0 50px;
 }
-@media (max-width: 940px) {
+@media (max-width: 1150px) {
   .kc-readout-pitch,
   .kc-readout-bar,
   .kc-readout-signature {
@@ -654,13 +654,23 @@ button.kc-readout:focus-visible {
     gap: var(--kc-space-1);
   }
 
-  /* Printing keeps its shortcuts, Ctrl+P and Ctrl+Shift+P. */
-  #btn-print,
-  #btn-pdf,
   .kc-toolbar .kc-divider {
     display: none;
   }
 }
+
+@media (max-width: 940px) {
+  /* Printing keeps its shortcuts, Ctrl+P and Ctrl+Shift+P. */
+  #btn-print,
+  #btn-pdf {
+    display: none;
+  }
+
+  #beam-control .kc-seg-item {
+    padding: 0 3px;
+  }
+}
+
 .kc-panel {
   inset: auto;
   margin: 0;
