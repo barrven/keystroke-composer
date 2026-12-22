@@ -82,6 +82,7 @@ function fallbackNoticeFrame(): EditorFrame {
       staccato: false,
       accent: false,
       tenuto: false,
+      beam_mode: null,
       dirty: false,
       can_undo: false,
       can_redo: false,

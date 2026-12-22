@@ -77,6 +77,9 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "t":
     case "T":
       return { kind: "editor", cmd: { action: "ToggleTriplet" } };
+    case "b":
+    case "B":
+      return { kind: "editor", cmd: { action: "CycleBeamMode" } };
     case "7":
       return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Sharp" } };
     case "8":

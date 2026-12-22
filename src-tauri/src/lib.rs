@@ -1,3 +1,4 @@
+pub mod beaming;
 pub mod editor;
 pub mod ksc;
 pub mod layout;
