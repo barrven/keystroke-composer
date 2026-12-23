@@ -15,6 +15,7 @@ import {
 } from "./bridge";
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { createEndingPanel } from "./endings";
+import { createExportPanel } from "./export";
 import { basename, createFileActions } from "./files";
 import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
@@ -362,6 +363,12 @@ const endings = createEndingPanel({
   focusScore: () => canvas.focus(),
 });
 
+const exportPanel = createExportPanel({
+  pdf: () => void files.exportPdf(),
+  score: (format) => void files.exportAs(format),
+  focusScore: () => canvas.focus(),
+});
+
 const lyrics = createLyricsField({
   update: updateUI,
   toast: showToast,
@@ -463,11 +470,6 @@ document.getElementById("btn-print")!.addEventListener("click", () => {
   canvas.focus();
 });
 
-document.getElementById("btn-pdf")!.addEventListener("click", () => {
-  void files.exportPdf();
-  canvas.focus();
-});
-
 elImportNoticeClose.addEventListener("click", () => {
   elImportNotice.classList.add("hidden");
   elImportNoticeClose.blur();
@@ -502,7 +504,7 @@ window.addEventListener("pointerdown", () => {
 window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (elSettings.contains(e.target as Node)) return;
-  if (signatures.owns(e.target) || endings.owns(e.target)) return;
+  if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
   if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
     return;
@@ -546,6 +548,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "exportPdf") {
     if (!repeat) void files.exportPdf();
+    return;
+  }
+  if (action.kind === "export") {
+    if (!repeat) exportPanel.toggle();
     return;
   }
   if (action.kind === "new") {

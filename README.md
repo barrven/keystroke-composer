@@ -38,6 +38,7 @@ keystroke-composer/
 │   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
 │   ├── lyrics.ts                # Text field for typing lyrics on the score
 │   ├── endings.ts               # Ending panel
+│   ├── export.ts                # Export panel
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── viewport.ts              # Keeps the cursor in view
@@ -66,7 +67,8 @@ keystroke-composer/
         ├── mixer.rs             # Synthesizer channel per staff, mute and solo
         ├── gm.rs                # General MIDI instrument names
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
-        ├── nwc/                 # NoteWorthy import: .nwctxt text and binary .nwc -> Score
+        ├── nwc/                 # NoteWorthy import (.nwctxt, .nwc) and export (.nwctxt)
+        ├── midi.rs              # MIDI file export, from the playback timeline
         ├── document.rs          # Opens and saves files, picking the format by extension
         ├── musicxml/            # MusicXML reading and writing (default save format)
         └── ksc.rs               # Older .ksc format (versioned UTF-8 JSON)
@@ -134,6 +136,7 @@ npm run tauri build
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF (paper size is in Settings) |
+| `Ctrl+E` | Export as PDF, NoteWorthy text or MIDI |
 
 ## Selecting, Copying and Pasting
 
@@ -143,6 +146,13 @@ Drag over notes to select them, on one staff or several, or hold `Shift` with th
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.
 - Notes keep their pitch when pasted under another clef. The first clef, key and time signature of a staff are never selected.
 - What you copied can also be pasted after opening another score, but not in another window of the app.
+
+## Exporting
+
+`Ctrl+E`, or **Export** in the toolbar, writes a copy for other programs. Your own file and unsaved changes stay as they are.
+
+- **NoteWorthy text** (`.nwctxt`) is NoteWorthy Composer's text format, not its binary `.nwc`. It is written for version 2.75. Open it there and save it as `.nwc` if you like.
+- **MIDI** (`.mid`) has the notes as the app plays them, with repeats written out, and one track per staff. Mute and solo don't affect it.
 
 ## Clef, Key, Time Signature and Tempo
 

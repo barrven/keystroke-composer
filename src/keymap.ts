@@ -8,6 +8,7 @@ export type KeyAction =
   | { kind: "open" }
   | { kind: "print" }
   | { kind: "exportPdf" }
+  | { kind: "export" }
   | { kind: "settings" }
   | { kind: "mixer" }
   | { kind: "mute" }
@@ -41,6 +42,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "open" };
       case "p":
         return { kind: e.shiftKey ? "exportPdf" : "print" };
+      case "e":
+        return { kind: "export" };
       case ",":
         return { kind: "settings" };
       case "m":

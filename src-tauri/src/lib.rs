@@ -9,6 +9,7 @@ pub mod ksc;
 pub mod layout;
 pub mod lyric_entry;
 pub mod lyrics;
+pub mod midi;
 pub mod mixer;
 pub mod model;
 pub mod musicxml;
@@ -27,6 +28,7 @@ use serde::Serialize;
 use tauri::{Manager, State};
 
 use audio::AudioEngine;
+use document::{ExportFormat, Exported};
 use editor::{EditorCommand, EditorState, StatusSnapshot};
 use gm::InstrumentFamily;
 use mixer::{channel_setups, Mixer, MixerStaff};
@@ -282,6 +284,20 @@ fn print_layout(state: State<'_, AppState>, paper: PaperSize) -> Result<PrintJob
     Ok(PrintJob { title, layout })
 }
 
+/// Writes a copy of the score for another program.
+#[tauri::command]
+fn export_score(
+    state: State<'_, AppState>,
+    path: String,
+    format: ExportFormat,
+) -> Result<Exported, String> {
+    let editor = state
+        .editor
+        .lock()
+        .map_err(|_| "Editor state mutex poisoned".to_string())?;
+    document::export_document(&path, &editor.score, format)
+}
+
 /// Saves the pages the frontend has prepared for printing. Returns the path written. Runs off the
 /// main thread, which does the printing.
 #[tauri::command(async)]
@@ -316,6 +332,7 @@ pub fn run() {
             open_score,
             print_layout,
             export_pdf,
+            export_score,
             play,
             stop_playback,
             playback_position,

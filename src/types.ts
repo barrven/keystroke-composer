@@ -290,3 +290,12 @@ export interface SaveOutcome {
   frame: EditorFrame;
 }
 
+
+/** Formats for other programs, besides PDF. */
+export type ExportFormat = "NoteWorthy" | "Midi";
+
+export interface Exported {
+  path: string;
+  /** What will be different in the other program. */
+  differences: string[];
+}

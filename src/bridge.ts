@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   EditorCommand,
   EditorFrame,
+  Exported,
+  ExportFormat,
   InstrumentFamily,
   MixerStaff,
   PaperSize,
@@ -43,6 +45,11 @@ export async function printLayout(paper: PaperSize): Promise<PrintJob> {
 /** Saves the prepared print view as a PDF. Returns the path written. */
 export async function exportPdf(path: string, paper: PaperSize): Promise<string> {
   return invoke<string>("export_pdf", { path, paper });
+}
+
+/** Writes a copy of the score for another program. */
+export async function exportScore(path: string, format: ExportFormat): Promise<Exported> {
+  return invoke<Exported>("export_score", { path, format });
 }
 
 export async function play(fromCursor: boolean): Promise<PlaybackStart> {

@@ -14,7 +14,7 @@ use crate::model::{
 use crate::soundfont::Sound;
 
 /// Ticks per quarter note. Divisible enough that every dotted/triplet 64th is a whole tick count.
-const TICKS_PER_QUARTER: u64 = 960;
+pub const TICKS_PER_QUARTER: u64 = 960;
 /// Velocity before any dynamic marking is reached (mezzo-forte).
 const DEFAULT_VELOCITY: u8 = 79;
 const ACCENT_BOOST: u8 = 20;
@@ -53,6 +53,7 @@ pub struct Timeline {
     /// One track per staff, in score order.
     pub tracks: Vec<StaffTrack>,
     pub duration: f64,
+    pub tempo: TempoCurve,
 }
 
 impl Timeline {
@@ -119,23 +120,21 @@ pub fn duration_ticks(d: Duration) -> u64 {
     }
 }
 
-/// `ppp` = 25 to `fff` = 120 (spec Section 5). Hairpins carry no level of their own; see
-/// `Loudness`.
+/// `ppp` = 25 to `fff` = 120 (spec Section 5).
+pub const DYNAMIC_VELOCITIES: [(DynamicMarking, u8); 8] = [
+    (DynamicMarking::Ppp, 25),
+    (DynamicMarking::Pp, 38),
+    (DynamicMarking::P, 52),
+    (DynamicMarking::Mp, 65),
+    (DynamicMarking::Mf, DEFAULT_VELOCITY),
+    (DynamicMarking::F, 93),
+    (DynamicMarking::Ff, 106),
+    (DynamicMarking::Fff, 120),
+];
+
+/// `None` for hairpins, which carry no level of their own; see `Loudness`.
 pub(crate) fn dynamic_velocity(d: DynamicMarking) -> Option<u8> {
-    Some(match d {
-        DynamicMarking::Ppp => 25,
-        DynamicMarking::Pp => 38,
-        DynamicMarking::P => 52,
-        DynamicMarking::Mp => 65,
-        DynamicMarking::Mf => DEFAULT_VELOCITY,
-        DynamicMarking::F => 93,
-        DynamicMarking::Ff => 106,
-        DynamicMarking::Fff => 120,
-        DynamicMarking::CrescendoStart
-        | DynamicMarking::CrescendoEnd
-        | DynamicMarking::DiminuendoStart
-        | DynamicMarking::DiminuendoEnd => return None,
-    })
+    DYNAMIC_VELOCITIES.iter().find(|(marking, _)| *marking == d).map(|(_, velocity)| *velocity)
 }
 
 struct SoundingNote {
@@ -354,8 +353,9 @@ fn perform_staff(
     out
 }
 
-/// Piecewise-constant tempo, converting ticks to seconds.
-struct TempoCurve {
+/// Piecewise-constant tempo, converting between ticks and seconds.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TempoCurve {
     /// (start tick, start seconds, seconds per tick)
     segments: Vec<(u64, f64, f64)>,
 }
@@ -377,6 +377,18 @@ impl TempoCurve {
         let i = self.segments.partition_point(|s| s.0 <= tick).max(1) - 1;
         let (start, seconds, per_tick) = self.segments[i];
         seconds + (tick - start) as f64 * per_tick
+    }
+
+    /// The tick closest to a time in seconds.
+    pub fn tick(&self, at: f64) -> u64 {
+        let i = self.segments.partition_point(|s| s.1 <= at).max(1) - 1;
+        let (start, seconds, per_tick) = self.segments[i];
+        start + ((at - seconds) / per_tick).round() as u64
+    }
+
+    /// Every tempo with the tick it starts at, as seconds per quarter note.
+    pub fn changes(&self) -> impl Iterator<Item = (u64, f64)> + '_ {
+        self.segments.iter().map(|&(tick, _, rate)| (tick, rate * TICKS_PER_QUARTER as f64))
     }
 }
 
@@ -432,6 +444,7 @@ pub fn build_timeline(score: &Score) -> Timeline {
         events,
         duration: tracks.iter().map(|t| t.end_seconds).fold(0.0, f64::max),
         tracks,
+        tempo,
     }
 }
 

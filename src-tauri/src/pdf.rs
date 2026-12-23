@@ -1,21 +1,9 @@
 //! Writes the page prepared for printing to a PDF file, with the browser engine that shows it.
 
-use std::path::Path;
-
 /// Adds `.pdf` to a name that lacks it. Refuses a changed name that is already taken, because the
 /// save dialog only asked about the original one.
 pub fn resolve_pdf_path(path: &str) -> Result<String, String> {
-    let has_extension = Path::new(path)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-    if has_extension {
-        return Ok(path.to_string());
-    }
-    let resolved = format!("{path}.pdf");
-    if Path::new(&resolved).exists() {
-        return Err(format!("{resolved} already exists, so nothing was exported"));
-    }
-    Ok(resolved)
+    crate::document::resolve_export_path(path, "pdf")
 }
 
 /// Prints the window's print view to `path`, on paper of the given size in points. Blocks until
