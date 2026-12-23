@@ -5,7 +5,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 ## Current State
 
 - **Active Milestone:** Milestone 2 — SoundFont Audio Engine (`rustysynth` + `cpal`)
-- **Status:** Realistic instruments, mixer, auditioning and playhead work; hairpins, D.C./D.S. and fermatas in playback remain
+- **Status:** Realistic instruments, mixer, auditioning, playhead and hairpins work; D.C./D.S. and fermatas in playback remain
 - **Done:**
   - Read and analyzed `keystroke-composer-spec.md`
   - Established minimal LLM-agnostic doc layout (`AGENTS.md`, `CLAUDE.md` shim, `README.md`, `STATUS.md`)
@@ -27,11 +27,13 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Printing (`Ctrl+P`) and PDF export (`Ctrl+Shift+P`): `pagination.rs` breaks the score into systems and pages (Letter or A4), `print.ts` shows them as SVG, `pdf.rs` saves the PDF
   - Lyrics (`lyrics.rs`), grace notes, 64ths and 1st/2nd endings (`endings.rs`): imported from NoteWorthy and MusicXML, drawn, played, printed and saved
   - Hand entry of lyrics (`L`, `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
+  - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
 - **Subtasks / Backlog:**
   - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
   - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
   - [ ] **Model gaps that imports lose** — two rhythms in one chord, D.C./D.S. playback, repeats played more than twice without endings, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
-  - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
+  - [ ] **Enter `ppp`–`fff` by hand** — they are drawn and played, but only come from imports
+  - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
   - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
@@ -75,10 +77,13 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Grace notes take their time from the next note** | Up to a 32nd each and never more than half of it. At the end of a bar they take it from the note before. |
 | 2026-12-23 | **Typed lyrics are sent to Rust as text, one command after the other** | Rust decides which note comes next, so typing and pasting follow the same rules, and fast typing can't get out of order. |
 | 2026-12-23 | **A barline changes on all staves, and an ending goes on the top one** | Repeats that differ between staves put playback out of step. Barlines added later at the end of a staff copy the others. |
+| 2026-12-23 | **A hairpin without an end mark runs to the next dynamic, hairpin or the end of the staff** | It grows while notes are entered, and one key can start, end, reopen and remove it. |
+| 2026-12-23 | **A hairpin that leads to no dynamic changes the level by two steps, and it stays there** | One step (13 velocity) is hard to hear. |
 
 ## Learnings / Gotchas
 
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
+- **Hairpin marks are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` returns. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.

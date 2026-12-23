@@ -27,7 +27,6 @@ enum Loss {
     RepeatCounts,
     BarlineStyles,
     FullBarRests,
-    Hairpins,
     FermatasAndBreaths,
     Articulations,
     DynamicVolumes,
@@ -65,7 +64,6 @@ impl Loss {
             Loss::RepeatCounts => "sections repeated more than twice",
             Loss::BarlineStyles => "special barlines, now single or double",
             Loss::FullBarRests => "whole-bar rests, now written at their exact length",
-            Loss::Hairpins => "hairpins, kept in the score but not drawn yet",
             Loss::FermatasAndBreaths => "fermatas and breath marks",
             Loss::Articulations => "articulations other than staccato, accent and tenuto",
             Loss::DynamicVolumes => "custom volumes on dynamics",
@@ -728,16 +726,7 @@ impl StaffBuilder {
             losses.add(Loss::Lyrics);
         }
         self.fill_full_bar_rest(losses);
-        let hairpins = |item: &StaffItem| {
-            matches!(
-                item,
-                StaffItem::Dynamic(DynamicMarking::CrescendoStart | DynamicMarking::DiminuendoStart)
-            )
-        };
         self.set_hairpin(None);
-        for _ in self.staff.items.iter().filter(|item| hairpins(item)) {
-            losses.add(Loss::Hairpins);
-        }
 
         // NoteWorthy draws the closing barline as a staff property rather than an item.
         let has_music = self.staff.items.iter().any(is_timed);

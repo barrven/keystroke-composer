@@ -72,6 +72,7 @@ export type EditorCommand =
   | { action: "LeaveLyric"; text: string | null; to: LyricMove }
   | { action: "CycleBarline" }
   | { action: "SetEnding"; numbers: number[] }
+  | { action: "ToggleHairpin"; kind: "Crescendo" | "Diminuendo" }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
   | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }
