@@ -39,6 +39,8 @@ keystroke-composer/
 │   ├── lyrics.ts                # Text field for typing lyrics on the score
 │   ├── endings.ts               # Ending panel
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
+│   ├── pointer.ts               # Clicking and dragging on the score
+│   ├── viewport.ts              # Keeps the cursor in view
 │   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
 │   └── bridge.ts                # Tauri IPC wrapper (with mock fallback for browser dev)
 └── src-tauri/                   # Rust core + Tauri v2 shell
@@ -53,6 +55,7 @@ keystroke-composer/
         ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
         ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
         ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and drawing
+        ├── selection.rs         # Selecting, copying, cutting and pasting
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
@@ -96,13 +99,17 @@ npm run tauri build
 | :--- | :--- |
 | `Up` / `Down` | Move cursor diatonically up/down one line or space |
 | `Left` / `Right` | Step cursor horizontally (`Ctrl+Left/Right` jumps by barline) |
+| `Home` / `End` | Start / end of the staff |
 | `PageUp` / `PageDown` | Switch active staff |
+| `Shift` + any of these | Select while moving; `Shift+Up/Down` also takes in the next staff |
+| `Ctrl+A` | Select everything |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration |
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
 | `Space` | Insert rest of selected duration |
 | `Tab` | Insert barline |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
-| `Backspace` / `Delete` | Delete item before / at cursor |
+| `Backspace` / `Delete` | Delete item before / at cursor, or the selection |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |
 | `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
 | `T` | Triplet toggle |
@@ -122,11 +129,20 @@ npm run tauri build
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
 | `Ctrl+M` | Mixer: instrument, mute and solo of each staff |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
-| `Esc` | Stop playback, close the import notice |
+| `Esc` | Stop playback, end the selection, close the import notice |
 | `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF (paper size is in Settings) |
+
+## Selecting, Copying and Pasting
+
+Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, and `Shift+click` selects up to it.
+
+- Pasting inserts at the cursor and moves what follows along. With something selected, it replaces that.
+- Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.
+- Notes keep their pitch when pasted under another clef. The first clef, key and time signature of a staff are never selected.
+- What you copied can also be pasted after opening another score, but not in another window of the app.
 
 ## Clef, Key, Time Signature and Tempo
 

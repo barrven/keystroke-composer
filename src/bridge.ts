@@ -88,6 +88,7 @@ function fallbackNoticeFrame(): EditorFrame {
       staff_space: 12,
       bar_warnings: [],
       lyric_field: null,
+      cursor: { x: 0, y: 0, height: 0 },
       primitives: [
         {
           type: "Text",
@@ -140,6 +141,7 @@ function fallbackNoticeFrame(): EditorFrame {
       ending: null,
       next_ending: 1,
       notice: null,
+      has_selection: false,
       dirty: false,
       can_undo: false,
       can_redo: false,

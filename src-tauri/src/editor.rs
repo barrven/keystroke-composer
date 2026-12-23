@@ -9,11 +9,12 @@ use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BeamMode, ClefType, Duration,
     DurationBase, NoteEvent, Score, StaffItem,
 };
+use crate::selection::{music_start, Clip, Extent, Selection};
 use crate::signatures::{self, SignatureChange};
 
 const MAX_UNDO_DEPTH: usize = 200;
-const MIN_CURSOR_POS: i32 = -12;
-const MAX_CURSOR_POS: i32 = 12;
+pub(crate) const MIN_CURSOR_POS: i32 = -12;
+pub(crate) const MAX_CURSOR_POS: i32 = 12;
 
 /// Persistent editor cursor anchored to a staff, item insertion index, and diatonic pitch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +71,7 @@ pub struct StatusSnapshot {
     pub next_ending: u8,
     /// Something the user should know about the last command.
     pub notice: Option<String>,
+    pub has_selection: bool,
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -85,8 +87,22 @@ pub enum EditorCommand {
     MoveRight,
     JumpMeasureLeft,
     JumpMeasureRight,
+    JumpStaffStart,
+    JumpStaffEnd,
     StaffUp,
     StaffDown,
+    /// Moves the cursor like the plain movements do, and selects what it passes.
+    Extend { to: Extent },
+    SelectAll,
+    ClearSelection,
+    /// A click on the page, in scene coordinates.
+    PointAt { x: i32, y: i32, extend: bool },
+    /// A drag over the page from the first point to the second.
+    SelectArea { x1: i32, y1: i32, x2: i32, y2: i32 },
+    Copy,
+    Cut,
+    /// Inserts what was copied at the cursor, or in place of the selection.
+    Paste,
     InsertNote,
     AddChordNote,
     InsertRest,
@@ -148,6 +164,8 @@ impl EditorCommand {
                 | EditorCommand::InsertBarline
                 | EditorCommand::DeleteBefore
                 | EditorCommand::DeleteAt
+                | EditorCommand::Cut
+                | EditorCommand::Paste
                 | EditorCommand::SetSignature { .. }
                 | EditorCommand::TypeLyrics { .. }
                 | EditorCommand::LeaveLyric { .. }
@@ -171,6 +189,9 @@ pub struct EditorState {
     pub score: Score,
     pub cursor: Cursor,
     pub entry: EntryState,
+    pub selection: Option<Selection>,
+    /// Kept when another score is opened.
+    pub(crate) clipboard: Option<Clip>,
     /// Verse whose words are being typed under the note at the cursor.
     pub lyric_verse: Option<u8>,
     /// The duration to go back to when grace notes are switched on or off.
@@ -179,7 +200,7 @@ pub struct EditorState {
     pub file_path: Option<String>,
     /// What the file at `file_path` has that the score could not keep.
     pub unsupported: Vec<String>,
-    notice: Option<String>,
+    pub(crate) notice: Option<String>,
     undo_stack: Vec<UndoSnapshot>,
     redo_stack: Vec<UndoSnapshot>,
 }
@@ -202,6 +223,8 @@ impl EditorState {
                 pos: 0,
             },
             entry: EntryState::default(),
+            selection: None,
+            clipboard: None,
             lyric_verse: None,
             other_duration: Duration { base: DurationBase::Eighth, ..Duration::default() },
             dirty: false,
@@ -215,7 +238,7 @@ impl EditorState {
 
     pub fn load_score(&mut self, score: Score, file_path: Option<String>) {
         self.score = score;
-        let item_index = self.score.staves.first().map(|s| s.items.len()).unwrap_or(0);
+        let item_index = self.score.staves.first().map_or(0, |s| music_start(&s.items));
         self.cursor = Cursor {
             staff_index: 0,
             item_index,
@@ -223,6 +246,7 @@ impl EditorState {
         };
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.selection = None;
         self.lyric_verse = None;
         self.dirty = false;
         self.file_path = file_path;
@@ -293,6 +317,7 @@ impl EditorState {
             ending: endings::ending_at(&self.score, &self.cursor).map(|e| e.list()),
             next_ending: endings::next_ending(&self.score, &self.cursor),
             notice: self.notice.clone(),
+            has_selection: self.selection.as_ref().is_some_and(|s| !s.is_empty()),
             dirty: self.dirty,
             can_undo: !self.undo_stack.is_empty(),
             can_redo: !self.redo_stack.is_empty(),
@@ -310,6 +335,9 @@ impl EditorState {
         );
         let lyric_verse = self.lyric_verse.filter(|_| about_lyrics);
         self.lyric_verse = lyric_verse;
+        if self.apply_to_selection(&cmd) {
+            return;
+        }
         match cmd {
             EditorCommand::MoveUp => {
                 self.cursor.pos = (self.cursor.pos + 1).clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
@@ -351,6 +379,13 @@ impl EditorState {
                     i += 1;
                 }
                 self.cursor.item_index = items.len();
+            }
+            EditorCommand::JumpStaffStart => {
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                self.cursor.item_index = music_start(items);
+            }
+            EditorCommand::JumpStaffEnd => {
+                self.cursor.item_index = self.score.staves[self.cursor.staff_index].items.len();
             }
             EditorCommand::StaffUp => {
                 if self.cursor.staff_index > 0 {
@@ -609,6 +644,14 @@ impl EditorState {
             EditorCommand::NewScore => {
                 self.load_score(Score::new_starter(), None);
             }
+            EditorCommand::Extend { .. }
+            | EditorCommand::SelectAll
+            | EditorCommand::ClearSelection
+            | EditorCommand::PointAt { .. }
+            | EditorCommand::SelectArea { .. }
+            | EditorCommand::Copy
+            | EditorCommand::Cut
+            | EditorCommand::Paste => unreachable!("handled in selection.rs"),
         }
     }
 
@@ -710,7 +753,7 @@ impl EditorState {
         self.cursor.item_index = hairpins::skip_marks(items, self.cursor.item_index);
     }
 
-    fn push_undo(&mut self) {
+    pub(crate) fn push_undo(&mut self) {
         self.push_undo_from(self.score.clone(), self.cursor);
     }
 

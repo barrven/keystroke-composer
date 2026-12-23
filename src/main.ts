@@ -19,6 +19,7 @@ import { basename, createFileActions } from "./files";
 import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
 import { createMixerPanel } from "./mixer";
+import { createScorePointer } from "./pointer";
 import { createSignaturePanels } from "./signatures";
 import type {
   BeamMode,
@@ -28,6 +29,7 @@ import type {
   PlayheadTrack,
   ThemeMode,
 } from "./types";
+import { createCursorView } from "./viewport";
 
 const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
@@ -85,6 +87,8 @@ const beamControl = document.getElementById("beam-control")!;
 const beamButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-beam]"),
 );
+
+const cursorView = createCursorView(stage, canvas);
 
 let currentFrame: EditorFrame | null = null;
 let toastTimer: number | null = null;
@@ -164,6 +168,8 @@ function scheduleRender(): void {
         currentPlayheads(),
         showBarWarnings,
       );
+      // The playhead, the lyrics field and the mouse each keep their own place in view.
+      cursorView.follow(playback !== null || lyrics.active() || pointer.active());
       renderNotePreview(previewCanvas, pCtx, currentFrame.status, theme, musicFont);
       renderClefPreview(clefCanvas, cCtx, currentFrame.status.clef, theme, musicFont);
     }
@@ -189,6 +195,7 @@ function describeEntry(frame: EditorFrame): string {
 
 function updateUI(frame: EditorFrame): void {
   currentFrame = frame;
+  cursorView.show(frame);
   const s = frame.status;
 
   elDocName.textContent = frame.file_path ? basename(frame.file_path) : "Untitled Score";
@@ -365,6 +372,14 @@ const mixer = createMixerPanel({
   update: updateUI,
   toast: showToast,
   focusScore: () => canvas.focus(),
+});
+
+const pointer = createScorePointer({
+  canvas,
+  stage,
+  ready: () => lyrics.finish(),
+  update: updateUI,
+  toast: showToast,
 });
 
 function wireWindowControls(): void {
@@ -563,9 +578,13 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "stop") {
     elImportNotice.classList.add("hidden");
-    handleStop();
-    return;
+    if (playback || !currentFrame?.status.has_selection) {
+      handleStop();
+      return;
+    }
+    action = { kind: "editor", cmd: { action: "ClearSelection" } };
   }
+  if (repeat && ["Copy", "Cut", "Paste"].includes(action.cmd.action)) return;
   void applyCommand(action.cmd)
     .then(updateUI)
     .catch((err) => showToast(String(err)));

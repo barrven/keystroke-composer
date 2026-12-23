@@ -127,6 +127,29 @@ fn wedges(items: &[StaffItem]) -> Vec<Wedge> {
         .collect()
 }
 
+/// Moves a place where a selection starts or ends to before the wedges starting there, so that a
+/// wedge goes with its notes.
+pub(crate) fn before_starts(items: &[StaffItem], index: usize) -> usize {
+    let starts = items[..index].iter().rev().take_while(|i| HairpinKind::started_by(i).is_some());
+    index - starts.count()
+}
+
+/// The marks in `range` of wedges that lie inside it, and those of wedges that reach out of it.
+pub(crate) fn marks_in(items: &[StaffItem], range: &Range<usize>) -> (Vec<usize>, Vec<usize>) {
+    let (mut whole, mut partial) = (Vec::new(), Vec::new());
+    for wedge in wedges(items) {
+        let last = if wedge.closed { wedge.end } else { wedge.start };
+        let marks = [wedge.start, last].into_iter().filter(|i| range.contains(i));
+        let stops_inside = wedge.end < range.end;
+        if range.contains(&wedge.start) && stops_inside {
+            whole.extend(marks);
+        } else if wedge.closed || wedge.end > range.end {
+            partial.extend(marks);
+        }
+    }
+    (whole, partial)
+}
+
 /// A stretch of a staff that gets steadily louder or softer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hairpin {
