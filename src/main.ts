@@ -14,8 +14,10 @@ import {
   stopPlayback,
 } from "./bridge";
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
+import { createEndingPanel } from "./endings";
 import { basename, createFileActions } from "./files";
-import { mapKeyEvent } from "./keymap";
+import { mapKeyEvent, type KeyAction } from "./keymap";
+import { createLyricsField } from "./lyrics";
 import { createMixerPanel } from "./mixer";
 import { createSignaturePanels } from "./signatures";
 import type {
@@ -174,6 +176,7 @@ function describeEntry(frame: EditorFrame): string {
   if (s.dots === 1) parts.push("Dotted");
   if (s.dots === 2) parts.push("Double-dotted");
   parts.push(s.duration_label);
+  if (s.grace) parts.push("grace note");
   if (s.triplet) parts.push("triplet");
   if (s.accidental) parts.push(s.accidental.toLowerCase());
   if (s.staccato) parts.push("staccato");
@@ -200,7 +203,7 @@ function updateUI(frame: EditorFrame): void {
   clefCanvas.setAttribute("aria-label", `${s.clef} clef`);
   elPitch.textContent = s.pitch_label;
   elBar.textContent = String(s.bar_number);
-  barBadge.title = `Bar ${s.bar_number} · Item ${s.item_index}/${s.item_count}`;
+  barBadge.title = `Bar ${s.bar_number} · Item ${s.item_index}/${s.item_count} (E to set an ending)`;
   beamControl.title =
     s.beam_mode === null ? "Move the cursor to an eighth note or shorter to set its beam" : "";
   for (const btn of beamButtons) {
@@ -208,6 +211,8 @@ function updateUI(frame: EditorFrame): void {
     btn.setAttribute("aria-pressed", String(btn.dataset.beam === s.beam_mode));
   }
   signatures.show(frame);
+  endings.show(frame);
+  lyrics.show(frame);
   mixer.sync();
   if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
@@ -344,6 +349,18 @@ const signatures = createSignaturePanels({
   focusScore: () => canvas.focus(),
 });
 
+const endings = createEndingPanel({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
+const lyrics = createLyricsField({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
 const mixer = createMixerPanel({
   update: updateUI,
   toast: showToast,
@@ -366,7 +383,7 @@ function wireWindowControls(): void {
   void win.onCloseRequested((event) => {
     // Closing goes through the unsaved-changes check, which ends by destroying the window.
     event.preventDefault();
-    void files.close();
+    void lyrics.finish().then(() => files.close());
   });
 }
 
@@ -469,7 +486,8 @@ window.addEventListener("pointerdown", () => {
 
 window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
-  if (elSettings.contains(e.target as Node) || signatures.owns(e.target)) return;
+  if (elSettings.contains(e.target as Node)) return;
+  if (signatures.owns(e.target) || endings.owns(e.target)) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
   if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
     return;
@@ -494,24 +512,29 @@ window.addEventListener("keydown", (e) => {
   if (!action) return;
   e.preventDefault();
 
+  if (!lyrics.active()) runAction(action, e.repeat);
+  else void lyrics.finish().then(() => runAction(action, e.repeat));
+});
+
+function runAction(action: KeyAction, repeat: boolean): void {
   if (action.kind === "save") {
-    if (!e.repeat) void files.save(action.as);
+    if (!repeat) void files.save(action.as);
     return;
   }
   if (action.kind === "open") {
-    if (!e.repeat) void files.open();
+    if (!repeat) void files.open();
     return;
   }
   if (action.kind === "print") {
-    if (!e.repeat) void files.print();
+    if (!repeat) void files.print();
     return;
   }
   if (action.kind === "exportPdf") {
-    if (!e.repeat) void files.exportPdf();
+    if (!repeat) void files.exportPdf();
     return;
   }
   if (action.kind === "new") {
-    if (!e.repeat) void files.newScore();
+    if (!repeat) void files.newScore();
     return;
   }
   if (action.kind === "settings") {
@@ -519,19 +542,23 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (action.kind === "mixer") {
-    if (!e.repeat) mixer.toggle();
+    if (!repeat) mixer.toggle();
     return;
   }
   if (action.kind === "mute" || action.kind === "solo") {
-    if (!e.repeat) mixer.toggleCurrent(action.kind, currentFrame?.status.staff_index ?? 0);
+    if (!repeat) mixer.toggleCurrent(action.kind, currentFrame?.status.staff_index ?? 0);
     return;
   }
   if (action.kind === "signature") {
-    if (!e.repeat) signatures.toggle(action.which);
+    if (!repeat) signatures.toggle(action.which);
+    return;
+  }
+  if (action.kind === "ending") {
+    if (!repeat) endings.toggle();
     return;
   }
   if (action.kind === "play") {
-    if (!e.repeat) void handlePlay(action.fromCursor);
+    if (!repeat) void handlePlay(action.fromCursor);
     return;
   }
   if (action.kind === "stop") {
@@ -542,7 +569,7 @@ window.addEventListener("keydown", (e) => {
   void applyCommand(action.cmd)
     .then(updateUI)
     .catch((err) => showToast(String(err)));
-});
+}
 
 window.addEventListener("keyup", (e) => {
   if (e.key === "Alt" && altTapArmed) {

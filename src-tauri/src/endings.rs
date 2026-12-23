@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{BarlineType, Staff, StaffItem};
+use crate::editor::Cursor;
+use crate::model::{BarlineType, Score, Staff, StaffItem};
+use crate::signatures::{markings_end, Lane};
 
 /// The passes through a repeated section on which an ending is played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -261,10 +263,153 @@ fn pass_count(
     count
 }
 
+/// How many barlines stand before the cursor, which is also the index of its bar.
+fn cursor_bar(score: &Score, cursor: &Cursor) -> usize {
+    let items = &score.staves[cursor.staff_index].items;
+    barlines(&items[..cursor.item_index.min(items.len())]).count()
+}
+
+fn barlines(items: &[StaffItem]) -> impl Iterator<Item = usize> + '_ {
+    (0..items.len()).filter(|&i| matches!(items[i], StaffItem::Barline(_)))
+}
+
+/// Index of the first item of a bar, or `None` when the staff doesn't reach it.
+fn bar_start(items: &[StaffItem], bar: usize) -> Option<usize> {
+    match bar {
+        0 => Some(0),
+        _ => barlines(items).nth(bar - 1).map(|i| i + 1),
+    }
+}
+
+/// The ending at the start of a bar, which may stand among signatures there.
+fn ending_in_bar(staff: &Staff, bar: usize) -> Option<EndingPasses> {
+    let start = bar_start(&staff.items, bar)?;
+    staff.items[start..markings_end(&staff.items, start)].iter().find_map(|item| match item {
+        StaffItem::Ending(passes) => Some(*passes),
+        _ => None,
+    })
+}
+
+/// The ending of the bar with the cursor, whichever staff has it.
+pub fn ending_at(score: &Score, cursor: &Cursor) -> Option<EndingPasses> {
+    let bar = cursor_bar(score, cursor);
+    score.staves.iter().find_map(|staff| ending_in_bar(staff, bar))
+}
+
+/// The number the bar with the cursor would get next: one more than the ending right before it.
+pub fn next_ending(score: &Score, cursor: &Cursor) -> u8 {
+    let bar = cursor_bar(score, cursor);
+    let follows = |staff: &Staff| Some(preceding_ending(&staff.items, bar)?.0.last() + 1);
+    score.staves.iter().find_map(follows).map_or(1, |n| n.min(8))
+}
+
+/// The ending that one starting in `bar` would follow, and whether a repeat sign closes it.
+fn preceding_ending(items: &[StaffItem], bar: usize) -> Option<(EndingPasses, bool)> {
+    let opening = bar_start(items, bar)?.checked_sub(1)?;
+    let closed = match items[opening] {
+        StaffItem::Barline(BarlineType::Single) => false,
+        StaffItem::Barline(BarlineType::RepeatEnd) => true,
+        _ => return None,
+    };
+    let mut bars = 1;
+    for item in items[..opening].iter().rev() {
+        match item {
+            // Past its first bar, an open 2nd ending is taken for the last one.
+            StaffItem::Ending(passes) => {
+                return (closed || bars == 1 || passes.includes(1)).then_some((*passes, closed))
+            }
+            StaffItem::Barline(BarlineType::Single) => bars += 1,
+            StaffItem::Barline(_) => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Sets the ending of the bar with the cursor, or removes it when `passes` is empty. It goes on
+/// the top staff, unless others have one there already. An ending that follows another also gets
+/// the repeat sign that has to stand between them.
+pub fn set_ending(score: &mut Score, cursor: &mut Cursor, mut passes: EndingPasses) {
+    let bar = cursor_bar(score, cursor);
+    let has_one = |staff: &Staff| ending_in_bar(staff, bar).is_some();
+    let mut targets: Vec<usize> =
+        (0..score.staves.len()).filter(|&i| has_one(&score.staves[i])).collect();
+    if targets.is_empty() {
+        targets.extend(score.staves.iter().position(|s| bar_start(&s.items, bar).is_some()));
+    }
+    let remove = passes.is_empty();
+    if !remove {
+        passes.after_jump = ending_at(score, cursor).is_some_and(|e| e.after_jump);
+        let open = |staff: &Staff| preceding_ending(&staff.items, bar).is_some_and(|(_, closed)| !closed);
+        if !passes.includes(1) && score.staves.iter().any(open) {
+            set_barlines(score, bar - 1, BarlineType::RepeatEnd);
+        }
+    }
+    for staff in targets {
+        let items = &score.staves[staff].items;
+        if let Some(start) = bar_start(items, bar) {
+            let end = markings_end(items, start);
+            Lane::new(score, cursor, staff).set(start, end, StaffItem::Ending(passes), remove);
+        }
+    }
+}
+
+/// Changes the barline that ends a bar on every staff that has it, to keep repeats in step.
+fn set_barlines(score: &mut Score, bar: usize, kind: BarlineType) {
+    for staff in &mut score.staves {
+        let index = barlines(&staff.items).nth(bar);
+        if let Some(i) = index {
+            staff.items[i] = StaffItem::Barline(kind);
+        }
+    }
+}
+
+/// Turns the barline under the cursor, or the one right before it, into the next kind. Returns
+/// whether there was one.
+pub fn cycle_barline(score: &mut Score, cursor: &Cursor) -> bool {
+    let items = &score.staves[cursor.staff_index].items;
+    let candidates = [Some(cursor.item_index), cursor.item_index.checked_sub(1)];
+    let found = candidates.into_iter().flatten().find_map(|i| match items.get(i) {
+        Some(StaffItem::Barline(kind)) => Some((i, *kind)),
+        _ => None,
+    });
+    let Some((index, kind)) = found else {
+        return false;
+    };
+    let next = match kind {
+        BarlineType::Single => BarlineType::RepeatStart,
+        BarlineType::RepeatStart => BarlineType::RepeatEnd,
+        BarlineType::RepeatEnd => BarlineType::Double,
+        BarlineType::Double => BarlineType::Final,
+        BarlineType::Final => BarlineType::Single,
+    };
+    let bar = barlines(&items[..index]).count();
+    set_barlines(score, bar, next);
+    true
+}
+
+/// The kind for a barline entered at the cursor. When it adds a bar at the end of a staff, it
+/// matches what the other staves have there, so that repeats set earlier hold for all.
+pub fn new_barline(score: &Score, cursor: &Cursor) -> BarlineType {
+    let own = &score.staves[cursor.staff_index].items;
+    let bar = cursor_bar(score, cursor);
+    if barlines(own).count() > bar {
+        return BarlineType::Single;
+    }
+    let others = score.staves.iter().filter_map(|staff| {
+        match staff.items[barlines(&staff.items).nth(bar)?] {
+            StaffItem::Barline(kind) => Some(kind),
+            _ => None,
+        }
+    });
+    let mut special = others.filter(|kind| *kind != BarlineType::Single);
+    special.next().unwrap_or(BarlineType::Single)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Duration, Score};
+    use crate::model::Duration;
 
     /// Builds items from a sketch: letters are rests, `|` a barline, `[` and `]` start and end a
     /// repeat, `!` a double barline, and `1`, `2`, ... an ending, `12` one for two passes.
@@ -345,5 +490,70 @@ mod tests {
             .collect();
         assert_eq!(spans, [(2, 6, true, "1, 2.".to_string()), (7, 9, false, "3.".to_string())]);
         assert_eq!(ending_spans(&items("1a"))[0].end, 2);
+    }
+
+    /// A score from one sketch per staff, with the cursor at the end of the first.
+    fn score(sketches: &[&str]) -> (Score, Cursor) {
+        let mut score = Score::new_starter();
+        for (staff, sketch) in score.staves.iter_mut().zip(sketches) {
+            staff.items = items(sketch);
+        }
+        let item_index = score.staves[0].items.len();
+        (score, Cursor { staff_index: 0, item_index, pos: 0 })
+    }
+
+    #[test]
+    fn suggests_the_next_number() {
+        let next = |sketch: &str| {
+            let (score, cursor) = score(&[sketch, ""]);
+            next_ending(&score, &cursor)
+        };
+        assert_eq!(next("a"), 1);
+        assert_eq!(next("a|b|"), 1);
+        assert_eq!(next("a|1b]"), 2);
+        assert_eq!(next("a|1b|c|"), 2);
+        assert_eq!(next("a|12b]"), 3);
+        assert_eq!(next("a|1b]2c|"), 3);
+        assert_eq!(next("a|1b]2c|d|"), 1); // new music after the last ending
+        assert_eq!(next("a|1b]2c!"), 1);
+        assert_eq!(next("a|1b]c]"), 1);
+    }
+
+    #[test]
+    fn a_second_ending_adds_the_repeat_sign_on_all_staves() {
+        let (mut score, mut cursor) = score(&["a|b|", "e|f|"]);
+        cursor.item_index = 3; // in bar 2
+        set_ending(&mut score, &mut cursor, EndingPasses::from_numbers([1]));
+        assert_eq!(cursor.item_index, 4); // still on the same item
+        assert_eq!(score.staves[0].items, items("a|1b|"));
+        cursor.item_index = 5;
+        set_ending(&mut score, &mut cursor, EndingPasses::from_numbers([2]));
+        assert_eq!(score.staves[0].items, items("a|1b]2"));
+        assert_eq!(score.staves[1].items, items("e|f]"));
+        assert_eq!(ending_at(&score, &cursor).unwrap().list(), "2");
+
+        // Changing it replaces it, and nothing takes it away
+        set_ending(&mut score, &mut cursor, EndingPasses::from_numbers([2, 3]));
+        assert_eq!(score.staves[0].items, items("a|1b]23"));
+        set_ending(&mut score, &mut cursor, EndingPasses::default());
+        assert_eq!(score.staves[0].items, items("a|1b]"));
+        assert_eq!(cursor.item_index, 5);
+    }
+
+    #[test]
+    fn barlines_change_on_all_staves_and_new_ones_match() {
+        let (mut score, mut cursor) = score(&["a|", "e|"]);
+        for expected in ["a[", "a]", "a!"] {
+            assert!(cycle_barline(&mut score, &cursor));
+            assert_eq!(score.staves[0].items, items(expected));
+        }
+        assert_eq!(score.staves[1].items, items("e!"));
+        cursor.item_index = 0;
+        assert!(!cycle_barline(&mut score, &cursor));
+
+        cursor = Cursor { staff_index: 1, item_index: 1, pos: 0 };
+        assert_eq!(new_barline(&score, &cursor), BarlineType::Single); // splits a bar
+        score.staves[1].items.pop();
+        assert_eq!(new_barline(&score, &cursor), BarlineType::Double);
     }
 }

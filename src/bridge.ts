@@ -87,6 +87,7 @@ function fallbackNoticeFrame(): EditorFrame {
       height: 300,
       staff_space: 12,
       bar_warnings: [],
+      lyric_field: null,
       primitives: [
         {
           type: "Text",
@@ -123,6 +124,7 @@ function fallbackNoticeFrame(): EditorFrame {
       duration_label: "Quarter",
       dots: 0,
       triplet: false,
+      grace: false,
       accidental: null,
       accidental_label: "",
       tie: false,
@@ -135,6 +137,8 @@ function fallbackNoticeFrame(): EditorFrame {
       time_numerator: 4,
       time_denominator: 4,
       tempo_bpm: 120,
+      ending: null,
+      next_ending: 1,
       notice: null,
       dirty: false,
       can_undo: false,

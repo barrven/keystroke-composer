@@ -176,11 +176,12 @@ fn last_time(items: &[StaffItem]) -> Option<(u8, u8)> {
 /// Order of markings that stand at the same place. `None` for anything else.
 fn marking_rank(item: &StaffItem) -> Option<u8> {
     match item {
-        StaffItem::Clef(_) => Some(0),
-        StaffItem::KeySignature(_) => Some(1),
-        StaffItem::TimeSignature { .. } => Some(2),
-        StaffItem::Tempo(_) => Some(3),
-        StaffItem::Dynamic(_) | StaffItem::Text(_) => Some(4),
+        StaffItem::Ending(_) => Some(0),
+        StaffItem::Clef(_) => Some(1),
+        StaffItem::KeySignature(_) => Some(2),
+        StaffItem::TimeSignature { .. } => Some(3),
+        StaffItem::Tempo(_) => Some(4),
+        StaffItem::Dynamic(_) | StaffItem::Text(_) => Some(5),
         _ => None,
     }
 }
@@ -190,7 +191,7 @@ fn markings_start(items: &[StaffItem], at: usize) -> usize {
     at - run.count()
 }
 
-fn markings_end(items: &[StaffItem], at: usize) -> usize {
+pub(crate) fn markings_end(items: &[StaffItem], at: usize) -> usize {
     let run = items[at..].iter().take_while(|i| marking_rank(i).is_some());
     at + run.count()
 }
@@ -201,13 +202,13 @@ fn tick_at(items: &[StaffItem], index: usize) -> u32 {
 }
 
 /// Edits one staff's items while keeping the cursor on the item it was on.
-struct Lane<'a> {
+pub(crate) struct Lane<'a> {
     items: &'a mut Vec<StaffItem>,
     cursor: Option<&'a mut usize>,
 }
 
 impl<'a> Lane<'a> {
-    fn new(score: &'a mut Score, cursor: &'a mut Cursor, staff: usize) -> Self {
+    pub(crate) fn new(score: &'a mut Score, cursor: &'a mut Cursor, staff: usize) -> Self {
         Self {
             items: &mut score.staves[staff].items,
             cursor: (cursor.staff_index == staff).then_some(&mut cursor.item_index),
@@ -230,7 +231,7 @@ impl<'a> Lane<'a> {
 
     /// Puts `item` among the markings in `start..end`, replacing those of its kind, or only
     /// removes them when `redundant`.
-    fn set(&mut self, start: usize, mut end: usize, item: StaffItem, redundant: bool) {
+    pub(crate) fn set(&mut self, start: usize, mut end: usize, item: StaffItem, redundant: bool) {
         let rank = marking_rank(&item);
         let same_kind = |i: &StaffItem| marking_rank(i) == rank;
         let keep = (start..end)

@@ -25,7 +25,7 @@ pub const MAX_VERSES: usize = 32;
 
 /// About 8 pt on paper, where a staff is 7 mm high.
 const TEXT_SIZE: f32 = 20.0;
-const VERSE_GAP: f32 = 23.0;
+pub(crate) const VERSE_GAP: f32 = 23.0;
 /// Room between two words, and between two syllables with a hyphen.
 const WORD_GAP: f32 = 7.0;
 const HYPHEN_GAP: f32 = 11.0;

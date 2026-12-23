@@ -13,12 +13,13 @@ export type KeyAction =
   | { kind: "mute" }
   | { kind: "solo" }
   | { kind: "signature"; which: SignatureKind }
+  | { kind: "ending" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
 
 /**
  * NoteWorthy-style single-keystroke bindings.
- * Note: `3` selects Quarter duration; `t` toggles Triplet and `Shift+T` sets the tempo.
+ * Note: `6` again after a 32nd selects a 64th; `3` selects Quarter duration; `t` toggles Triplet and `Shift+T` sets the tempo.
  */
 export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   const ctrl = e.ctrlKey || e.metaKey;
@@ -78,7 +79,7 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case " ":
       return { kind: "editor", cmd: { action: "InsertRest" } };
     case "Tab":
-      return { kind: "editor", cmd: { action: "InsertBarline" } };
+      return { kind: "editor", cmd: { action: e.shiftKey ? "CycleBarline" : "InsertBarline" } };
     case "Backspace":
       return { kind: "editor", cmd: { action: "DeleteBefore" } };
     case "Delete":
@@ -94,7 +95,7 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "5":
       return { kind: "editor", cmd: { action: "SetDurationBase", base: "Sixteenth" } };
     case "6":
-      return { kind: "editor", cmd: { action: "SetDurationBase", base: "ThirtySecond" } };
+      return { kind: "editor", cmd: { action: "ToggleShortest" } };
     case ".":
       return { kind: "editor", cmd: { action: "ToggleDot" } };
     case "t":
@@ -102,6 +103,15 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       // Shift is checked on its own, so Caps Lock doesn't turn T into Shift+T.
       if (e.shiftKey) return { kind: "signature", which: "tempo" };
       return { kind: "editor", cmd: { action: "ToggleTriplet" } };
+    case "g":
+    case "G":
+      return { kind: "editor", cmd: { action: "ToggleGrace" } };
+    case "l":
+    case "L":
+      return { kind: "editor", cmd: { action: "StartLyrics" } };
+    case "e":
+    case "E":
+      return { kind: "ending" };
     case "c":
     case "C":
       return { kind: "signature", which: "clef" };

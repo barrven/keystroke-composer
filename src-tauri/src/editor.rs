@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::document::LoadedDocument;
+use crate::endings::{self, EndingPasses};
+use crate::lyric_entry::{self, LyricMove};
 use crate::mixer;
 use crate::model::{
-    active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
-    Duration, DurationBase, NoteEvent, Score, StaffItem,
+    active_clef_at, pitch_name, Accidental, Articulations, BeamMode, ClefType, Duration,
+    DurationBase, NoteEvent, Score, StaffItem,
 };
 use crate::signatures::{self, SignatureChange};
 
@@ -24,6 +26,8 @@ pub struct Cursor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct EntryState {
     pub duration: Duration,
+    /// Notes go in as grace notes, with a duration of their own. See `ToggleGrace`.
+    pub grace: bool,
     pub accidental: Option<Accidental>,
     pub tie: bool,
     pub slur: bool,
@@ -45,6 +49,7 @@ pub struct StatusSnapshot {
     pub duration_label: String,
     pub dots: u8,
     pub triplet: bool,
+    pub grace: bool,
     pub accidental: Option<Accidental>,
     pub accidental_label: String,
     pub tie: bool,
@@ -58,6 +63,10 @@ pub struct StatusSnapshot {
     pub time_numerator: u8,
     pub time_denominator: u8,
     pub tempo_bpm: u16,
+    /// Numbers of the ending that starts in this bar, as `1, 2`.
+    pub ending: Option<String>,
+    /// The number a new ending here would most likely have.
+    pub next_ending: u8,
     /// Something the user should know about the last command.
     pub notice: Option<String>,
     pub dirty: bool,
@@ -84,6 +93,10 @@ pub enum EditorCommand {
     DeleteBefore,
     DeleteAt,
     SetDurationBase { base: DurationBase },
+    /// A 32nd, or a 64th when it already is a 32nd.
+    ToggleShortest,
+    /// Switches between normal and grace notes, each keeping its own duration.
+    ToggleGrace,
     ToggleDot,
     ToggleDoubleDot,
     ToggleTriplet,
@@ -94,6 +107,16 @@ pub enum EditorCommand {
     ToggleStaccato,
     ToggleAccent,
     ToggleTenuto,
+    /// Starts typing words under the notes. Ends with any command that isn't about lyrics.
+    StartLyrics,
+    /// Text as typed or pasted; see `lyric_entry.rs`.
+    TypeLyrics { text: String },
+    /// Keeps `text` on the current note, unless it wasn't changed, and moves on.
+    LeaveLyric { text: Option<String>, to: LyricMove },
+    /// Changes the barline at the cursor to a repeat sign, double or final barline.
+    CycleBarline,
+    /// 1st, 2nd, ... ending from the cursor's bar on; no numbers removes it.
+    SetEnding { numbers: Vec<u8> },
     SetBeamMode { mode: BeamMode },
     CycleBeamMode,
     /// Chooses what a staff plays with. The program is ignored for drums.
@@ -123,6 +146,10 @@ impl EditorCommand {
                 | EditorCommand::DeleteBefore
                 | EditorCommand::DeleteAt
                 | EditorCommand::SetSignature { .. }
+                | EditorCommand::TypeLyrics { .. }
+                | EditorCommand::LeaveLyric { .. }
+                | EditorCommand::CycleBarline
+                | EditorCommand::SetEnding { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
                 | EditorCommand::NewScore
@@ -140,6 +167,10 @@ pub struct EditorState {
     pub score: Score,
     pub cursor: Cursor,
     pub entry: EntryState,
+    /// Verse whose words are being typed under the note at the cursor.
+    pub lyric_verse: Option<u8>,
+    /// The duration to go back to when grace notes are switched on or off.
+    other_duration: Duration,
     pub dirty: bool,
     pub file_path: Option<String>,
     /// What the file at `file_path` has that the score could not keep.
@@ -167,6 +198,8 @@ impl EditorState {
                 pos: 0,
             },
             entry: EntryState::default(),
+            lyric_verse: None,
+            other_duration: Duration { base: DurationBase::Eighth, ..Duration::default() },
             dirty: false,
             file_path: None,
             unsupported: Vec::new(),
@@ -186,6 +219,7 @@ impl EditorState {
         };
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.lyric_verse = None;
         self.dirty = false;
         self.file_path = file_path;
         self.unsupported.clear();
@@ -239,6 +273,7 @@ impl EditorState {
             duration_label: self.entry.duration.base.label().to_string(),
             dots: self.entry.duration.dots,
             triplet: self.entry.duration.triplet,
+            grace: self.entry.grace,
             accidental: self.entry.accidental,
             accidental_label,
             tie: self.entry.tie,
@@ -251,6 +286,8 @@ impl EditorState {
             time_numerator: in_effect.time.0,
             time_denominator: in_effect.time.1,
             tempo_bpm: in_effect.bpm,
+            ending: endings::ending_at(&self.score, &self.cursor).map(|e| e.list()),
+            next_ending: endings::next_ending(&self.score, &self.cursor),
             notice: self.notice.clone(),
             dirty: self.dirty,
             can_undo: !self.undo_stack.is_empty(),
@@ -260,6 +297,15 @@ impl EditorState {
 
     pub fn apply(&mut self, cmd: EditorCommand) {
         self.notice = None;
+        let about_lyrics = matches!(
+            cmd,
+            EditorCommand::TypeLyrics { .. }
+                | EditorCommand::LeaveLyric { .. }
+                | EditorCommand::Undo
+                | EditorCommand::Redo
+        );
+        let lyric_verse = self.lyric_verse.filter(|_| about_lyrics);
+        self.lyric_verse = lyric_verse;
         match cmd {
             EditorCommand::MoveUp => {
                 self.cursor.pos = (self.cursor.pos + 1).clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
@@ -333,6 +379,9 @@ impl EditorState {
                 if let Some(idx) = target_idx {
                     new_note.beam = staff.items[idx].beam_mode();
                     new_note.grace = staff.items[idx].is_grace();
+                    if new_note.grace != self.entry.grace {
+                        new_note.duration = staff.items[idx].notes()[0].duration;
+                    }
                     match staff.items.get_mut(idx) {
                         Some(StaffItem::Note(existing)) => {
                             let mut notes = vec![existing.clone()];
@@ -361,6 +410,9 @@ impl EditorState {
             }
             EditorCommand::InsertRest => {
                 self.push_undo();
+                if self.entry.grace {
+                    self.toggle_grace(); // a rest can't be a grace note
+                }
                 let staff = &mut self.score.staves[self.cursor.staff_index];
                 staff
                     .items
@@ -370,11 +422,9 @@ impl EditorState {
             }
             EditorCommand::InsertBarline => {
                 self.push_undo();
+                let kind = endings::new_barline(&self.score, &self.cursor);
                 let staff = &mut self.score.staves[self.cursor.staff_index];
-                staff.items.insert(
-                    self.cursor.item_index,
-                    StaffItem::Barline(BarlineType::Single),
-                );
+                staff.items.insert(self.cursor.item_index, StaffItem::Barline(kind));
                 self.cursor.item_index += 1;
                 self.dirty = true;
             }
@@ -403,6 +453,13 @@ impl EditorState {
             EditorCommand::SetDurationBase { base } => {
                 self.entry.duration.base = base;
             }
+            EditorCommand::ToggleShortest => {
+                self.entry.duration.base = match self.entry.duration.base {
+                    DurationBase::ThirtySecond => DurationBase::SixtyFourth,
+                    _ => DurationBase::ThirtySecond,
+                };
+            }
+            EditorCommand::ToggleGrace => self.toggle_grace(),
             EditorCommand::ToggleDot => {
                 self.entry.duration.dots = if self.entry.duration.dots == 1 { 0 } else { 1 };
             }
@@ -440,6 +497,52 @@ impl EditorState {
             }
             EditorCommand::ToggleTenuto => {
                 self.entry.articulations.tenuto = !self.entry.articulations.tenuto;
+            }
+            EditorCommand::StartLyrics => {
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                match lyric_entry::start(items, self.cursor.item_index) {
+                    Some(at) => {
+                        self.cursor.item_index = at;
+                        self.lyric_verse = Some(0);
+                    }
+                    None => self.notice = Some("Enter some notes first, then type their words".into()),
+                }
+            }
+            EditorCommand::TypeLyrics { text } => {
+                let Some(verse) = lyric_verse else { return };
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                let (at, left_over) =
+                    lyric_entry::type_text(items, self.cursor.item_index, verse, &text);
+                self.cursor.item_index = at;
+                if left_over > 0 {
+                    let count = if left_over == 1 { "1 syllable".into() } else { format!("{left_over} syllables") };
+                    self.notice = Some(format!("No more notes for the last {count}"));
+                }
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::LeaveLyric { text, to } => {
+                let Some(verse) = lyric_verse else { return };
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                let (at, verse) =
+                    lyric_entry::leave(items, self.cursor.item_index, verse, text.as_deref(), to);
+                self.cursor.item_index = at;
+                self.lyric_verse = (to != LyricMove::Done).then_some(verse);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::CycleBarline => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                if !endings::cycle_barline(&mut self.score, &self.cursor) {
+                    self.notice = Some("Put the cursor on a barline, or right after one".into());
+                }
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::SetEnding { numbers } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let passes = EndingPasses::from_numbers(numbers);
+                endings::set_ending(&mut self.score, &mut self.cursor, passes);
+                self.edited_from(score, cursor);
             }
             EditorCommand::SetBeamMode { mode } => self.set_beam_mode(mode),
             EditorCommand::CycleBeamMode => {
@@ -522,6 +625,7 @@ impl EditorState {
             tie: self.entry.tie,
             slur: self.entry.slur,
             articulations: self.entry.articulations,
+            grace: self.entry.grace,
             ..NoteEvent::default()
         }
     }
@@ -575,6 +679,11 @@ impl EditorState {
         self.dirty = true;
     }
 
+    fn toggle_grace(&mut self) {
+        self.entry.grace = !self.entry.grace;
+        std::mem::swap(&mut self.entry.duration, &mut self.other_duration);
+    }
+
     /// Clear per-note accidental/tie flags after insertion while preserving duration and dots.
     fn clear_one_shot_modifiers(&mut self) {
         self.entry.accidental = None;
@@ -588,13 +697,22 @@ impl EditorState {
     }
 
     fn push_undo(&mut self) {
+        self.push_undo_from(self.score.clone(), self.cursor);
+    }
+
+    /// Records an edit already made to a score that was `score`, if it changed anything.
+    fn edited_from(&mut self, score: Score, cursor: Cursor) {
+        if score != self.score {
+            self.push_undo_from(score, cursor);
+            self.dirty = true;
+        }
+    }
+
+    fn push_undo_from(&mut self, score: Score, cursor: Cursor) {
         if self.undo_stack.len() >= MAX_UNDO_DEPTH {
             self.undo_stack.remove(0);
         }
-        self.undo_stack.push(UndoSnapshot {
-            score: self.score.clone(),
-            cursor: self.cursor,
-        });
+        self.undo_stack.push(UndoSnapshot { score, cursor });
         self.redo_stack.clear();
     }
 }
@@ -774,5 +892,73 @@ mod tests {
         });
         assert!(ed.dirty);
         assert_eq!(ed.file_path, None);
+    }
+
+    #[test]
+    fn grace_notes_have_their_own_duration() {
+        let mut ed = EditorState::new();
+        let start = ed.score.staves[0].items.len();
+        ed.apply(EditorCommand::SetDurationBase { base: DurationBase::Half });
+        ed.apply(EditorCommand::ToggleGrace);
+        ed.apply(EditorCommand::SetDurationBase { base: DurationBase::Sixteenth });
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::ToggleGrace);
+        ed.apply(EditorCommand::InsertNote);
+        // Stacking onto a grace note follows it, whatever is set for the next note.
+        ed.apply(EditorCommand::MoveUp);
+        ed.cursor.item_index = start;
+        ed.apply(EditorCommand::AddChordNote);
+        let items = &ed.score.staves[0].items;
+        assert!(items[start].notes().len() == 2 && items[start].is_grace());
+        for note in items[start].notes() {
+            assert_eq!(note.duration.base, DurationBase::Sixteenth);
+            assert!(note.grace);
+        }
+        assert!(!items[start + 1].is_grace());
+        assert_eq!(items[start + 1].notes()[0].duration.base, DurationBase::Half);
+
+        ed.apply(EditorCommand::ToggleGrace);
+        ed.cursor.item_index = start + 2;
+        ed.apply(EditorCommand::InsertRest);
+        assert!(!ed.entry.grace);
+        assert!(matches!(ed.score.staves[0].items[start + 2], StaffItem::Rest(d) if d.base == DurationBase::Half));
+    }
+
+    #[test]
+    fn pressing_the_shortest_duration_again_gives_64ths() {
+        let mut ed = EditorState::new();
+        for base in [DurationBase::ThirtySecond, DurationBase::SixtyFourth, DurationBase::ThirtySecond] {
+            ed.apply(EditorCommand::ToggleShortest);
+            assert_eq!(ed.entry.duration.base, base);
+        }
+    }
+
+    #[test]
+    fn typing_lyrics_can_be_undone_in_place() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::StartLyrics);
+        assert!(ed.lyric_verse.is_none() && ed.status().notice.is_some());
+        let start = ed.cursor.item_index;
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::InsertNote);
+        ed.dirty = false;
+
+        ed.apply(EditorCommand::StartLyrics);
+        assert_eq!((ed.lyric_verse, ed.cursor.item_index), (Some(0), start));
+        assert!(!ed.dirty);
+        ed.apply(EditorCommand::TypeLyrics { text: "A-".into() });
+        assert_eq!(ed.cursor.item_index, start + 1);
+        assert!(ed.dirty);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!((ed.lyric_verse, ed.cursor.item_index), (Some(0), start));
+        assert!(ed.score.staves[0].items[start].lyrics().is_empty());
+
+        ed.apply(EditorCommand::LeaveLyric { text: Some("la".into()), to: LyricMove::Done });
+        assert_eq!(ed.lyric_verse, None);
+        assert_eq!(ed.score.staves[0].items[start].lyrics()[0].text, "la");
+        // Any other command ends typing too.
+        ed.apply(EditorCommand::StartLyrics);
+        ed.apply(EditorCommand::MoveRight);
+        assert_eq!(ed.lyric_verse, None);
     }
 }
