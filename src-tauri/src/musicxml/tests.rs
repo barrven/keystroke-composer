@@ -4,7 +4,7 @@ use crate::lyrics::Lyric;
 use crate::model::*;
 
 /// Small deterministic generator, so a failing score can be reproduced from its seed.
-struct Rng(u64);
+pub(crate) struct Rng(pub(crate) u64);
 
 impl Rng {
     fn below(&mut self, n: usize) -> usize {
@@ -114,7 +114,7 @@ impl Rng {
         }
     }
 
-    fn score(&mut self) -> Score {
+    pub(crate) fn score(&mut self) -> Score {
         let mut score = Score::new_starter();
         score.metadata.title = self.pick(&["", "Étude <1> & \"2\"", "  spaced  "]).to_string();
         score.metadata.composer = self.pick(&["", "A. Composer"]).to_string();

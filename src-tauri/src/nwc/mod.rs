@@ -1,4 +1,4 @@
-//! NoteWorthy Composer import (`.nwctxt` and `.nwc`).
+//! NoteWorthy Composer import (`.nwctxt` and `.nwc`) and export (`.nwctxt`, see `export`).
 //!
 //! Every variant is first turned into the same list of [`records::Record`]s, using the names and
 //! value syntax of the `.nwctxt` format, and `convert` then builds a `Score` from them:
@@ -11,6 +11,7 @@
 
 mod binary;
 mod convert;
+mod export;
 mod records;
 mod text;
 
@@ -20,6 +21,8 @@ use std::io::Read;
 use flate2::read::ZlibDecoder;
 
 use crate::model::Score;
+
+pub use export::{export_nwctxt, NwcExport};
 
 const COMPRESSED_MAGIC: &[u8] = b"[NWZ]\0";
 const TEXT_MAGIC: &[u8] = b"!NoteWorthyComposer";

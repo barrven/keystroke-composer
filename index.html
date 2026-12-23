@@ -127,7 +127,7 @@
             <path d="M4.5 9.5h7v4h-7Z" />
           </svg>
         </button>
-        <button id="btn-pdf" class="kc-btn" type="button" title="Export as PDF (Ctrl+Shift+P)">PDF</button>
+        <button id="btn-export" class="kc-btn" type="button" popovertarget="panel-export" title="Export as PDF, NoteWorthy or MIDI (Ctrl+E)">Export</button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -248,6 +248,24 @@
       <div class="kc-place kc-segmented" role="group" aria-label="Where to change it">
         <button class="kc-seg-item" type="button" data-place="cursor" aria-pressed="true">From the cursor</button>
         <button class="kc-seg-item" type="button" data-place="start" aria-pressed="false">Start of score</button>
+      </div>
+    </div>
+
+    <!-- Export panel, run by src/export.ts -->
+    <div id="panel-export" class="kc-panel" popover tabindex="-1" aria-label="Export">
+      <div class="kc-export-choices">
+        <button class="kc-choice" type="button" data-export="pdf" data-key="p" autofocus>
+          <span><kbd class="kc-kbd">P</kbd> PDF</span>
+          <span>Pages to print or send</span>
+        </button>
+        <button class="kc-choice" type="button" data-export="NoteWorthy" data-key="n">
+          <span><kbd class="kc-kbd">N</kbd> NoteWorthy text</span>
+          <span>.nwctxt, opens in NoteWorthy Composer 2.75</span>
+        </button>
+        <button class="kc-choice" type="button" data-export="Midi" data-key="m">
+          <span><kbd class="kc-kbd">M</kbd> MIDI</span>
+          <span>.mid, sounds as it plays here</span>
+        </button>
       </div>
     </div>
 

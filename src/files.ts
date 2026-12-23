@@ -3,13 +3,14 @@ import { message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   applyCommand,
   exportPdf,
+  exportScore,
   isTauriRuntime,
   openScore,
   printLayout,
   saveScore,
 } from "./bridge";
 import { clearPrintView, preparePrintView } from "./print";
-import type { EditorFrame, MusicFontId, PaperSize } from "./types";
+import type { EditorFrame, ExportFormat, MusicFontId, PaperSize } from "./types";
 
 /** The first filter is the default. Rust picks the format from the extension. */
 const SAVE_FILTERS = [
@@ -20,6 +21,10 @@ const SAVE_FILTERS = [
 const OPEN_FILTERS = [
   { name: "Scores", extensions: ["musicxml", "xml", "mxl", "nwc", "nwctxt", "ksc"] },
 ];
+const EXPORTS: Record<ExportFormat, { name: string; extension: string }> = {
+  NoteWorthy: { name: "NoteWorthy text", extension: "nwctxt" },
+  Midi: { name: "MIDI", extension: "mid" },
+};
 /** Longest list a message box can show without outgrowing small screens. */
 const MAX_LISTED = 15;
 
@@ -45,6 +50,8 @@ export function createFileActions(host: FileHost) {
   let busy = false;
   /** Name offered when the score has no file of its own yet. */
   let newName = NEW_SCORE_NAME;
+  /** The file the score was read from, whatever it is saved as since. */
+  let openedPath: string | null = null;
 
   async function run(action: () => Promise<void>): Promise<void> {
     if (busy) return;
@@ -63,6 +70,14 @@ export function createFileActions(host: FileHost) {
     } finally {
       busy = false;
     }
+  }
+
+  /** A name next to the score's own file, or one made from `title` when it has none. */
+  function exportName(title: string, extension: string): string {
+    const current = host.frame()?.file_path;
+    if (current) return current.replace(/(\.[^./\\]+)?$/, `.${extension}`);
+    const name = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").trim() || "Score";
+    return `${name}.${extension}`;
   }
 
   /** Returns whether the score was saved. */
@@ -128,6 +143,7 @@ export function createFileActions(host: FileHost) {
         host.update(await applyCommand({ action: "NewScore" }));
         host.showUnsupported("", []);
         newName = NEW_SCORE_NAME;
+        openedPath = null;
       }),
 
     open: () =>
@@ -138,6 +154,7 @@ export function createFileActions(host: FileHost) {
         const frame = await openScore(path);
         host.update(frame);
         newName = path.replace(/\.[^./\\]+$/, ".musicxml");
+        openedPath = path;
         host.toast(`Opened ${basename(path)}`);
         host.showUnsupported(basename(path), frame.unsupported);
       }),
@@ -154,11 +171,9 @@ export function createFileActions(host: FileHost) {
       run(async () => {
         const { paper, musicFont } = host.printSettings();
         const job = await printLayout(paper);
-        const current = host.frame()?.file_path;
-        const name = job.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").trim() || "Score";
         const path = await save({
           title: "Export as PDF",
-          defaultPath: current ? current.replace(/(\.[^./\\]+)?$/, ".pdf") : `${name}.pdf`,
+          defaultPath: exportName(job.title, "pdf"),
           filters: [{ name: "PDF", extensions: ["pdf"] }],
         });
         if (path === null) return;
@@ -168,6 +183,28 @@ export function createFileActions(host: FileHost) {
         } finally {
           clearPrintView();
         }
+      }),
+
+    exportAs: (format: ExportFormat) =>
+      run(async () => {
+        const { name, extension } = EXPORTS[format];
+        const path = await save({
+          title: `Export as ${name}`,
+          defaultPath: exportName(basename(newName).replace(/\.[^.]+$/, ""), extension),
+          filters: [{ name, extensions: [extension] }],
+        });
+        if (path === null) return;
+        if (openedPath !== null && path.toLowerCase() === openedPath.toLowerCase()) {
+          throw new Error(
+            `${basename(path)} is the file this score was opened from, and it can hold more than ` +
+              "an export does. Nothing was exported. Choose another name.",
+          );
+        }
+        const exported = await exportScore(path, format);
+        const notes = exported.differences.length
+          ? `. Different there: ${exported.differences.join("; ")}`
+          : "";
+        host.toast(`Exported to ${exported.path}${notes}`);
       }),
 
     close: () =>

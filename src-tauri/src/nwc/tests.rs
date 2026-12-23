@@ -298,6 +298,15 @@ fn samples() {
                         failures += 1;
                         println!("{}: CHANGED BY SAVING {:?}", path.display(), saved.unsupported);
                     }
+                    let again = import_nwc(export_nwctxt(&import.score).text.as_bytes()).unwrap().score;
+                    let sound = |score| {
+                        let events = crate::playback::build_timeline(score).events;
+                        events.iter().map(|e| (e.staff, e.key, e.velocity)).collect::<Vec<_>>()
+                    };
+                    if sound(&again) != sound(&import.score) {
+                        failures += 1;
+                        println!("{}: SOUNDS DIFFERENT AFTER EXPORT", path.display());
+                    }
                     let mut editor = crate::editor::EditorState::new();
                     editor.load_score(import.score, None);
                     crate::layout::build_layout(&editor);

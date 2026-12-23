@@ -679,9 +679,9 @@ button.kc-readout:focus-visible {
 }
 
 @media (max-width: 940px) {
-  /* Printing keeps its shortcuts, Ctrl+P and Ctrl+Shift+P. */
+  /* These keep their shortcuts, Ctrl+P and Ctrl+E. */
   #btn-print,
-  #btn-pdf {
+  #btn-export {
     display: none;
   }
 
@@ -730,6 +730,18 @@ button.kc-readout:focus-visible {
 .kc-choice span + span {
   font-size: 10.5px;
   color: var(--kc-text-muted);
+}
+.kc-export-choices {
+  display: grid;
+  gap: 4px;
+}
+.kc-export-choices .kc-choice {
+  justify-items: start;
+  gap: 3px;
+  padding: 8px 12px 8px 8px;
+}
+.kc-export-choices .kc-choice span + span {
+  padding-left: 26px;
 }
 .kc-choice:hover {
   background: var(--kc-bg-surface-hover);

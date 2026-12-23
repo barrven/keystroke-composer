@@ -29,9 +29,10 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Hand entry of lyrics (`L`, `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
   - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
+  - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
 - **Subtasks / Backlog:**
   - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
-  - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
+  - [ ] **Map imported NoteWorthy beams** to `BeamMode`; they become automatic
   - [ ] **Model gaps that imports lose** — two rhythms in one chord, D.C./D.S. playback, repeats played more than twice without endings, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Enter `ppp`–`fff` by hand** — they are drawn and played, but only come from imports
   - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
@@ -82,6 +83,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-23 | **A hairpin that leads to no dynamic changes the level by two steps, and it stays there** | One step (13 velocity) is hard to hear. |
 | 2026-12-23 | **Pasting inserts, like all entry, and staves are matched by bar and beat** | Consistent with the item stream. A staff too short for a paste on several staves gets rests, so the parts stay together. |
 | 2026-12-23 | **Opened scores start with the cursor at the beginning** | The view follows the cursor, so starting at the end would open a score on its last bar. |
+| 2026-12-23 | **NoteWorthy and MIDI are exports, not save formats** | Neither holds everything in a score, so the score keeps its own file and its unsaved changes. |
+| 2026-12-23 | **MIDI export is built from the playback `Timeline`** | The file then can't sound different from the app; whatever playback learns, the export gets too. |
 
 ## Learnings / Gotchas
 
@@ -94,6 +97,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **Lyrics and endings in binary `.nwc`** follow music21's description of the format; no real file with either was available to check.
 - **Staff spacing varies with lyrics:** take vertical positions from `StaffRows::new` on the whole score, not from `STAFF_GAP`.
 - **Tauri commands need `connect-src ipc: http://ipc.localhost`** in the CSP of `tauri.conf.json`; without it every first call fails and falls back to a slower path.
+- **NoteWorthy text export** is checked by importing it again, not in NoteWorthy itself. NoteWorthy stores beams and stems per note, wants endings on every staff, and sends a repeat without an opening sign back to the last opening sign, section bar or the beginning. `write_exports` in `nwc/export.rs` writes samples to try there.
 - **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
 - **Hearing the app without a sound card:** an ALSA `file` device over `null` in `~/.asoundrc` records what it plays. `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored` writes instrument samples as WAV.

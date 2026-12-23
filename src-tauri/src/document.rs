@@ -1,12 +1,15 @@
-//! Opening and saving score files. Picks the format from the file extension.
+//! Opening, saving and exporting score files. Picks the format from the file extension.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use crate::ksc;
+use crate::midi::export_midi;
 use crate::model::Score;
 use crate::musicxml::{export_musicxml, import_musicxml, pack_mxl, unpack_mxl};
-use crate::nwc::import_nwc;
+use crate::nwc::{export_nwctxt, import_nwc};
 
 /// Extension given to new scores, and to names typed without one.
 pub const DEFAULT_EXTENSION: &str = "musicxml";
@@ -16,7 +19,7 @@ enum Format {
     MusicXml,
     CompressedMusicXml,
     Ksc,
-    /// Read only: `.nwc` and `.nwctxt`.
+    /// `.nwc` and `.nwctxt`: opened, and exported as a copy, but never the score's own file.
     NoteWorthy,
 }
 
@@ -102,10 +105,55 @@ pub fn save_document(path: &str, score: &Score) -> Result<(), String> {
         Format::CompressedMusicXml => pack_mxl(&export_musicxml(score))?,
         Format::Ksc => ksc::serialize_ksc(score)?.into_bytes(),
         Format::NoteWorthy => {
-            return Err("NoteWorthy files can be opened but not saved; use .musicxml".to_string())
+            return Err("A score can't be saved as a NoteWorthy file; use Export for a copy".to_string())
         }
     };
     write_replacing(file, &bytes).map_err(|e| format!("Could not save the file: {e}"))
+}
+
+/// Formats for other programs. Exporting leaves the score's own file and unsaved changes alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum ExportFormat {
+    /// NoteWorthy's text format, `.nwctxt`.
+    NoteWorthy,
+    Midi,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Exported {
+    pub path: String,
+    /// Short phrases for what will be different in the other program.
+    pub differences: Vec<String>,
+}
+
+pub fn export_document(path: &str, score: &Score, format: ExportFormat) -> Result<Exported, String> {
+    let (extension, bytes, differences) = match format {
+        ExportFormat::NoteWorthy => {
+            let export = export_nwctxt(score);
+            ("nwctxt", export.text.into_bytes(), export.differences)
+        }
+        ExportFormat::Midi => ("mid", export_midi(score)?, Vec::new()),
+    };
+    let path = resolve_export_path(path, extension)?;
+    write_replacing(Path::new(&path), &bytes)
+        .map_err(|e| format!("Could not export the file: {e}"))?;
+    Ok(Exported { path, differences })
+}
+
+/// Adds `extension` to a name that lacks it. Refuses a changed name that is already taken, because
+/// the save dialog only asked about the original one.
+pub fn resolve_export_path(path: &str, extension: &str) -> Result<String, String> {
+    let has_extension = Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension));
+    if has_extension {
+        return Ok(path.to_string());
+    }
+    let resolved = format!("{path}.{extension}");
+    if Path::new(&resolved).exists() {
+        return Err(format!("{resolved} already exists, so nothing was exported"));
+    }
+    Ok(resolved)
 }
 
 /// Writes to a neighboring file first, so a failed save never damages the existing score.
@@ -172,6 +220,25 @@ mod tests {
         assert_eq!(loaded.save_path, None);
         assert!(save_document(&path, &loaded.score).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn exports_get_their_extension_and_never_replace_unasked() {
+        let dir = temp_dir("export");
+        let score = Score::new_starter();
+        let typed = dir.join("Op. 5").to_string_lossy().into_owned();
+        for (format, extension, start) in [
+            (ExportFormat::NoteWorthy, "nwctxt", &b"!NoteWorthyComposer(2.75)"[..]),
+            (ExportFormat::Midi, "mid", b"MThd"),
+        ] {
+            let exported = export_document(&typed, &score, format).unwrap();
+            assert_eq!(exported.path, format!("{typed}.{extension}"));
+            assert!(fs::read(&exported.path).unwrap().starts_with(start));
+            assert!(export_document(&typed, &score, format).is_err());
+            // Picking the full name is a choice to replace it.
+            assert!(export_document(&exported.path, &score, format).is_ok());
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
