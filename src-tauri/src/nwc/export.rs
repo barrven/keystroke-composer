@@ -66,6 +66,12 @@ pub fn export_nwctxt(score: &Score) -> NwcExport {
              ({longer_repeats})"
         ));
     }
+    if out.merged_marks > 0 {
+        differences.push(format!(
+            "chords whose notes carry three or more different sets of marks, now fewer ({})",
+            out.merged_marks
+        ));
+    }
     NwcExport { text: out.text, differences }
 }
 
@@ -119,6 +125,8 @@ fn repeats_from_further_back(items: &[StaffItem]) -> usize {
 #[derive(Default)]
 struct Writer {
     text: String,
+    /// Chords with more different marks on their notes than there is room for.
+    merged_marks: usize,
 }
 
 /// Everything about one note, chord or rest that depends on the items around it.
@@ -314,27 +322,67 @@ impl Writer {
             return;
         };
         // A chord shares one stem, so its first notehead sets the length.
-        let mut dur = duration_text(first.duration, context);
-        let any = |flag: fn(&NoteEvent) -> bool| notes.iter().any(flag);
-        for (set, name) in [
-            (any(|n| n.slur), "Slur"),
-            (any(|n| n.articulations.staccato), "Staccato"),
-            (any(|n| n.articulations.accent), "Accent"),
-            (any(|n| n.articulations.tenuto), "Tenuto"),
-            (first.grace, "Grace"),
-        ] {
-            if set {
-                dur.push(',');
-                dur.push_str(name);
-            }
+        let dur = duration_text(first.duration, context);
+        let dur = if first.grace { format!("{dur},Grace") } else { dur };
+        let text = |(marks, heads): &(Marks, Vec<&NoteEvent>)| {
+            let names = ["Slur", "Staccato", "Accent", "Tenuto"];
+            let set = names.iter().zip(marks).filter(|(_, set)| **set);
+            let marks: String = set.map(|(name, _)| format!(",{name}")).collect();
+            let heads: Vec<String> = heads.iter().map(|n| head_text(n)).collect();
+            (format!("{dur}{marks}"), heads.join(","))
+        };
+
+        let (mut groups, exact) = mark_groups(notes);
+        self.merged_marks += usize::from(!exact);
+        if let [lower, upper] = &groups[..] {
+            // The second part has its stem the other way, so the first one is on the stem's side.
+            let stem = context.stem.unwrap_or("Stem=Up");
+            let (first, second) = if stem == "Stem=Up" { (upper, lower) } else { (lower, upper) };
+            let ((dur, pos), (dur2, pos2)) = (text(first), text(second));
+            let options = options(&Context { stem: Some(stem), ..context.clone() });
+            self.line(&format!("|Chord|Dur:{dur}|Pos:{pos}{options}|Dur2:{dur2}|Pos2:{pos2}"));
+        } else if let Some(group) = groups.pop() {
+            let kind = if notes.len() == 1 { "Note" } else { "Chord" };
+            let (dur, pos) = text(&group);
+            self.line(&format!("|{kind}|Dur:{dur}|Pos:{pos}{}", options(context)));
         }
-        let mut heads: Vec<&NoteEvent> = notes.iter().collect();
-        heads.sort_by_key(|n| n.pos);
-        let heads: Vec<String> = heads.into_iter().map(head_text).collect();
-        let kind = if heads.len() == 1 { "Note" } else { "Chord" };
-        let pos = heads.join(",");
-        self.line(&format!("|{kind}|Dur:{dur}|Pos:{pos}{}", options(context)));
     }
+}
+
+/// Slur, staccato, accent and tenuto.
+type Marks = [bool; 4];
+
+/// The notes of a chord by the marks they carry, the group with the lowest note first. A chord
+/// has room for two sets of marks; with more, notes share marks and the result isn't exact.
+fn mark_groups(notes: &[NoteEvent]) -> (Vec<(Marks, Vec<&NoteEvent>)>, bool) {
+    let marks = |n: &NoteEvent| {
+        let a = n.articulations;
+        [n.slur, a.staccato, a.accent, a.tenuto]
+    };
+    let mut heads: Vec<&NoteEvent> = notes.iter().collect();
+    heads.sort_by_key(|n| n.pos);
+    let mut groups: Vec<(Marks, Vec<&NoteEvent>)> = Vec::new();
+    for &head in &heads {
+        match groups.iter_mut().find(|(m, _)| *m == marks(head)) {
+            Some((_, group)) => group.push(head),
+            None => groups.push((marks(head), vec![head])),
+        }
+    }
+    if groups.len() <= 2 {
+        return (groups, true);
+    }
+    // Slurs matter most: they also decide how long a note sounds and which notes get syllables.
+    let mut merged: Vec<(Marks, Vec<&NoteEvent>)> = Vec::new();
+    for head in heads {
+        match merged.iter_mut().find(|(m, _)| m[0] == head.slur) {
+            Some((all, group)) => {
+                all.iter_mut().zip(marks(head)).for_each(|(a, b)| *a |= b);
+                group.push(head);
+            }
+            None => merged.push((marks(head), vec![head])),
+        }
+    }
+    (merged, false)
 }
 
 fn head_text(note: &NoteEvent) -> String {
@@ -597,7 +645,7 @@ fn quote(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{BeamMode, DynamicMarking};
+    use crate::model::{Articulations, BeamMode, DynamicMarking};
     use crate::musicxml::tests::Rng;
     use crate::nwc::import_nwc;
     use crate::playback::build_timeline;
@@ -630,7 +678,7 @@ mod tests {
         score
     }
 
-    /// What NoteWorthy has no place for, removed: marks inside a chord, manual beam settings,
+    /// What NoteWorthy has no place for, removed: a third set of marks in a chord, manual beams,
     /// empty items, stray hairpin ends.
     fn plain(items: &[StaffItem]) -> Vec<StaffItem> {
         let mut out = Vec::new();
@@ -639,15 +687,14 @@ mod tests {
             item.set_beam_mode(BeamMode::Auto);
             match &mut item {
                 StaffItem::Chord(notes) => {
-                    let any = |f: fn(&NoteEvent) -> bool| notes.iter().any(f);
-                    let marks = crate::model::Articulations {
-                        staccato: any(|n| n.articulations.staccato),
-                        accent: any(|n| n.articulations.accent),
-                        tenuto: any(|n| n.articulations.tenuto),
-                    };
-                    let (slur, duration) = (any(|n| n.slur), notes[0].duration);
-                    for note in notes {
-                        (note.slur, note.duration, note.articulations) = (slur, duration, marks);
+                    let original = notes.clone();
+                    for (marks, group) in mark_groups(&original).0 {
+                        let [slur, staccato, accent, tenuto] = marks;
+                        for note in notes.iter_mut().filter(|n| group.iter().any(|g| g.pos == n.pos)) {
+                            note.duration = original[0].duration;
+                            note.slur = slur;
+                            note.articulations = Articulations { staccato, accent, tenuto };
+                        }
                     }
                 }
                 StaffItem::Text(text) => {
@@ -764,6 +811,24 @@ mod tests {
             }
         }
         assert!(compared > 2500 && with_wedges > 200, "{compared} {with_wedges}");
+    }
+
+    #[test]
+    fn chords_can_slur_only_some_of_their_notes() {
+        let note = |pos, slur| NoteEvent { pos, slur, ..Default::default() };
+        let chord = |notes: Vec<NoteEvent>| single(vec![StaffItem::Chord(notes)]);
+        let score = chord(vec![note(-2, false), note(0, true), note(4, true)]);
+        let export = export_nwctxt(&score);
+        let line = "|Chord|Dur:4th,Slur|Pos:0,4|Opts:Stem=Up|Dur2:4th|Pos2:-2\r\n";
+        assert!(export.text.contains(line), "{}", export.text);
+        assert!(export.differences.is_empty());
+        assert_eq!(reopen(&score).staves[0].items.last(), score.staves[0].items.last());
+
+        let mut notes = vec![note(-2, false), note(0, true), note(4, true)];
+        notes[2].articulations.accent = true;
+        let export = export_nwctxt(&chord(notes));
+        assert!(export.text.contains("|Dur:4th,Slur,Accent|Pos:0,4|"), "{}", export.text);
+        assert_eq!(export.differences.len(), 1);
     }
 
     #[test]
