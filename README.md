@@ -38,7 +38,8 @@ keystroke-composer/
 │   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
 │   ├── lyrics.ts                # Text field for typing lyrics on the score
 │   ├── endings.ts               # Ending panel
-│   ├── export.ts                # Export panel
+│   ├── file-menu.ts             # File menu
+│   ├── export.ts                # Export panel, opened from the File menu
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── viewport.ts              # Keeps the cursor in view
@@ -133,6 +134,7 @@ npm run tauri build
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
 | `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
+| `Alt+F` | File menu: new, open, save, print and export |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF (paper size is in Settings) |
@@ -149,7 +151,7 @@ Drag over notes to select them, on one staff or several, or hold `Shift` with th
 
 ## Exporting
 
-`Ctrl+E`, or **Export** in the toolbar, writes a copy for other programs. Your own file and unsaved changes stay as they are.
+`Ctrl+E`, or **File > Export**, writes a copy for other programs. Your own file and unsaved changes stay as they are.
 
 - **NoteWorthy text** (`.nwctxt`) is NoteWorthy Composer's text format, not its binary `.nwc`. It is written for version 2.75. Open it there and save it as `.nwc` if you like.
 - **MIDI** (`.mid`) has the notes as the app plays them, with repeats written out, and one track per staff. Mute and solo don't affect it.

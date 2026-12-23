@@ -16,6 +16,7 @@ import {
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { createEndingPanel } from "./endings";
 import { createExportPanel } from "./export";
+import { createFileMenu } from "./file-menu";
 import { basename, createFileActions } from "./files";
 import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
@@ -369,6 +370,11 @@ const exportPanel = createExportPanel({
   focusScore: () => canvas.focus(),
 });
 
+const fileMenu = createFileMenu({
+  run: (action) => void lyrics.finish().then(() => runAction(action, false)),
+  focusScore: () => canvas.focus(),
+});
+
 const lyrics = createLyricsField({
   update: updateUI,
   toast: showToast,
@@ -455,21 +461,6 @@ for (const btn of beamButtons) {
   });
 }
 
-document.getElementById("btn-open")!.addEventListener("click", () => {
-  void files.open();
-  canvas.focus();
-});
-
-document.getElementById("btn-save")!.addEventListener("click", () => {
-  void files.save(false);
-  canvas.focus();
-});
-
-document.getElementById("btn-print")!.addEventListener("click", () => {
-  void files.print();
-  canvas.focus();
-});
-
 elImportNoticeClose.addEventListener("click", () => {
   elImportNotice.classList.add("hidden");
   elImportNoticeClose.blur();
@@ -505,6 +496,7 @@ window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (elSettings.contains(e.target as Node)) return;
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
+  if (fileMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
   if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
     return;
@@ -534,6 +526,10 @@ window.addEventListener("keydown", (e) => {
 });
 
 function runAction(action: KeyAction, repeat: boolean): void {
+  if (action.kind === "fileMenu") {
+    if (!repeat) fileMenu.toggle();
+    return;
+  }
   if (action.kind === "save") {
     if (!repeat) void files.save(action.as);
     return;

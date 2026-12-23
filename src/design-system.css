@@ -679,12 +679,6 @@ button.kc-readout:focus-visible {
 }
 
 @media (max-width: 940px) {
-  /* These keep their shortcuts, Ctrl+P and Ctrl+E. */
-  #btn-print,
-  #btn-export {
-    display: none;
-  }
-
   #beam-control .kc-seg-item {
     padding: 0 3px;
   }
@@ -773,6 +767,58 @@ button.kc-readout:focus-visible {
 .kc-error {
   font-size: 11.5px;
   color: var(--kc-danger);
+}
+
+/* ---------- File Menu ---------- */
+#btn-file {
+  flex-shrink: 0;
+}
+.kc-btn .kc-chevron,
+.kc-menu-item .kc-chevron {
+  width: 10px;
+  height: 10px;
+  color: var(--kc-text-muted);
+}
+.kc-menu {
+  min-width: 210px;
+  padding: 5px;
+}
+.kc-menu:popover-open {
+  gap: 0;
+  justify-items: stretch;
+}
+.kc-menu-item {
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--kc-radius-sm);
+  background: transparent;
+  color: var(--kc-text);
+  font: 500 12.5px var(--kc-font-sans);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.kc-menu-item:hover,
+.kc-menu-item:focus,
+:root:has(#panel-export:popover-open) #menu-export {
+  outline: none;
+  background: var(--kc-bg-surface-hover);
+}
+.kc-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--kc-accent);
+}
+.kc-menu-keys {
+  margin-left: auto;
+  padding-left: 24px;
+  font-size: 11.5px;
+  color: var(--kc-text-muted);
+}
+.kc-menu-separator {
+  height: 1px;
+  margin: 5px 0;
+  background: var(--kc-border);
 }
 
 /* ---------- Mixer Panel ---------- */
