@@ -77,6 +77,7 @@ interface ScorePalette {
   accentBorder: string;
   accentGhost: string;
   playhead: string;
+  selection: string;
   warning: string;
 }
 
@@ -123,6 +124,7 @@ const PALETTES: Record<ThemeMode | "print", ScorePalette> = {
     accentBorder: "none",
     accentGhost: "none",
     playhead: "none",
+    selection: "none",
     warning: "none",
   },
   light: {
@@ -135,6 +137,7 @@ const PALETTES: Record<ThemeMode | "print", ScorePalette> = {
     accentBorder: "rgba(37, 99, 235, 0.38)",
     accentGhost: "rgba(37, 99, 235, 0.42)",
     playhead: "rgba(22, 163, 74, 0.26)",
+    selection: "rgba(37, 99, 235, 0.2)",
     warning: "#d97706",
   },
   dark: {
@@ -147,6 +150,7 @@ const PALETTES: Record<ThemeMode | "print", ScorePalette> = {
     accentBorder: "rgba(96, 165, 250, 0.46)",
     accentGhost: "rgba(96, 165, 250, 0.5)",
     playhead: "rgba(74, 222, 128, 0.32)",
+    selection: "rgba(96, 165, 250, 0.3)",
     warning: "#f59e0b",
   },
 };
@@ -167,6 +171,8 @@ function resolveColor(token: string, palette: ScorePalette): string {
       return palette.accentBorder;
     case "accent-ghost":
       return palette.accentGhost;
+    case "selection":
+      return palette.selection;
     case "warning":
       return palette.warning;
     default:

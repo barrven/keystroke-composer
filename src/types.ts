@@ -39,6 +39,17 @@ export type LyricMove =
   | "VerseDown"
   | "Done";
 
+/** Where a selection grows or shrinks to. */
+export type Extent =
+  | "Left"
+  | "Right"
+  | "BarLeft"
+  | "BarRight"
+  | "StaffStart"
+  | "StaffEnd"
+  | "StaffUp"
+  | "StaffDown";
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -46,8 +57,18 @@ export type EditorCommand =
   | { action: "MoveRight" }
   | { action: "JumpMeasureLeft" }
   | { action: "JumpMeasureRight" }
+  | { action: "JumpStaffStart" }
+  | { action: "JumpStaffEnd" }
   | { action: "StaffUp" }
   | { action: "StaffDown" }
+  | { action: "Extend"; to: Extent }
+  | { action: "SelectAll" }
+  | { action: "ClearSelection" }
+  | { action: "PointAt"; x: number; y: number; extend: boolean }
+  | { action: "SelectArea"; x1: number; y1: number; x2: number; y2: number }
+  | { action: "Copy" }
+  | { action: "Cut" }
+  | { action: "Paste" }
   | { action: "InsertNote" }
   | { action: "AddChordNote" }
   | { action: "InsertRest" }
@@ -164,6 +185,8 @@ export interface LayoutScene {
   bar_warnings: DrawPrimitive[];
   /** The syllable being typed: the center of its text and its baseline. */
   lyric_field: { verse: number; text: string; x: number; y: number } | null;
+  /** The part of the page to keep in view: the center of the cursor, and its staff. */
+  cursor: { x: number; y: number; height: number };
 }
 
 /** Primitives with their own origin and scale: one system, or the text around the music. */
@@ -219,6 +242,7 @@ export interface StatusSnapshot {
   next_ending: number;
   /** Something the user should know about the last command. */
   notice: string | null;
+  has_selection: boolean;
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;

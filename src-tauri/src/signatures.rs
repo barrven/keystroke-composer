@@ -156,14 +156,14 @@ fn shown_key(items: &[StaffItem], index: usize) -> i8 {
     }
 }
 
-fn last_key(items: &[StaffItem]) -> Option<i8> {
+pub(crate) fn last_key(items: &[StaffItem]) -> Option<i8> {
     items.iter().rev().find_map(|item| match item {
         StaffItem::KeySignature(fifths) => Some(*fifths),
         _ => None,
     })
 }
 
-fn last_time(items: &[StaffItem]) -> Option<(u8, u8)> {
+pub(crate) fn last_time(items: &[StaffItem]) -> Option<(u8, u8)> {
     items.iter().rev().find_map(|item| match item {
         StaffItem::TimeSignature {
             numerator,
@@ -338,7 +338,7 @@ fn set_in_bar(
 
 /// Written key for a staff that sounds `to` semitones from what is written, so that it matches
 /// `fifths` written on a staff that sounds `from` semitones away.
-fn transposed_key(fifths: i8, from: i8, to: i8) -> i8 {
+pub(crate) fn transposed_key(fifths: i8, from: i8, to: i8) -> i8 {
     let semitones = i32::from(from) - i32::from(to);
     if semitones % 12 == 0 {
         return fifths;

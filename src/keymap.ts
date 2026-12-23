@@ -1,5 +1,5 @@
 import type { SignatureKind } from "./signatures";
-import type { EditorCommand } from "./types";
+import type { EditorCommand, Extent } from "./types";
 
 export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
@@ -16,6 +16,11 @@ export type KeyAction =
   | { kind: "ending" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
+
+/** With Shift, the keys that move the cursor select what it passes. */
+function move(e: KeyboardEvent, plain: EditorCommand, to: Extent): KeyAction {
+  return { kind: "editor", cmd: e.shiftKey ? { action: "Extend", to } : plain };
+}
 
 /**
  * NoteWorthy-style single-keystroke bindings.
@@ -43,9 +48,17 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       case "n":
         return { kind: "new" };
       case "arrowleft":
-        return { kind: "editor", cmd: { action: "JumpMeasureLeft" } };
+        return move(e, { action: "JumpMeasureLeft" }, "BarLeft");
       case "arrowright":
-        return { kind: "editor", cmd: { action: "JumpMeasureRight" } };
+        return move(e, { action: "JumpMeasureRight" }, "BarRight");
+      case "a":
+        return { kind: "editor", cmd: { action: "SelectAll" } };
+      case "c":
+        return { kind: "editor", cmd: { action: "Copy" } };
+      case "x":
+        return { kind: "editor", cmd: { action: "Cut" } };
+      case "v":
+        return { kind: "editor", cmd: { action: "Paste" } };
       case "enter":
         return { kind: "editor", cmd: { action: "AddChordNote" } };
       case ".":
@@ -63,17 +76,21 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "Escape":
       return { kind: "stop" };
     case "ArrowUp":
-      return { kind: "editor", cmd: { action: "MoveUp" } };
+      return move(e, { action: "MoveUp" }, "StaffUp");
     case "ArrowDown":
-      return { kind: "editor", cmd: { action: "MoveDown" } };
+      return move(e, { action: "MoveDown" }, "StaffDown");
     case "ArrowLeft":
-      return { kind: "editor", cmd: { action: "MoveLeft" } };
+      return move(e, { action: "MoveLeft" }, "Left");
     case "ArrowRight":
-      return { kind: "editor", cmd: { action: "MoveRight" } };
+      return move(e, { action: "MoveRight" }, "Right");
+    case "Home":
+      return move(e, { action: "JumpStaffStart" }, "StaffStart");
+    case "End":
+      return move(e, { action: "JumpStaffEnd" }, "StaffEnd");
     case "PageUp":
-      return { kind: "editor", cmd: { action: "StaffUp" } };
+      return move(e, { action: "StaffUp" }, "StaffUp");
     case "PageDown":
-      return { kind: "editor", cmd: { action: "StaffDown" } };
+      return move(e, { action: "StaffDown" }, "StaffDown");
     case "Enter":
       return { kind: "editor", cmd: { action: "InsertNote" } };
     case " ":

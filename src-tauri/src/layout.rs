@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
-use crate::hairpins::draw_hairpins;
+use crate::hairpins::{self, draw_hairpins};
 use crate::lyric_entry::shown_text;
 use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
 use crate::model::{
@@ -77,6 +77,17 @@ pub struct LayoutScene {
     pub bar_warnings: Vec<DrawPrimitive>,
     /// Where words are being typed, if they are.
     pub lyric_field: Option<LyricField>,
+    /// The part of the page to keep in view.
+    pub cursor: CursorBox,
+}
+
+/// The staff at the cursor, with some room around it.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct CursorBox {
+    /// Center of the cursor.
+    pub x: f32,
+    pub y: f32,
+    pub height: f32,
 }
 
 /// The syllable being edited, for a text field on top of the drawing.
@@ -185,11 +196,11 @@ pub struct PlayheadStep {
 }
 
 /// Left edge of the first item on every staff.
-fn first_item_x(score: &Score) -> f32 {
+pub(crate) fn first_item_x(score: &Score) -> f32 {
     score.metadata.margin_left + 16.0
 }
 
-fn first_staff_top(score: &Score) -> f32 {
+pub(crate) fn first_staff_top(score: &Score) -> f32 {
     score.metadata.margin_top + 56.0
 }
 
@@ -227,6 +238,23 @@ pub(crate) fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
         }
         _ => x + 16.0,
     }
+}
+
+/// Left and right edge of an item at `x`, for selecting it; `None` is the trailing slot.
+pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
+    let width = match item {
+        Some(StaffItem::Barline(_)) => return (x + 4.0, x + 12.0),
+        Some(StaffItem::Clef(_)) => 32.0,
+        Some(StaffItem::KeySignature(fifths)) => f32::from(fifths.unsigned_abs()) * 11.0,
+        Some(StaffItem::TimeSignature { .. } | StaffItem::Dynamic(_)) => 20.0,
+        Some(StaffItem::Text(text)) => text.chars().count() as f32 * 6.5,
+        Some(StaffItem::Tempo(_) | StaffItem::Ending(_)) => 0.0,
+        Some(StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)) | None => {
+            let center = head_center(item, x);
+            return (center - 9.0, center + 9.0);
+        }
+    };
+    (x, x + width)
 }
 
 /// Left edge of the notehead of an item at `x`.
@@ -276,6 +304,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let mut primitives = Vec::new();
     let mut bar_warnings = Vec::new();
     let mut lyric_field = None;
+    let mut cursor = CursorBox::default();
     let mut max_x: f32 = 960.0;
 
     // Score title
@@ -298,6 +327,27 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let line_end_x = max_x - margin_right;
     let rows = StaffRows::new(&score.staves);
     let height = (top_y + rows.end + 64.0).max(460.0);
+
+    // Behind the music
+    for (staff_idx, xs) in staff_xs.iter().enumerate() {
+        let Some(range) = editor.selection.as_ref().and_then(|s| s.on_staff(staff_idx)) else {
+            continue;
+        };
+        let items = &score.staves[staff_idx].items;
+        let span = |i: usize| item_span(items.get(i), xs[i]);
+        // Wedge marks have no place of their own.
+        let last = hairpins::item_before(items, range.end).unwrap_or(range.start);
+        let left = span(hairpins::skip_marks(items, range.start)).0 - 5.0;
+        primitives.push(DrawPrimitive::Rect {
+            x: left,
+            y: top_y + rows.tops[staff_idx] - 18.0,
+            w: span(last).1 + 5.0 - left,
+            h: 4.0 * STAFF_LINE_SPACING + 36.0,
+            radius: 4.0,
+            fill: Some("selection".to_string()),
+            stroke: None,
+        });
+    }
 
     let item_ranges: Vec<Range<usize>> = score.staves.iter().map(|s| 0..s.items.len()).collect();
     primitives.extend(draw_system(
@@ -354,6 +404,12 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                 y: top_y + rows.lyrics[staff_idx] + f32::from(verse) * VERSE_GAP,
             });
 
+            cursor = CursorBox {
+                x: cx,
+                y: staff_top.min(cy) - 40.0,
+                height: staff_bottom.max(cy) + 40.0 - (staff_top.min(cy) - 40.0),
+            };
+
             // Soft rounded guide pill behind active slot
             primitives.push(DrawPrimitive::Rect {
                 x: cx - 12.0,
@@ -394,6 +450,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         primitives,
         bar_warnings,
         lyric_field,
+        cursor,
     }
 }
 

@@ -28,13 +28,14 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Lyrics (`lyrics.rs`), grace notes, 64ths and 1st/2nd endings (`endings.rs`): imported from NoteWorthy and MusicXML, drawn, played, printed and saved
   - Hand entry of lyrics (`L`, `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
   - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
+  - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
 - **Subtasks / Backlog:**
   - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
   - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
   - [ ] **Model gaps that imports lose** — two rhythms in one chord, D.C./D.S. playback, repeats played more than twice without endings, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Enter `ppp`–`fff` by hand** — they are drawn and played, but only come from imports
   - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
-  - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
+  - [ ] **Change selected notes together** — transpose, or set durations and articulations, for a whole selection
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
   - [ ] **More MusicXML notation** — fermatas, slashes on grace notes and tuplets other than triplets are dropped on import
@@ -79,6 +80,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-23 | **A barline changes on all staves, and an ending goes on the top one** | Repeats that differ between staves put playback out of step. Barlines added later at the end of a staff copy the others. |
 | 2026-12-23 | **A hairpin without an end mark runs to the next dynamic, hairpin or the end of the staff** | It grows while notes are entered, and one key can start, end, reopen and remove it. |
 | 2026-12-23 | **A hairpin that leads to no dynamic changes the level by two steps, and it stays there** | One step (13 velocity) is hard to hear. |
+| 2026-12-23 | **Pasting inserts, like all entry, and staves are matched by bar and beat** | Consistent with the item stream. A staff too short for a paste on several staves gets rests, so the parts stay together. |
+| 2026-12-23 | **Opened scores start with the cursor at the beginning** | The view follows the cursor, so starting at the end would open a score on its last bar. |
 
 ## Learnings / Gotchas
 
@@ -100,3 +103,5 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **Tauri v2 icons & capabilities:** Tauri v2 requires `src-tauri/capabilities/default.json` and `src-tauri/icons/icon.ico` on Windows (`tauri-build` fails without it). Minimal placeholder icons are in place; replace with final artwork using `npx tauri icon` later.
 - **Rust release profile:** Release profile in `Cargo.toml` uses `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true` per spec Section 8. Dev builds keep defaults for fast iteration.
 - **Duplicate/implicit accidentals on ties:** Remember spec Section 6.4 when implementing Milestone 3 (`.nwctxt`/`.nwc`)—tied notes crossing a barline must retain the prior measure's accidental until the tie chain ends.
+- **A new `EditorCommand` ends the selection** unless it is listed in `keeps_selection`; selected ranges are item indices, so anything that changes items must end it.
+- **Driving the real app on Linux:** run the debug binary with `npm run dev` under `Xvfb`, and use `xdotool` for keys and mouse. No sound card is needed.
