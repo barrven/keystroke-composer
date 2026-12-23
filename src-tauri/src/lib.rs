@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod beaming;
 pub mod document;
+pub mod dynamics;
 pub mod editor;
 pub mod endings;
 pub mod gm;

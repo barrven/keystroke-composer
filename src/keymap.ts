@@ -137,6 +137,16 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       const kind = e.shiftKey ? "Diminuendo" : "Crescendo";
       return { kind: "editor", cmd: { action: "ToggleHairpin", kind } };
     }
+    case "p":
+    case "P": {
+      const key = e.shiftKey ? "MezzoPiano" : "Piano";
+      return { kind: "editor", cmd: { action: "PressDynamic", key } };
+    }
+    case "f":
+    case "F": {
+      const key = e.shiftKey ? "MezzoForte" : "Forte";
+      return { kind: "editor", cmd: { action: "PressDynamic", key } };
+    }
     case "e":
     case "E":
       return { kind: "ending" };

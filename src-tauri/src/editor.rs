@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::document::LoadedDocument;
+use crate::dynamics::{self, DynamicKey};
 use crate::endings::{self, EndingPasses};
 use crate::hairpins::{self, HairpinKind};
 use crate::lyric_entry::{self, LyricMove};
@@ -136,6 +137,8 @@ pub enum EditorCommand {
     SetEnding { numbers: Vec<u8> },
     /// Starts a crescendo or diminuendo wedge at the cursor, or ends the one there.
     ToggleHairpin { kind: HairpinKind },
+    /// Writes `ppp` to `fff` at the cursor, or changes or removes the one there.
+    PressDynamic { key: DynamicKey },
     SetBeamMode { mode: BeamMode },
     CycleBeamMode,
     /// Chooses what a staff plays with. The program is ignored for drums.
@@ -172,6 +175,7 @@ impl EditorCommand {
                 | EditorCommand::CycleBarline
                 | EditorCommand::SetEnding { .. }
                 | EditorCommand::ToggleHairpin { .. }
+                | EditorCommand::PressDynamic { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
                 | EditorCommand::NewScore
@@ -591,6 +595,12 @@ impl EditorState {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
                 self.notice = hairpins::toggle(items, &mut self.cursor.item_index, kind);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::PressDynamic { key } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                self.notice = dynamics::press(items, &mut self.cursor.item_index, key);
                 self.edited_from(score, cursor);
             }
             EditorCommand::SetBeamMode { mode } => self.set_beam_mode(mode),

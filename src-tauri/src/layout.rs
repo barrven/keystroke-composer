@@ -5,11 +5,12 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
-use crate::hairpins::{self, draw_hairpins};
+use crate::dynamics::{draw_dynamics, dynamic_width};
+use crate::hairpins;
 use crate::lyric_entry::shown_text;
 use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
 use crate::model::{
-    Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
+    Accidental, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
     StaffItem,
 };
 use crate::playback::Timeline;
@@ -55,14 +56,6 @@ const ART_STACCATO_BELOW: &str = "\u{E4A3}";
 const ART_TENUTO_ABOVE: &str = "\u{E4A4}";
 const ART_TENUTO_BELOW: &str = "\u{E4A5}";
 
-const DYN_PPP: &str = "\u{E52A}";
-const DYN_PP: &str = "\u{E52B}";
-const DYN_P: &str = "\u{E520}";
-const DYN_MP: &str = "\u{E52C}";
-const DYN_MF: &str = "\u{E52D}";
-const DYN_F: &str = "\u{E522}";
-const DYN_FF: &str = "\u{E52F}";
-const DYN_FFF: &str = "\u{E530}";
 
 /// Compact draw scene sent from Rust to the HTML5 Canvas renderer.
 /// Uses semantic color roles so themes & palettes swap instantaneously on the frontend.
@@ -230,12 +223,13 @@ pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> 
         .collect()
 }
 
-/// Center of the notehead or rest drawn for an item at `x`; `None` is the trailing slot.
+/// Center of the notehead, rest or dynamic drawn for an item at `x`; `None` is the trailing slot.
 pub(crate) fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
     match item {
         Some(item) if item.is_grace() => {
             x + grace_head_offset(item) + NOTEHEAD_HALF_WIDTH * GRACE_SCALE
         }
+        Some(StaffItem::Dynamic(marking)) => x + dynamic_width(*marking) * 0.5,
         _ => x + 16.0,
     }
 }
@@ -246,7 +240,8 @@ pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
         Some(StaffItem::Barline(_)) => return (x + 4.0, x + 12.0),
         Some(StaffItem::Clef(_)) => 32.0,
         Some(StaffItem::KeySignature(fifths)) => f32::from(fifths.unsigned_abs()) * 11.0,
-        Some(StaffItem::TimeSignature { .. } | StaffItem::Dynamic(_)) => 20.0,
+        Some(StaffItem::TimeSignature { .. }) => 20.0,
+        Some(StaffItem::Dynamic(marking)) => dynamic_width(*marking),
         Some(StaffItem::Text(text)) => text.chars().count() as f32 * 6.5,
         Some(StaffItem::Tempo(_) | StaffItem::Ending(_)) => 0.0,
         Some(StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)) | None => {
@@ -278,20 +273,6 @@ fn accidental_glyph(acc: Accidental) -> &'static str {
         Accidental::Natural => ACC_NATURAL,
         Accidental::Sharp => ACC_SHARP,
         Accidental::DoubleSharp => ACC_DOUBLE_SHARP,
-    }
-}
-
-fn dynamic_glyph(d: DynamicMarking) -> Option<&'static str> {
-    match d {
-        DynamicMarking::Ppp => Some(DYN_PPP),
-        DynamicMarking::Pp => Some(DYN_PP),
-        DynamicMarking::P => Some(DYN_P),
-        DynamicMarking::Mp => Some(DYN_MP),
-        DynamicMarking::Mf => Some(DYN_MF),
-        DynamicMarking::F => Some(DYN_F),
-        DynamicMarking::Ff => Some(DYN_FF),
-        DynamicMarking::Fff => Some(DYN_FFF),
-        _ => None,
     }
 }
 
@@ -604,19 +585,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 StaffItem::Rest(dur) => {
                     draw_rest(&mut primitives, x + 16.0, staff_top, center_y, *dur);
                 }
-                StaffItem::Dynamic(d) => {
-                    if let Some(glyph) = dynamic_glyph(*d) {
-                        primitives.push(DrawPrimitive::Text {
-                            x: x + 10.0,
-                            y: staff_bottom + 28.0,
-                            text: glyph.to_string(),
-                            size: SMUF_EM * 0.9,
-                            color: "ink".to_string(),
-                            font: "smufl".to_string(),
-                            align: "center".to_string(),
-                        });
-                    }
-                }
+                StaffItem::Dynamic(_) => {} // drawn once the notes are
                 StaffItem::Tempo(bpm) => {
                     primitives.push(DrawPrimitive::Text {
                         x,
@@ -685,7 +654,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
             let y = label.y + if label.up { -5.0 } else { 13.0 };
             draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
         }
-        draw_hairpins(&mut primitives, drawn, &staff.items, range, xs, staff_bottom);
+        draw_dynamics(&mut primitives, drawn, &staff.items, range, xs, staff_bottom);
     }
     primitives
 }

@@ -586,7 +586,7 @@ function runAction(action: KeyAction, repeat: boolean): void {
     }
     action = { kind: "editor", cmd: { action: "ClearSelection" } };
   }
-  if (repeat && ["Copy", "Cut", "Paste"].includes(action.cmd.action)) return;
+  if (repeat && ["Copy", "Cut", "Paste", "PressDynamic"].includes(action.cmd.action)) return;
   void applyCommand(action.cmd)
     .then(updateUI)
     .catch((err) => showToast(String(err)));

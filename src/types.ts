@@ -94,6 +94,7 @@ export type EditorCommand =
   | { action: "CycleBarline" }
   | { action: "SetEnding"; numbers: number[] }
   | { action: "ToggleHairpin"; kind: "Crescendo" | "Diminuendo" }
+  | { action: "PressDynamic"; key: "Piano" | "Forte" | "MezzoPiano" | "MezzoForte" }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
   | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }

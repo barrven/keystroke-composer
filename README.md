@@ -56,7 +56,8 @@ keystroke-composer/
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
         ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
         ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
-        ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and drawing
+        ├── dynamics.rs          # ppp to fff: entry, and drawing them in line with the wedges
+        ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and shape
         ├── selection.rs         # Selecting, copying, cutting and pasting
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
@@ -120,6 +121,8 @@ npm run tauri build
 | `L` | Type lyrics under the notes |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
 | `H` / `Shift+H` | Start or end a crescendo / diminuendo wedge at the cursor |
+| `P` / `F` | *p* / *f* at the cursor; press again for *pp*, *ppp* / *ff*, *fff*, and once more to remove it |
+| `Shift+P` / `Shift+F` | *mp* / *mf* at the cursor; press again to remove it |
 | `C` | Clef, from the cursor on |
 | `K` | Key signature, from the start of the bar |
 | `M` | Time signature, from the start of the bar |
@@ -176,6 +179,14 @@ Drag over notes to select them, on one staff or several, or hold `Shift` with th
 ## Repeats and Endings
 
 `E`, or the **Bar** button in the toolbar, sets an ending from the start of the bar. Type `1`, `2` or a list such as `1, 2`; the next number is filled in for you. An ending that follows another also gets the repeat sign between them. `Shift+Tab` on or right after a barline changes it on every staff, and barlines you enter later on another staff take over the repeat signs.
+
+## Dynamics
+
+`P` writes *p* at the note with the cursor, just in front of it and under the staff, and `F` writes *f*. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there.
+
+- A dynamic belongs to its own staff and is heard from that note on, up to the next one. Before the first one, notes play as *mf*.
+- `H`, some notes and then `F` give a crescendo that ends at the *f*. `Shift+H` and `P` work the same way for a diminuendo.
+- The cursor also stops on a dynamic, so `Delete` and `Backspace` remove it like a note.
 
 ## Crescendos and Diminuendos
 
