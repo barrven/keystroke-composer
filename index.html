@@ -46,6 +46,13 @@
 
     <!-- Minimal Studio Toolbar -->
     <nav class="kc-toolbar" aria-label="Composition controls">
+      <button id="btn-file" class="kc-btn" type="button" popovertarget="menu-file" title="File menu (Alt+F)" aria-haspopup="menu">
+        File
+        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6l4 4 4-4" />
+        </svg>
+      </button>
+
       <div class="kc-group">
         <div id="note-preview-wrap" class="kc-note-preview" title="Selected note preview" aria-live="polite">
           <canvas id="note-preview-canvas" width="96" height="38" aria-label="Quarter note"></canvas>
@@ -103,31 +110,6 @@
             <path d="M1.8 9.5h3.4M6.3 5h3.4M10.8 11h3.4" stroke-width="2.4" />
           </svg>
         </button>
-      </div>
-
-      <span class="kc-divider" aria-hidden="true"></span>
-
-      <div class="kc-group">
-        <button id="btn-open" class="kc-btn kc-btn-icon" type="button" title="Open (Ctrl+O)" aria-label="Open">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 12.5v-9h4l1.5 2h5v2" />
-            <path d="M2 12.5l2-5h10.5l-2 5Z" />
-          </svg>
-        </button>
-        <button id="btn-save" class="kc-btn kc-btn-icon" type="button" title="Save (Ctrl+S), save as (Ctrl+Shift+S)" aria-label="Save">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2.5 2.5h8.5l2.5 2.5v8.5h-11Z" />
-            <path d="M5 2.5v3.5h5v-3.5M4.5 13.5v-4.5h7v4.5" />
-          </svg>
-        </button>
-        <button id="btn-print" class="kc-btn kc-btn-icon" type="button" title="Print (Ctrl+P)" aria-label="Print">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4.5 6V2.5h7V6" />
-            <path d="M4.5 11.5H2.5V6h11v5.5h-2" />
-            <path d="M4.5 9.5h7v4h-7Z" />
-          </svg>
-        </button>
-        <button id="btn-export" class="kc-btn" type="button" popovertarget="panel-export" title="Export as PDF, NoteWorthy or MIDI (Ctrl+E)">Export</button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -249,6 +231,39 @@
         <button class="kc-seg-item" type="button" data-place="cursor" aria-pressed="true">From the cursor</button>
         <button class="kc-seg-item" type="button" data-place="start" aria-pressed="false">Start of score</button>
       </div>
+    </div>
+
+    <!-- File menu, run by src/file-menu.ts -->
+    <div id="menu-file" class="kc-panel kc-menu" popover role="menu" aria-label="File">
+      <button data-file="new" class="kc-menu-item" type="button" role="menuitem" data-key="n" autofocus>
+        <span>New</span>
+        <span class="kc-menu-keys">Ctrl+N</span>
+      </button>
+      <button data-file="open" class="kc-menu-item" type="button" role="menuitem" data-key="o">
+        <span>Open…</span>
+        <span class="kc-menu-keys">Ctrl+O</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-file="save" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+        <span>Save</span>
+        <span class="kc-menu-keys">Ctrl+S</span>
+      </button>
+      <button data-file="saveAs" class="kc-menu-item" type="button" role="menuitem" data-key="a">
+        <span>Save As…</span>
+        <span class="kc-menu-keys">Ctrl+Shift+S</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-file="print" class="kc-menu-item" type="button" role="menuitem" data-key="p">
+        <span>Print…</span>
+        <span class="kc-menu-keys">Ctrl+P</span>
+      </button>
+      <button id="menu-export" class="kc-menu-item" type="button" role="menuitem" data-key="e" popovertarget="panel-export" aria-haspopup="true">
+        <span>Export</span>
+        <span class="kc-menu-keys">Ctrl+E</span>
+        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 4l4 4-4 4" />
+        </svg>
+      </button>
     </div>
 
     <!-- Export panel, run by src/export.ts -->

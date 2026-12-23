@@ -29,6 +29,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Hand entry of lyrics (`L`, `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
   - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
+  - File menu (`Alt+F`, `src/file-menu.ts`): New, Open, Save, Save As, Print and Export, in place of toolbar buttons
   - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
 - **Subtasks / Backlog:**
   - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before

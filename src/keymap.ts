@@ -3,6 +3,7 @@ import type { EditorCommand, Extent } from "./types";
 
 export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
+  | { kind: "fileMenu" }
   | { kind: "new" }
   | { kind: "save"; as: boolean }
   | { kind: "open" }
@@ -70,6 +71,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return null;
     }
   }
+
+  if (e.altKey && e.key.toLowerCase() === "f") return { kind: "fileMenu" };
 
   switch (e.key) {
     case "F5":

@@ -1,6 +1,6 @@
 import type { ExportFormat } from "./types";
 
-/** The panel that offers the formats a score can be exported to. */
+/** The panel that offers the formats a score can be exported to, part of the File menu. */
 
 interface ExportHost {
   pdf(): void;
@@ -17,12 +17,15 @@ export interface ExportPanel {
 
 export function createExportPanel(host: ExportHost): ExportPanel {
   const panel = document.getElementById("panel-export")!;
-  const button = document.getElementById("btn-export")!;
+  const menu = document.getElementById("menu-file")!;
+  const menuItem = document.getElementById("menu-export")!;
+  const menuButton = document.getElementById("btn-file")!;
   const choices = Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-export]"));
 
   for (const choice of choices) {
     choice.addEventListener("click", () => {
       panel.hidePopover();
+      menu.hidePopover();
       const format = choice.dataset.export!;
       if (format === "pdf") host.pdf();
       else host.score(format as ExportFormat);
@@ -31,16 +34,17 @@ export function createExportPanel(host: ExportHost): ExportPanel {
 
   panel.addEventListener("beforetoggle", (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
-    const anchor = button.getBoundingClientRect();
-    // The button is hidden in narrow windows, where Ctrl+E still opens the panel.
-    const right = anchor.width > 0 ? window.innerWidth - anchor.right : 8;
-    panel.style.right = `${right}px`;
-    panel.style.top = `${document.querySelector(".kc-toolbar")!.getBoundingClientRect().bottom + 2}px`;
+    // Beside its item in the File menu, or in the menu's place when Ctrl+E opens it.
+    const inMenu = menu.matches(":popover-open");
+    const anchor = (inMenu ? menu : menuButton).getBoundingClientRect();
+    panel.style.left = `${inMenu ? anchor.right + 4 : anchor.left}px`;
+    panel.style.top = `${inMenu ? menuItem.getBoundingClientRect().top : anchor.bottom + 4}px`;
   });
   panel.addEventListener("toggle", (e) => {
-    if ((e as ToggleEvent).newState === "closed" && !document.querySelector(":popover-open")) {
-      host.focusScore();
-    }
+    if ((e as ToggleEvent).newState !== "closed") return;
+    // The browser doesn't return the focus when a panel closes inside an open menu.
+    if (menu.matches(":popover-open")) menuItem.focus();
+    else if (!document.querySelector(":popover-open")) host.focusScore();
   });
   panel.addEventListener("keydown", (e) => {
     if (e.key === "F5") e.preventDefault(); // would reload the page
@@ -49,6 +53,11 @@ export function createExportPanel(host: ExportHost): ExportPanel {
         e.preventDefault();
         panel.hidePopover();
       }
+      return;
+    }
+    if (e.key === "ArrowLeft" && menu.matches(":popover-open")) {
+      e.preventDefault();
+      panel.hidePopover();
       return;
     }
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
