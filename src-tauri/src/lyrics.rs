@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::hairpins::{is_hairpin_mark, ROOM_UNDER_NOTES};
+use crate::hairpins::ROOM_UNDER_NOTES;
 use crate::layout::{head_center, DrawPrimitive, STAFF_GAP, STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{Staff, StaffItem};
 
@@ -125,7 +125,8 @@ fn first_baseline(staff: &Staff) -> f32 {
     let notes = staff.items.iter().filter_map(lowest).fold(0.0, f32::max);
     let marks = |item: &StaffItem| matches!(item, StaffItem::Dynamic(_) | StaffItem::Text(_));
     let under_staff = if staff.items.iter().any(marks) { 50.0 } else { 34.0 };
-    let under_notes = if staff.items.iter().any(is_hairpin_mark) { ROOM_UNDER_NOTES } else { 0.0 };
+    let dynamic = |item: &StaffItem| matches!(item, StaffItem::Dynamic(_));
+    let under_notes = if staff.items.iter().any(dynamic) { ROOM_UNDER_NOTES } else { 0.0 };
     (bottom + under_staff).max(notes + 26.0 + under_notes)
 }
 

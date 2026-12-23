@@ -1,5 +1,5 @@
 //! Crescendo and diminuendo wedges: what they cover, entering them, how loud notes under them
-//! are, and drawing them.
+//! are, and their shape. `dynamics.rs` draws them.
 //!
 //! A wedge is a pair of `StaffItem::Dynamic` marks around the notes it covers. One without an end
 //! mark goes on to the next dynamic, the next wedge or the end of the staff, so it grows while
@@ -71,7 +71,7 @@ fn is_end(item: &StaffItem) -> bool {
 }
 
 /// Whether an item is `ppp` to `fff`.
-fn is_level(item: &StaffItem) -> bool {
+pub(crate) fn is_level(item: &StaffItem) -> bool {
     matches!(item, StaffItem::Dynamic(_)) && !is_hairpin_mark(item)
 }
 
@@ -364,22 +364,45 @@ const HALF_OPENING: f32 = 5.5;
 const OPEN_AT_BREAK: f32 = 0.65;
 const OPEN_AFTER_BREAK: f32 = 0.35;
 const LEAST_WIDTH: f32 = 14.0;
-/// Clear space between the notes and a wedge under them.
-const NOTE_GAP: f32 = 5.0;
+/// Clear space between the notes and what is under them.
+pub(crate) const NOTE_GAP: f32 = 5.0;
 
-/// How much lower lyrics must go under a low note to clear a wedge.
+/// How much lower lyrics must go under a low note to clear a wedge or dynamic.
 pub(crate) const ROOM_UNDER_NOTES: f32 = 2.0 * HALF_OPENING + NOTE_GAP + 4.0;
 
-/// Draws the wedges of a staff as far as they are in `range`. `xs` covers the whole staff, and
-/// `out[drawn..]` is what has been drawn of this staff so far, which the wedges stay clear of.
-pub(crate) fn draw_hairpins(
-    out: &mut Vec<DrawPrimitive>,
-    drawn: usize,
+/// The part of a wedge that is on one line of music.
+pub(crate) struct HairpinShape {
+    pub x1: f32,
+    pub x2: f32,
+    /// How far open it is at each end, from 0 to 1.
+    open: (f32, f32),
+}
+
+impl HairpinShape {
+    pub const HALF_OPENING: f32 = HALF_OPENING;
+
+    pub fn draw(&self, out: &mut Vec<DrawPrimitive>, y: f32) {
+        for side in [-HALF_OPENING, HALF_OPENING] {
+            out.push(DrawPrimitive::Line {
+                x1: self.x1,
+                y1: y + side * self.open.0,
+                x2: self.x2,
+                y2: y + side * self.open.1,
+                color: "ink".to_string(),
+                width: 1.3,
+            });
+        }
+    }
+}
+
+/// The wedges of a staff as far as they are in `range`, each with the items it covers there.
+/// `xs` covers the whole staff.
+pub(crate) fn layout_hairpins(
     items: &[StaffItem],
-    range: Range<usize>,
+    range: &Range<usize>,
     xs: &[f32],
-    staff_bottom: f32,
-) {
+) -> Vec<(Range<usize>, HairpinShape)> {
+    let mut out = Vec::new();
     for Hairpin { kind, items: covered } in hairpins(items) {
         let here = covered.start.max(range.start)..covered.end.min(range.end);
         let Some(first) = here.clone().find(|&i| is_played(&items[i])) else {
@@ -395,35 +418,23 @@ pub(crate) fn draw_hairpins(
         let x2 = xs[last + 1] + if level_next { -6.0 } else { 2.0 };
         let x2 = x2.max(x1 + LEAST_WIDTH);
 
-        let lowest = out[drawn..].iter().filter_map(|p| note_bottom(p, x1, x2)).fold(0.0, f32::max);
-        let y = (staff_bottom + 25.0).max(lowest + NOTE_GAP + HALF_OPENING);
-
-        // How far open it is at each end
         let (from, to) = match (comes_in, goes_on) {
             (false, false) => (0.0, 1.0),
             (false, true) => (0.0, OPEN_AT_BREAK),
             (true, false) => (OPEN_AFTER_BREAK, 1.0),
             (true, true) => (OPEN_AFTER_BREAK, OPEN_AT_BREAK),
         };
-        let (from, to) = match kind {
+        let open = match kind {
             HairpinKind::Crescendo => (from, to),
             HairpinKind::Diminuendo => (1.0 - from, 1.0 - to),
         };
-        for side in [-HALF_OPENING, HALF_OPENING] {
-            out.push(DrawPrimitive::Line {
-                x1,
-                y1: y + side * from,
-                x2,
-                y2: y + side * to,
-                color: "ink".to_string(),
-                width: 1.3,
-            });
-        }
+        out.push((first..last + 1, HairpinShape { x1, x2, open }));
     }
+    out
 }
 
 /// Lowest point of a primitive if it is part of a note between `x1` and `x2`.
-fn note_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option<f32> {
+pub(crate) fn note_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option<f32> {
     let inside = |from: f32, to: f32| to >= x1 - STAFF_LINE_SPACING && from <= x2;
     match primitive {
         DrawPrimitive::NoteStem { notehead_x, y_start, y_end, .. } => {

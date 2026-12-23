@@ -5,6 +5,7 @@
 //! before them.
 
 use crate::beaming::{item_ticks, Meter};
+use crate::dynamics::dynamic_width;
 use crate::hairpins::is_hairpin_mark;
 use crate::lyrics::LyricRoom;
 use crate::model::{Duration, DurationBase, Staff, StaffItem};
@@ -187,7 +188,7 @@ fn item_advance(item: &StaffItem) -> f32 {
             .unwrap_or(42.0),
         StaffItem::Rest(d) => note_spacing(*d),
         _ if is_hairpin_mark(item) => 0.0,
-        StaffItem::Dynamic(_) => 26.0,
+        StaffItem::Dynamic(marking) => dynamic_width(*marking) + 6.0,
         StaffItem::Tempo(_) => 14.0,
         StaffItem::Ending(_) => 0.0,
         StaffItem::Text(t) => (t.len() as f32 * 6.5).max(22.0),
