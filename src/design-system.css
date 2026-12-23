@@ -144,6 +144,7 @@ body {
 
 /* ---------- Custom Frameless Title Bar ---------- */
 .kc-titlebar {
+  position: relative;
   height: var(--kc-titlebar-h);
   display: flex;
   align-items: center;
@@ -183,24 +184,34 @@ body {
   height: 12px;
 }
 
-.kc-doc-sep {
-  color: var(--kc-text-subtle);
-  margin: 0 2px;
-  font-weight: 400;
+/* Centered on the window, not on the space between the app name and the window buttons.
+   Lets the mouse through, so the bar can be dragged by the title. */
+.kc-doc-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 380px);
+  display: flex;
+  pointer-events: none;
 }
 
 .kc-doc-name {
-  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--kc-text-muted);
 }
 
+/* Outside the title's box, so the title stays put when the dot appears. */
 .kc-dirty-dot {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: calc(50% - 3px);
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--kc-warn);
   box-shadow: 0 0 0 3px var(--kc-warn-soft);
-  margin-left: 2px;
 }
 
 /* Generous uncluttered drag area */
