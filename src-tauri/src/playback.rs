@@ -740,4 +740,12 @@ mod tests {
         assert_eq!(audition(&score, 0, 4).unwrap().keys(), &[66, 71]);
         assert!(audition(&score, 0, 0).is_none()); // a clef makes no sound
     }
+
+    #[test]
+    fn a_grace_note_sounds_as_it_is_entered() {
+        let mut score = Score::new_starter();
+        score.staves[0].items.push(StaffItem::Note(NoteEvent { grace: true, ..note(0) }));
+        let last = score.staves[0].items.len() - 1;
+        assert!(audition(&score, 0, last).is_some());
+    }
 }

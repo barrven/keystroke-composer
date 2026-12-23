@@ -447,6 +447,12 @@ export function renderNotePreview(
   const ink = palette.accent;
   const smuflFont = resolveFont("smufl", em, musicFont);
 
+  if (status.grace) {
+    // Smaller, but standing on the same line
+    ctx.translate(noteheadX * 0.4, cy * 0.4);
+    ctx.scale(0.6, 0.6);
+  }
+
   // Accidental (left of notehead)
   if (status.accidental) {
     ctx.fillStyle = ink;

@@ -26,10 +26,10 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the settings panel to make room
   - Printing (`Ctrl+P`) and PDF export (`Ctrl+Shift+P`): `pagination.rs` breaks the score into systems and pages (Letter or A4), `print.ts` shows them as SVG, `pdf.rs` saves the PDF
   - Lyrics (`lyrics.rs`), grace notes, 64ths and 1st/2nd endings (`endings.rs`): imported from NoteWorthy and MusicXML, drawn, played, printed and saved
+  - Hand entry of lyrics (`L`, `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
 - **Subtasks / Backlog:**
   - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
   - [ ] **NoteWorthy export** (`.nwctxt`), and mapping imported manual beams to `BeamMode`
-  - [ ] **Hand entry of lyrics, grace notes, 64ths and endings** — import, drawing, playback, printing and saving work; there are no keys for them yet
   - [ ] **Model gaps that imports lose** — two rhythms in one chord, D.C./D.S. playback, repeats played more than twice without endings, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Hairpin dynamics** — crescendo/diminuendo are ignored in playback; only `ppp`–`fff` set the level
   - [ ] **Keep the edit cursor in view** — the stage follows the playhead but not the cursor on scores wider than the window
@@ -73,6 +73,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Syllables belong to notes, not to a text per staff** | Unlike NoteWorthy, inserting a note does not shift the words after it. |
 | 2026-12-22 | **An ending stores only where it starts** | Its end follows from the barlines: up to the repeat sign, or one bar for the last ending. A staff without endings follows one that has the same repeats. |
 | 2026-12-22 | **Grace notes take their time from the next note** | Up to a 32nd each and never more than half of it. At the end of a bar they take it from the note before. |
+| 2026-12-23 | **Typed lyrics are sent to Rust as text, one command after the other** | Rust decides which note comes next, so typing and pasting follow the same rules, and fast typing can't get out of order. |
+| 2026-12-23 | **A barline changes on all staves, and an ending goes on the top one** | Repeats that differ between staves put playback out of step. Barlines added later at the end of a staff copy the others. |
 
 ## Learnings / Gotchas
 
@@ -83,6 +85,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.
 - **Lyrics and endings in binary `.nwc`** follow music21's description of the format; no real file with either was available to check.
 - **Staff spacing varies with lyrics:** take vertical positions from `StaffRows::new` on the whole score, not from `STAFF_GAP`.
+- **Tauri commands need `connect-src ipc: http://ipc.localhost`** in the CSP of `tauri.conf.json`; without it every first call fails and falls back to a slower path.
 - **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
 - **Hearing the app without a sound card:** an ALSA `file` device over `null` in `~/.asoundrc` records what it plays. `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored` writes instrument samples as WAV.

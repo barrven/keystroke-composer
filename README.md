@@ -36,6 +36,8 @@ keystroke-composer/
 │   ├── print.ts                 # Print view: pages as SVG, drawn by canvas.ts
 │   ├── canvas.ts                # 2D Canvas staff/glyph/cursor renderer
 │   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
+│   ├── lyrics.ts                # Text field for typing lyrics on the score
+│   ├── endings.ts               # Ending panel
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
 │   └── bridge.ts                # Tauri IPC wrapper (with mock fallback for browser dev)
@@ -48,6 +50,8 @@ keystroke-composer/
         ├── model.rs             # Canonical Score / Staff / StaffItem AST
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
+        ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
+        ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
@@ -96,10 +100,14 @@ npm run tauri build
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
 | `Space` | Insert rest of selected duration |
 | `Tab` | Insert barline |
+| `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
 | `Backspace` / `Delete` | Delete item before / at cursor |
-| `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second |
+| `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |
 | `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
 | `T` | Triplet toggle |
+| `G` | Grace notes on / off, with a duration of their own |
+| `L` | Type lyrics under the notes |
+| `E` | 1st, 2nd, ... ending, from the start of the bar |
 | `C` | Clef, from the cursor on |
 | `K` | Key signature, from the start of the bar |
 | `M` | Time signature, from the start of the bar |
@@ -125,6 +133,19 @@ npm run tauri build
 - Key and time signatures change on every staff unless you turn off **All staves**. A staff that doesn't reach that bar yet is left alone, and the app says so.
 - Changing a clef keeps the pitch of the notes after it. Changing the key does not add accidentals, so notes follow the new key.
 - Choosing what was already in effect before the cursor removes the change there.
+
+## Lyrics
+
+`L` opens a text field under the note at the cursor. From the end of the staff it goes to the first note that has no words yet.
+
+- `Space` ends a word and `-` ends a syllable; both move to the next note. Notes tied or slurred to the one before, grace notes and rests are passed over. Type `_` for a space inside a syllable.
+- Paste a whole verse with hyphens between the syllables to spread it over the notes.
+- `Tab` / `Shift+Tab` or the left and right arrow keys step through every note, also the ones that are passed over. `Up` and `Down` change the verse.
+- `Esc` or `Enter` goes back to the notes.
+
+## Repeats and Endings
+
+`E`, or the **Bar** button in the toolbar, sets an ending from the start of the bar. Type `1`, `2` or a list such as `1, 2`; the next number is filled in for you. An ending that follows another also gets the repeat sign between them. `Shift+Tab` on or right after a barline changes it on every staff, and barlines you enter later on another staff take over the repeat signs.
 
 ## Sound
 

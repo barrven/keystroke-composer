@@ -6,6 +6,7 @@ pub mod endings;
 pub mod gm;
 pub mod ksc;
 pub mod layout;
+pub mod lyric_entry;
 pub mod lyrics;
 pub mod mixer;
 pub mod model;

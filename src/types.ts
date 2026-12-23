@@ -29,6 +29,16 @@ export type SignatureChange =
   | { kind: "Time"; value: { numerator: number; denominator: number } }
   | { kind: "Tempo"; value: number };
 
+/** Where to go from a syllable; see `lyric_entry.rs`. */
+export type LyricMove =
+  | "Next"
+  | "Previous"
+  | "Forward"
+  | "Back"
+  | "VerseUp"
+  | "VerseDown"
+  | "Done";
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -45,6 +55,8 @@ export type EditorCommand =
   | { action: "DeleteBefore" }
   | { action: "DeleteAt" }
   | { action: "SetDurationBase"; base: DurationBase }
+  | { action: "ToggleShortest" }
+  | { action: "ToggleGrace" }
   | { action: "ToggleDot" }
   | { action: "ToggleDoubleDot" }
   | { action: "ToggleTriplet" }
@@ -55,6 +67,11 @@ export type EditorCommand =
   | { action: "ToggleStaccato" }
   | { action: "ToggleAccent" }
   | { action: "ToggleTenuto" }
+  | { action: "StartLyrics" }
+  | { action: "TypeLyrics"; text: string }
+  | { action: "LeaveLyric"; text: string | null; to: LyricMove }
+  | { action: "CycleBarline" }
+  | { action: "SetEnding"; numbers: number[] }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
   | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }
@@ -144,6 +161,8 @@ export interface LayoutScene {
   primitives: DrawPrimitive[];
   /** Marks at the start of bars with the wrong number of beats. */
   bar_warnings: DrawPrimitive[];
+  /** The syllable being typed: the center of its text and its baseline. */
+  lyric_field: { verse: number; text: string; x: number; y: number } | null;
 }
 
 /** Primitives with their own origin and scale: one system, or the text around the music. */
@@ -180,6 +199,7 @@ export interface StatusSnapshot {
   duration_label: string;
   dots: number;
   triplet: boolean;
+  grace: boolean;
   accidental: Accidental | null;
   accidental_label: string;
   tie: boolean;
@@ -193,6 +213,9 @@ export interface StatusSnapshot {
   time_numerator: number;
   time_denominator: number;
   tempo_bpm: number;
+  /** Numbers of the ending that starts in this bar, such as "1, 2". */
+  ending: string | null;
+  next_ending: number;
   /** Something the user should know about the last command. */
   notice: string | null;
   dirty: boolean;

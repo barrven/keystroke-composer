@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
-use crate::lyrics::{draw_lyrics, StaffRows};
+use crate::lyric_entry::shown_text;
+use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     StaffItem,
@@ -73,6 +74,19 @@ pub struct LayoutScene {
     /// Marks at the start of bars with the wrong number of beats. Kept apart so the user can
     /// hide them.
     pub bar_warnings: Vec<DrawPrimitive>,
+    /// Where words are being typed, if they are.
+    pub lyric_field: Option<LyricField>,
+}
+
+/// The syllable being edited, for a text field on top of the drawing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LyricField {
+    pub verse: u8,
+    pub text: String,
+    /// Center of the text.
+    pub x: f32,
+    /// Baseline of the text.
+    pub y: f32,
 }
 
 /// Low-level, renderer-agnostic drawing primitives.
@@ -260,6 +274,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
     let mut primitives = Vec::new();
     let mut bar_warnings = Vec::new();
+    let mut lyric_field = None;
     let mut max_x: f32 = 960.0;
 
     // Score title
@@ -331,6 +346,12 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             let slot = editor.cursor.item_index.min(xs.len() - 1);
             let cx = head_center(staff.items.get(slot), xs[slot]);
             let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
+            lyric_field = editor.lyric_verse.map(|verse| LyricField {
+                verse,
+                text: shown_text(&staff.items, slot, verse),
+                x: cx,
+                y: top_y + rows.lyrics[staff_idx] + f32::from(verse) * VERSE_GAP,
+            });
 
             // Soft rounded guide pill behind active slot
             primitives.push(DrawPrimitive::Rect {
@@ -347,8 +368,9 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border", 1.0);
 
             // Ghost notehead preview using real SMuFL notehead shape
+            let scale = if editor.entry.grace { GRACE_SCALE } else { 1.0 };
             primitives.push(DrawPrimitive::Text {
-                x: cx - 7.5,
+                x: cx - NOTEHEAD_HALF_WIDTH * scale,
                 y: cy,
                 text: match editor.entry.duration.base {
                     DurationBase::Whole => NOTEHEAD_WHOLE,
@@ -356,7 +378,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                     _ => NOTEHEAD_BLACK,
                 }
                 .to_string(),
-                size: SMUF_EM,
+                size: SMUF_EM * scale,
                 color: "accent-ghost".to_string(),
                 font: "smufl".to_string(),
                 align: "left".to_string(),
@@ -370,6 +392,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         staff_space: STAFF_LINE_SPACING,
         primitives,
         bar_warnings,
+        lyric_field,
     }
 }
 
