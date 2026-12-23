@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document::LoadedDocument;
 use crate::endings::{self, EndingPasses};
+use crate::hairpins::{self, HairpinKind};
 use crate::lyric_entry::{self, LyricMove};
 use crate::mixer;
 use crate::model::{
@@ -117,6 +118,8 @@ pub enum EditorCommand {
     CycleBarline,
     /// 1st, 2nd, ... ending from the cursor's bar on; no numbers removes it.
     SetEnding { numbers: Vec<u8> },
+    /// Starts a crescendo or diminuendo wedge at the cursor, or ends the one there.
+    ToggleHairpin { kind: HairpinKind },
     SetBeamMode { mode: BeamMode },
     CycleBeamMode,
     /// Chooses what a staff plays with. The program is ignored for drums.
@@ -150,6 +153,7 @@ impl EditorCommand {
                 | EditorCommand::LeaveLyric { .. }
                 | EditorCommand::CycleBarline
                 | EditorCommand::SetEnding { .. }
+                | EditorCommand::ToggleHairpin { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
                 | EditorCommand::NewScore
@@ -314,15 +318,15 @@ impl EditorState {
                 self.cursor.pos = (self.cursor.pos - 1).clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
             }
             EditorCommand::MoveLeft => {
-                if self.cursor.item_index > 0 {
-                    self.cursor.item_index -= 1;
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                if let Some(before) = hairpins::item_before(items, self.cursor.item_index) {
+                    self.cursor.item_index = before;
                 }
             }
             EditorCommand::MoveRight => {
-                let len = self.score.staves[self.cursor.staff_index].items.len();
-                if self.cursor.item_index < len {
-                    self.cursor.item_index += 1;
-                }
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                let current = hairpins::skip_marks(items, self.cursor.item_index);
+                self.cursor.item_index = hairpins::skip_marks(items, current + 1);
             }
             EditorCommand::JumpMeasureLeft => {
                 let items = &self.score.staves[self.cursor.staff_index].items;
@@ -341,7 +345,7 @@ impl EditorState {
                 let mut i = self.cursor.item_index;
                 while i < items.len() {
                     if matches!(items[i], StaffItem::Barline(_)) {
-                        self.cursor.item_index = (i + 1).min(items.len());
+                        self.cursor.item_index = hairpins::skip_marks(items, i + 1);
                         return;
                     }
                     i += 1;
@@ -429,24 +433,28 @@ impl EditorState {
                 self.dirty = true;
             }
             EditorCommand::DeleteBefore => {
-                if self.cursor.item_index == 0 {
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                let Some(idx) = hairpins::item_before(items, self.cursor.item_index) else {
                     return;
-                }
+                };
                 self.push_undo();
-                let idx = self.cursor.item_index - 1;
-                self.score.staves[self.cursor.staff_index].items.remove(idx);
                 self.cursor.item_index = idx;
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                items.remove(idx);
+                hairpins::remove_empty(items, &mut self.cursor.item_index);
                 self.dirty = true;
             }
             EditorCommand::DeleteAt => {
-                let len = self.score.staves[self.cursor.staff_index].items.len();
-                if self.cursor.item_index >= len {
+                let items = &self.score.staves[self.cursor.staff_index].items;
+                let idx = hairpins::skip_marks(items, self.cursor.item_index);
+                if idx >= items.len() {
                     return;
                 }
                 self.push_undo();
-                self.score.staves[self.cursor.staff_index]
-                    .items
-                    .remove(self.cursor.item_index);
+                self.cursor.item_index = idx;
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                items.remove(idx);
+                hairpins::remove_empty(items, &mut self.cursor.item_index);
                 self.clamp_item_index();
                 self.dirty = true;
             }
@@ -544,6 +552,12 @@ impl EditorState {
                 endings::set_ending(&mut self.score, &mut self.cursor, passes);
                 self.edited_from(score, cursor);
             }
+            EditorCommand::ToggleHairpin { kind } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                self.notice = hairpins::toggle(items, &mut self.cursor.item_index, kind);
+                self.edited_from(score, cursor);
+            }
             EditorCommand::SetBeamMode { mode } => self.set_beam_mode(mode),
             EditorCommand::CycleBeamMode => {
                 if let Some(current) = self.status().beam_mode {
@@ -611,7 +625,7 @@ impl EditorState {
                 Some(self.cursor.item_index)
             }
             EditorCommand::InsertNote | EditorCommand::AddChordNote => {
-                self.cursor.item_index.checked_sub(1)
+                hairpins::item_before(items, self.cursor.item_index)
             }
             _ => None,
         }
@@ -637,7 +651,7 @@ impl EditorState {
         let idx = if self.cursor.item_index < items.len() {
             self.cursor.item_index
         } else {
-            items.len().checked_sub(1)?
+            hairpins::item_before(items, items.len())?
         };
         matches!(items[idx], StaffItem::Note(_) | StaffItem::Chord(_)).then_some(idx)
     }
@@ -692,8 +706,8 @@ impl EditorState {
     }
 
     fn clamp_item_index(&mut self) {
-        let len = self.score.staves[self.cursor.staff_index].items.len();
-        self.cursor.item_index = self.cursor.item_index.min(len);
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        self.cursor.item_index = hairpins::skip_marks(items, self.cursor.item_index);
     }
 
     fn push_undo(&mut self) {
@@ -960,5 +974,41 @@ mod tests {
         ed.apply(EditorCommand::StartLyrics);
         ed.apply(EditorCommand::MoveRight);
         assert_eq!(ed.lyric_verse, None);
+    }
+
+    #[test]
+    fn wedge_marks_are_passed_over_when_moving_and_deleting() {
+        let crescendo = EditorCommand::ToggleHairpin { kind: HairpinKind::Crescendo };
+        let mut ed = EditorState::new();
+        let start = ed.score.staves[0].items.len();
+        ed.apply(crescendo.clone());
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(crescendo);
+        assert_eq!(ed.score.staves[0].items.len(), start + 4);
+        assert_eq!(ed.cursor.item_index, start + 4);
+
+        // One step per note, there and back
+        ed.apply(EditorCommand::MoveLeft);
+        assert_eq!(ed.cursor.item_index, start + 2);
+        ed.apply(EditorCommand::MoveRight);
+        assert_eq!(ed.cursor.item_index, start + 4);
+
+        // The note just entered can still get a chord note, and is heard.
+        ed.apply(EditorCommand::MoveUp);
+        ed.apply(EditorCommand::AddChordNote);
+        assert!(matches!(ed.score.staves[0].items[start + 2], StaffItem::Chord(_)));
+        assert_eq!(ed.entered_item(&EditorCommand::AddChordNote), Some(start + 2));
+
+        // A replaced last note stays under the wedge, which goes away with its last note.
+        ed.apply(EditorCommand::DeleteBefore);
+        ed.apply(EditorCommand::InsertNote);
+        assert!(matches!(ed.score.staves[0].items[start + 2], StaffItem::Note(_)));
+        ed.apply(EditorCommand::DeleteBefore);
+        ed.apply(EditorCommand::DeleteBefore);
+        assert_eq!(ed.score.staves[0].items.len(), start);
+        assert_eq!(ed.cursor.item_index, start);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(ed.score.staves[0].items.len(), start + 3);
     }
 }

@@ -11,6 +11,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::{beamed_items, item_ticks};
+use crate::hairpins::is_played;
 use crate::layout::{draw_system, DrawPrimitive, SystemSlice, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
 use crate::model::{BarlineType, Score, Staff, StaffItem};
@@ -356,11 +357,6 @@ fn add_uneven_breaks(staves: &[Staff], cuts: Vec<Cut>, width: f32) -> Vec<Cut> {
         out.push(end);
     }
     out
-}
-
-/// Notes and rests, also grace notes, which take no time.
-fn is_played(item: &StaffItem) -> bool {
-    item.is_grace() || item_ticks(item) > 0
 }
 
 fn has_music(staves: &[Staff], from: &Cut, to: &Cut) -> bool {

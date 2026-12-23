@@ -109,6 +109,11 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "l":
     case "L":
       return { kind: "editor", cmd: { action: "StartLyrics" } };
+    case "h":
+    case "H": {
+      const kind = e.shiftKey ? "Diminuendo" : "Crescendo";
+      return { kind: "editor", cmd: { action: "ToggleHairpin", kind } };
+    }
     case "e":
     case "E":
       return { kind: "ending" };

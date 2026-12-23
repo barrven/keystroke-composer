@@ -4,6 +4,7 @@ pub mod document;
 pub mod editor;
 pub mod endings;
 pub mod gm;
+pub mod hairpins;
 pub mod ksc;
 pub mod layout;
 pub mod lyric_entry;

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
+use crate::hairpins::draw_hairpins;
 use crate::lyric_entry::shown_text;
 use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
 use crate::model::{
@@ -438,6 +439,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
     }
 
     for (staff_idx, staff) in score.staves.iter().enumerate() {
+        let drawn = primitives.len();
         let staff_top = top_y + rows.tops[staff_idx];
         let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
         let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
@@ -626,7 +628,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
             let y = label.y + if label.up { -5.0 } else { 13.0 };
             draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
         }
-
+        draw_hairpins(&mut primitives, drawn, &staff.items, range, xs, staff_bottom);
     }
     primitives
 }

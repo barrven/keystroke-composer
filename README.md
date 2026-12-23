@@ -52,6 +52,7 @@ keystroke-composer/
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
         ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
         ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
+        ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and drawing
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
@@ -108,6 +109,7 @@ npm run tauri build
 | `G` | Grace notes on / off, with a duration of their own |
 | `L` | Type lyrics under the notes |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
+| `H` / `Shift+H` | Start or end a crescendo / diminuendo wedge at the cursor |
 | `C` | Clef, from the cursor on |
 | `K` | Key signature, from the start of the bar |
 | `M` | Time signature, from the start of the bar |
@@ -146,6 +148,14 @@ npm run tauri build
 ## Repeats and Endings
 
 `E`, or the **Bar** button in the toolbar, sets an ending from the start of the bar. Type `1`, `2` or a list such as `1, 2`; the next number is filled in for you. An ending that follows another also gets the repeat sign between them. `Shift+Tab` on or right after a barline changes it on every staff, and barlines you enter later on another staff take over the repeat signs.
+
+## Crescendos and Diminuendos
+
+`H` starts a crescendo wedge at the note with the cursor, and `H` again ends it before the cursor. `Shift+H` does the same for a diminuendo. You can press it before entering the notes or go back to notes that are already there.
+
+- With the cursor inside a wedge, its key ends it there, and the other key turns the rest into the opposite wedge.
+- Right after a wedge, its key opens it again, to make it longer. At its first note, its key removes it.
+- Notes under a wedge get gradually louder or softer when played, up to the dynamic that follows. Without one, the change is two steps, as from *p* to *mf*. A single held note keeps its loudness.
 
 ## Sound
 

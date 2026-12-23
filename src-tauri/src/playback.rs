@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::endings::{endings_to_follow, performance_order, EndingPasses};
+use crate::hairpins::Loudness;
 use crate::mixer::{channel_setups, ChannelSetup};
 use crate::model::{
     active_clef_at, key_signature_accidentals, midi_for_step, ClefType, Duration, DurationBase,
@@ -118,8 +119,9 @@ pub fn duration_ticks(d: Duration) -> u64 {
     }
 }
 
-/// `ppp` = 25 to `fff` = 120 (spec Section 5). Hairpins carry no level of their own.
-fn dynamic_velocity(d: DynamicMarking) -> Option<u8> {
+/// `ppp` = 25 to `fff` = 120 (spec Section 5). Hairpins carry no level of their own; see
+/// `Loudness`.
+pub(crate) fn dynamic_velocity(d: DynamicMarking) -> Option<u8> {
     Some(match d {
         DynamicMarking::Ppp => 25,
         DynamicMarking::Pp => 38,
@@ -233,7 +235,7 @@ fn perform_staff(
 
     let mut out = StaffPerformance::default();
     let mut tick = 0u64;
-    let mut level = DEFAULT_VELOCITY;
+    let mut loudness = Loudness::new(&staff.items, DEFAULT_VELOCITY);
     // Accidentals last until the barline and apply to their own line or space only.
     let mut measure_accidentals: HashMap<i32, i8> = HashMap::new();
     // Notes waiting for a tied partner: diatonic step -> (index in `out.notes`, alteration).
@@ -248,6 +250,7 @@ fn perform_staff(
                 out.tempos.push((tick, change.bpm));
             }
         }
+        let level = loudness.reach(index, &staff.items[index]);
         let (clef, key) = context[index];
         let notes: &[NoteEvent] = match &staff.items[index] {
             StaffItem::Barline(_) => {
@@ -257,10 +260,6 @@ fn perform_staff(
             }
             StaffItem::Tempo(bpm) => {
                 out.tempos.push((tick, *bpm));
-                continue;
-            }
-            StaffItem::Dynamic(d) => {
-                level = dynamic_velocity(*d).unwrap_or(level);
                 continue;
             }
             StaffItem::Rest(d) => {
