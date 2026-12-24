@@ -12,9 +12,10 @@ use crate::editor::{Cursor, EditorCommand, EditorState, MAX_CURSOR_POS, MIN_CURS
 use crate::hairpins::{self, before_starts, is_hairpin_mark, item_before, skip_marks};
 use crate::layout::{first_item_x, first_staff_top, item_span, STAFF_LINE_SPACING, STEP_Y};
 use crate::lyrics::StaffRows;
-use crate::model::{active_clef_at, ClefType, Duration, DurationBase, Score, Staff, StaffItem};
+use crate::model::{active_clef_at, ClefType, Duration, DurationBase, Score, Staff, StaffItem, Voice};
 use crate::signatures::{last_key, last_time, markings_end, transposed_key};
 use crate::spacing::system_item_xs;
+use crate::voices::{self, group, groups, shares_staff};
 
 /// Where to move the end of the selection that has the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +54,9 @@ impl Selection {
 /// What was copied from one staff.
 #[derive(Debug, Clone, PartialEq)]
 struct ClipStaff {
+    /// Which staff it came from, counted from the first one copied, and which voice there.
+    staff: usize,
+    voice: Voice,
     /// The clef in effect where the items start, to keep their pitch under another one.
     clef: ClefType,
     items: Vec<StaffItem>,
@@ -61,6 +65,7 @@ struct ClipStaff {
 /// The copied items. They outlive the score they came from, to be pasted into another.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clip {
+    /// Counted in staves as they are drawn, not in voices.
     first_staff: usize,
     staves: Vec<ClipStaff>,
 }
@@ -82,7 +87,7 @@ impl EditorState {
                 let (x, y) = (x as f32, y as f32);
                 let before = self.cursor;
                 let xs = item_xs(&self.score);
-                self.cursor = cursor_at(&self.score, &xs, x, y);
+                self.cursor = cursor_at(&self.score, &xs, x, y, before.staff_index);
                 if extend {
                     let anchor = selection.map_or(before, |s| s.anchor);
                     let items = &self.score.staves[self.cursor.staff_index].items;
@@ -147,7 +152,9 @@ impl EditorState {
     /// Selects what a rectangle touches, from where the drag began to where it is now.
     fn select_area(&mut self, from: (f32, f32), to: (f32, f32)) {
         let xs = item_xs(&self.score);
-        let (first, last) = (staff_at(&self.score, from.1), staff_at(&self.score, to.1));
+        let current = self.cursor.staff_index;
+        let staff_at = |y| own_voice(&self.score.staves, staff_at(&self.score, y), current);
+        let (first, last) = (staff_at(from.1), staff_at(to.1));
         let (left, right) = (from.0.min(to.0), from.0.max(to.0));
         let touched = |staff: usize| {
             let items = &self.score.staves[staff].items;
@@ -159,7 +166,10 @@ impl EditorState {
             let start = first(&|s| s.1 >= left).max(skip_marks(items, opening_end(items)));
             start..first(&|s| s.0 > right).max(start)
         };
-        let ranges: Vec<_> = (first.min(last)..=first.max(last)).map(|s| (s, with_wedges(&self.score.staves[s].items, touched(s)))).collect();
+        // All voices of the staves it touches
+        let staves = &self.score.staves;
+        let entries = group(staves, first.min(last)).start..group(staves, first.max(last)).end;
+        let ranges: Vec<_> = entries.map(|s| (s, with_wedges(&self.score.staves[s].items, touched(s)))).collect();
         let (a, b) = (touched(first), touched(last));
         let (anchor, cursor) = if to.0 < from.0 { (a.end, b.start) } else { (a.start, b.end) };
         let anchor = Cursor { staff_index: first, item_index: anchor, pos: self.cursor.pos };
@@ -174,18 +184,21 @@ impl EditorState {
             self.notice = Some("Nothing is selected. Drag over notes, or hold Shift and press the arrow keys".into());
             return false;
         };
-        let copied = |(staff, range): &(usize, Range<usize>)| {
-            let staff = &self.score.staves[*staff];
+        let first_staff = group_number(&self.score.staves, selection.ranges[0].0);
+        let copied = |(index, range): &(usize, Range<usize>)| {
+            let staff = &self.score.staves[*index];
             // Half a wedge would go on over whatever follows it.
             let (whole, _) = hairpins::marks_in(&staff.items, range);
             let copied = |i: &usize| !is_hairpin_mark(&staff.items[*i]) || whole.contains(i);
             ClipStaff {
+                staff: group_number(&self.score.staves, *index) - first_staff,
+                voice: if shares_staff(&self.score.staves, *index) { staff.voice } else { Voice::Top },
                 clef: active_clef_at(staff, range.start),
                 items: range.clone().filter(copied).map(|i| staff.items[i].clone()).collect(),
             }
         };
         self.clipboard = Some(Clip {
-            first_staff: selection.ranges[0].0,
+            first_staff,
             staves: selection.ranges.iter().map(copied).collect(),
         });
         true
@@ -206,8 +219,9 @@ impl EditorState {
             self.selection = selection;
             return;
         };
-        if clip.staves.len() > self.score.staves.len() {
-            self.notice = Some(format!("Not pasted: the copied notes need {} staves", clip.staves.len()));
+        let count = clip.staff_count();
+        if count > groups(&self.score.staves).len() {
+            self.notice = Some(format!("Not pasted: the copied notes need {count} staves"));
             self.selection = selection;
             return;
         }
@@ -215,15 +229,32 @@ impl EditorState {
         if let Some(selection) = &selection {
             remove(&mut score, &mut cursor, selection);
         }
-        let filled = paste(&mut score, &mut cursor, clip);
+        let mut ids = self.staff_ids().to_vec();
+        let filled = paste(&mut score, &mut cursor, clip, |score, range, voice| {
+            // Any number that isn't in use
+            let new_id = ids.iter().max().map_or(0, |id| id + 1).max(self.next_staff_id);
+            voices::add_voice(score, &mut ids, new_id, range, voice)
+        });
         if !filled.is_empty() {
             self.notice = Some(format!("Added rests on {} up to this place", filled.join(", ")));
         }
         self.push_undo();
         self.score = score;
         self.cursor = cursor;
+        self.set_staff_ids(ids);
         self.dirty = true;
     }
+}
+
+impl Clip {
+    fn staff_count(&self) -> usize {
+        self.staves.iter().map(|s| s.staff + 1).max().unwrap_or(0)
+    }
+}
+
+/// The number of the drawn staff that an entry of the score belongs to.
+fn group_number(staves: &[Staff], index: usize) -> usize {
+    (1..=index).filter(|&i| !shares_staff(staves, i)).count()
 }
 
 /// Choosing what to enter next, or an instrument, leaves the selection alone.
@@ -285,16 +316,16 @@ pub(crate) fn opening_end(items: &[StaffItem]) -> usize {
 
 /// A place in the music that can be looked up on every staff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Place {
-    bar: usize,
+pub(crate) struct Place {
+    pub bar: usize,
     /// Musical time since the start of the bar.
-    tick: u32,
+    pub tick: u32,
     /// Before the signatures that stand there, not after them.
-    before_signs: bool,
+    pub before_signs: bool,
 }
 
 impl Place {
-    fn of(items: &[StaffItem], at: usize) -> Self {
+    pub fn of(items: &[StaffItem], at: usize) -> Self {
         let bar_start = items[..at].iter().rposition(is_barline).map_or(0, |i| i + 1);
         Self {
             bar: items[..at].iter().filter(|i| is_barline(i)).count(),
@@ -304,7 +335,7 @@ impl Place {
     }
 
     /// The first item that starts here or later; the end of the staff when it is too short.
-    fn find(self, items: &[StaffItem]) -> usize {
+    pub fn find(self, items: &[StaffItem]) -> usize {
         let Some(mut at) = bar_start(items, self.bar) else {
             return items.len();
         };
@@ -334,8 +365,8 @@ fn extend(score: &Score, cursor: &mut Cursor, to: Extent) {
     let at = cursor.item_index;
     let opening = opening_end(items);
     let staff = match to {
-        Extent::StaffUp => cursor.staff_index.checked_sub(1),
-        Extent::StaffDown => Some(cursor.staff_index + 1).filter(|&s| s < score.staves.len()),
+        Extent::StaffUp => staff_above(&score.staves, cursor.staff_index),
+        Extent::StaffDown => staff_below(&score.staves, cursor.staff_index),
         _ => None,
     };
     if let Some(staff) = staff {
@@ -360,9 +391,29 @@ fn extend(score: &Score, cursor: &mut Cursor, to: Extent) {
     cursor.item_index = skip_marks(items, cursor.item_index);
 }
 
+/// The first voice of the staff above or below the one with the entry at `index`.
+pub(crate) fn staff_above(staves: &[Staff], index: usize) -> Option<usize> {
+    let above = group(staves, index).start.checked_sub(1)?;
+    Some(group(staves, above).start)
+}
+
+pub(crate) fn staff_below(staves: &[Staff], index: usize) -> Option<usize> {
+    Some(group(staves, index).end).filter(|&i| i < staves.len())
+}
+
+/// `current` when it is a voice of the staff at `index`, and `index` otherwise.
+fn own_voice(staves: &[Staff], index: usize, current: usize) -> usize {
+    if group(staves, index).contains(&current) { current } else { index }
+}
+
+/// On a single staff only the voice with the cursor; across staves, all of their voices.
 fn ranges_between(score: &Score, a: Cursor, b: Cursor) -> Vec<(usize, Range<usize>)> {
-    let first = a.staff_index.min(b.staff_index);
-    let last = a.staff_index.max(b.staff_index);
+    let mut first = a.staff_index.min(b.staff_index);
+    let mut last = a.staff_index.max(b.staff_index);
+    if first != last {
+        first = group(&score.staves, first).start;
+        last = group(&score.staves, last).end - 1;
+    }
     let on_staff = |end: Cursor, staff: usize| {
         if end.staff_index == staff {
             return end.item_index;
@@ -394,21 +445,35 @@ fn staff_at(score: &Score, y: f32) -> usize {
     nearest.map_or(0, |(i, _)| i)
 }
 
-/// The item, line or space nearest to a point on the page.
-fn cursor_at(score: &Score, xs: &[Vec<f32>], x: f32, y: f32) -> Cursor {
-    let staff_index = staff_at(score, y);
-    let items = &score.staves[staff_index].items;
-    let distance = |i: usize| {
-        let (left, right) = item_span(items.get(i), xs[staff_index][i]);
+/// The item, line or space nearest to a point on the page. Among the voices of a staff, that is
+/// the one with a note there, and otherwise the one of the entry at `current`.
+fn cursor_at(score: &Score, xs: &[Vec<f32>], x: f32, y: f32, current: usize) -> Cursor {
+    /// About the size of a notehead.
+    const HIT: f32 = 12.0;
+    let first = staff_at(score, y);
+    let distance = |staff: usize, i: usize| {
+        let (left, right) = item_span(score.staves[staff].items.get(i), xs[staff][i]);
         ((left + right) * 0.5 - x).abs()
     };
-    let places = (0..=items.len()).filter(|&i| !items.get(i).is_some_and(is_hairpin_mark));
-    let nearest = places.min_by(|&a, &b| distance(a).total_cmp(&distance(b)));
-    let top = first_staff_top(score) + StaffRows::new(&score.staves).tops[staff_index];
+    let nearest = |staff: usize| {
+        let items = &score.staves[staff].items;
+        let places = (0..=items.len()).filter(|&i| !items.get(i).is_some_and(is_hairpin_mark));
+        places.min_by(|&a, &b| distance(staff, a).total_cmp(&distance(staff, b))).unwrap_or(0)
+    };
+    let top = first_staff_top(score) + StaffRows::new(&score.staves).tops[first];
     let pos = ((top + 2.0 * STAFF_LINE_SPACING - y) / STEP_Y).round() as i32;
+    let own = own_voice(&score.staves, first, current);
+    let hit = |staff: &usize| {
+        let i = nearest(*staff);
+        let item = score.staves[*staff].items.get(i);
+        let on_note = item.is_some_and(|i| i.notes().iter().any(|n| (n.pos - pos).abs() <= 1));
+        on_note && distance(*staff, i) <= HIT
+    };
+    let staff_index =
+        std::iter::once(own).chain(group(&score.staves, first)).find(hit).unwrap_or(own);
     Cursor {
         staff_index,
-        item_index: nearest.unwrap_or(0),
+        item_index: nearest(staff_index),
         pos: pos.clamp(MIN_CURSOR_POS, MAX_CURSOR_POS),
     }
 }
@@ -447,15 +512,46 @@ fn keep_pitch(items: &mut [StaffItem], old: ClefType, new: ClefType) {
 
 /// Inserts the copied items and leaves the cursor after them. They go back to the staves they
 /// came from when the cursor is on one of those, and otherwise to the cursor's staff and the ones
-/// below it. Returns the names of staves that had to be filled up with rests first.
-fn paste(score: &mut Score, cursor: &mut Cursor, clip: &Clip) -> Vec<String> {
-    let count = clip.staves.len();
+/// below it. A single voice goes to the voice with the cursor; several go to the same voices as
+/// before, and `add_voice` makes those that aren't there yet. Returns the names of staves that had
+/// to be filled up with rests first.
+fn paste(
+    score: &mut Score,
+    cursor: &mut Cursor,
+    clip: &Clip,
+    mut add_voice: impl FnMut(&mut Score, Range<usize>, Voice) -> usize,
+) -> Vec<String> {
+    let count = clip.staff_count();
     let own = clip.first_staff..clip.first_staff + count;
-    let top = if own.contains(&cursor.staff_index) && own.end <= score.staves.len() {
+    let here = group_number(&score.staves, cursor.staff_index);
+    let staff_count = groups(&score.staves).len();
+    let top = if own.contains(&here) && own.end <= staff_count {
         own.start
     } else {
-        cursor.staff_index.min(score.staves.len() - count)
+        here.min(staff_count - count)
     };
+    let copies: Vec<&ClipStaff> = clip.staves.iter().filter(|c| !c.items.is_empty()).collect();
+    if let [_, _, ..] = copies[..] {
+        for copy in &copies {
+            let range = groups(&score.staves)[top + copy.staff].clone();
+            let mut others = range.clone().skip(1);
+            let missing = copy.voice != Voice::Top
+                && !others.any(|i| score.staves[i].voice == copy.voice);
+            if missing {
+                let index = add_voice(score, range, copy.voice);
+                cursor.staff_index += usize::from(cursor.staff_index >= index);
+            }
+        }
+    }
+    let target = |staves: &[Staff], copy: &ClipStaff| {
+        let mut range = groups(staves)[top + copy.staff].clone();
+        match copy.voice {
+            _ if copies.len() == 1 && range.contains(&cursor.staff_index) => cursor.staff_index,
+            Voice::Top => range.start,
+            voice => range.clone().skip(1).find(|&i| staves[i].voice == voice).unwrap_or(range.next().unwrap_or(0)),
+        }
+    };
+    let targets: Vec<usize> = copies.iter().map(|copy| target(&score.staves, copy)).collect();
 
     let reference = score.staves[cursor.staff_index].clone();
     let at = skip_marks(&reference.items, cursor.item_index.max(opening_end(&reference.items)));
@@ -463,16 +559,20 @@ fn paste(score: &mut Score, cursor: &mut Cursor, clip: &Clip) -> Vec<String> {
     let place = Place::of(&reference.items, at);
     let mut filled = Vec::new();
     let mut ends = Vec::new();
-    for (index, copied) in (top..).zip(&clip.staves).filter(|(_, c)| !c.items.is_empty()) {
+    for (index, copied) in targets.into_iter().zip(copies) {
+        let shares_staff = shares_staff(&score.staves, index);
         let staff = &mut score.staves[index];
         let at = if index == cursor.staff_index {
             at
         } else {
-            if fill_up(staff, &reference, at) {
+            if fill_up(staff, &reference, at) && !shares_staff {
                 filled.push(staff.name.clone());
             }
             skip_marks(&staff.items, place.find(&staff.items).max(opening_end(&staff.items)))
         };
+        if shares_staff && !copied.items.iter().any(is_barline) {
+            voices::make_room(&mut staff.items, at, copied.items.iter().map(item_ticks).sum());
+        }
         ends.push((index, insert(staff, at, copied)));
     }
     let end = ends.iter().find(|(index, _)| *index == cursor.staff_index).or(ends.first());
@@ -509,7 +609,7 @@ fn insert(staff: &mut Staff, at: usize, copied: &ClipStaff) -> usize {
 
 /// Extends a staff that ends before `at` on `reference` with rests, barlines and signatures, so
 /// that both reach the same place. Returns whether it was too short.
-fn fill_up(staff: &mut Staff, reference: &Staff, at: usize) -> bool {
+pub(crate) fn fill_up(staff: &mut Staff, reference: &Staff, at: usize) -> bool {
     let end = Place::of(&staff.items, staff.items.len());
     let Some(start) = bar_start(&reference.items, end.bar).filter(|&start| start < at) else {
         return false;
@@ -544,7 +644,7 @@ fn fill_up(staff: &mut Staff, reference: &Staff, at: usize) -> bool {
 }
 
 /// Rests that last `ticks` together, longest first.
-fn rests(mut ticks: u32) -> Vec<StaffItem> {
+pub(crate) fn rests(mut ticks: u32) -> Vec<StaffItem> {
     use DurationBase::*;
     let mut lengths = Vec::new();
     for base in [Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth] {

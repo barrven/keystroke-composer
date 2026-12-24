@@ -5,9 +5,14 @@
 //! first entry of a group is the staff itself: name, instrument, transposition, clefs and
 //! signatures are its own, and the other entries repeat them.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::model::{Score, Staff};
+use crate::beaming::{item_ticks, Meter};
+use crate::editor::Cursor;
+use crate::model::{Accidental, ClefType, DurationBase, NoteEvent, Score, Staff, StaffItem, Voice};
+use crate::selection::{fill_up, opening_end, rests, Place};
+use crate::signatures::last_time;
 
 /// Whether the entry at `index` is drawn on the lines of the one before it.
 pub fn shares_staff(staves: &[Staff], index: usize) -> bool {
@@ -28,39 +33,533 @@ pub fn groups(staves: &[Staff]) -> Vec<Range<usize>> {
     starts.map(|i| group(staves, i)).collect()
 }
 
-/// Gives the other voices of a staff the name, instrument and transposition of its first one.
-pub fn sync(score: &mut Score) {
-    for i in 1..score.staves.len() {
-        if shares_staff(&score.staves, i) {
-            let (before, staff) = score.staves.split_at_mut(i);
-            let first = &before[i - 1];
-            staff[0].name.clone_from(&first.name);
-            staff[0].instrument.clone_from(&first.instrument);
-            staff[0].transposition = first.transposition;
+/// Clefs and signatures, which the first voice has for all of them.
+pub fn is_shared_sign(item: &StaffItem) -> bool {
+    matches!(
+        item,
+        StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. }
+    )
+}
+
+/// Gives the other voices of each staff the name, instrument, transposition, clefs, signatures
+/// and kinds of barlines of its first one. Notes keep their pitch, and the cursor its item.
+pub fn sync(score: &mut Score, cursor: &mut Cursor) {
+    for range in groups(&score.staves) {
+        let (first, others) = score.staves[range.clone()].split_at_mut(1);
+        for (index, voice) in (range.start + 1..).zip(others) {
+            voice.name.clone_from(&first[0].name);
+            voice.instrument.clone_from(&first[0].instrument);
+            voice.transposition = first[0].transposition;
+            let at = (cursor.staff_index == index).then_some(&mut cursor.item_index);
+            sync_signs(&first[0].items, &mut voice.items, at);
         }
+    }
+}
+
+fn sync_signs(first: &[StaffItem], voice: &mut Vec<StaffItem>, cursor: Option<&mut usize>) {
+    let mut signs = Vec::new();
+    let mut barlines = Vec::new();
+    let mut place = (0, 0);
+    for item in first {
+        if is_shared_sign(item) {
+            signs.push((place, item));
+        }
+        if let StaffItem::Barline(kind) = item {
+            barlines.push(*kind);
+        }
+        advance(&mut place, item);
+    }
+
+    let mut signs = signs.into_iter().peekable();
+    let mut items: Vec<StaffItem> = Vec::with_capacity(voice.len());
+    let mut at_cursor = None;
+    let mut place = (0, 0);
+    let (mut old_clef, mut new_clef) = (ClefType::Treble, ClefType::Treble);
+    for (index, item) in voice.iter().enumerate() {
+        if let StaffItem::Clef(clef) = item {
+            old_clef = *clef;
+        }
+        // An ending would be a second one next to that of the first voice.
+        if is_shared_sign(item) || matches!(item, StaffItem::Ending(_)) {
+            continue;
+        }
+        while let Some((_, sign)) = signs.next_if(|(at, _)| *at <= place) {
+            if let StaffItem::Clef(clef) = sign {
+                new_clef = *clef;
+            }
+            items.push(sign.clone());
+        }
+        if cursor.as_ref().is_some_and(|c| **c <= index) && at_cursor.is_none() {
+            at_cursor = Some(items.len());
+        }
+        let mut item = item.clone();
+        let shift = old_clef.center_diatonic_step() - new_clef.center_diatonic_step();
+        match &mut item {
+            StaffItem::Note(note) => note.pos += shift,
+            StaffItem::Chord(notes) => notes.iter_mut().for_each(|n| n.pos += shift),
+            StaffItem::Barline(kind) => *kind = barlines.get(place.0).copied().unwrap_or(*kind),
+            _ => {}
+        }
+        advance(&mut place, &item);
+        items.push(item);
+    }
+    while let Some((_, sign)) = signs.next_if(|(at, _)| *at <= place) {
+        items.push(sign.clone());
+    }
+    if let Some(cursor) = cursor {
+        *cursor = at_cursor.unwrap_or(items.len());
+    }
+    *voice = items;
+}
+
+/// Moves a place, given as bar and time within it, past an item.
+fn advance(place: &mut (usize, u32), item: &StaffItem) {
+    match item {
+        StaffItem::Barline(_) => *place = (place.0 + 1, 0),
+        _ => place.1 += item_ticks(item),
+    }
+}
+
+/// Moves the cursor to another voice of its staff, at the same place in the music. A voice that
+/// isn't there yet is added, and one that ends before the cursor's bar gets rests up to it. A
+/// voice left without any notes is taken out. `ids` changes with the entries of the score.
+pub fn select(score: &mut Score, cursor: &mut Cursor, ids: &mut Vec<u32>, new_id: u32, voice: Voice) {
+    let range = group(&score.staves, cursor.staff_index);
+    let wanted = |staves: &[Staff], range: Range<usize>| {
+        let mut others = range.clone().skip(1);
+        match voice {
+            Voice::Top => Some(range.start),
+            _ => others.find(|&i| staves[i].voice == voice),
+        }
+    };
+    if wanted(&score.staves, range.clone()) == Some(cursor.staff_index) {
+        return;
+    }
+    let from = score.staves[cursor.staff_index].clone();
+    let place = Place::of(&from.items, cursor.item_index);
+
+    let empty = |staff: &Staff| staff.items.iter().all(|i| i.notes().is_empty());
+    if cursor.staff_index > range.start && empty(&from) {
+        remove_entry(score, ids, cursor.staff_index);
+        cursor.staff_index -= 1;
+    }
+    let range = group(&score.staves, cursor.staff_index);
+    let index = match wanted(&score.staves, range.clone()) {
+        Some(index) => index,
+        None => add_voice(score, ids, new_id, range, voice),
+    };
+    if index > group(&score.staves, index).start {
+        let bar_start = Place { tick: 0, before_signs: true, ..place }.find(&from.items);
+        fill_up(&mut score.staves[index], &from, bar_start);
+    }
+    cursor.staff_index = index;
+    cursor.item_index = place.find(&score.staves[index].items);
+}
+
+/// Adds a voice without any music to the staff with these entries. Returns its index.
+pub(crate) fn add_voice(
+    score: &mut Score,
+    ids: &mut Vec<u32>,
+    new_id: u32,
+    range: Range<usize>,
+    voice: Voice,
+) -> usize {
+    let mut later = range.clone().skip(1);
+    let index = later.find(|&i| score.staves[i].voice > voice).unwrap_or(range.end);
+    let first = &score.staves[range.start];
+    let opening = &first.items[..opening_end(&first.items)];
+    let staff = Staff {
+        voice,
+        items: opening.iter().filter(|i| is_shared_sign(i)).cloned().collect(),
+        ..first.clone()
+    };
+    score.staves.insert(index, staff);
+    ids.insert(index, new_id);
+    for change in &mut score.tempo_map.changes {
+        change.staff_index += usize::from(change.staff_index >= index);
+    }
+    index
+}
+
+fn remove_entry(score: &mut Score, ids: &mut Vec<u32>, index: usize) {
+    score.staves.remove(index);
+    ids.remove(index);
+    score.tempo_map.changes.retain_mut(|change| {
+        let keep = change.staff_index != index;
+        change.staff_index -= usize::from(change.staff_index > index);
+        keep
+    });
+}
+
+/// Takes away as much of the rests at `at` as something that lasts `ticks` would push out of the
+/// bar. That way notes entered in the middle of a voice replace the rests it was filled up with.
+pub(crate) fn make_room(items: &mut Vec<StaffItem>, at: usize, ticks: u32) {
+    let is_barline = |i: &StaffItem| matches!(i, StaffItem::Barline(_));
+    let start = items[..at].iter().rposition(is_barline).map_or(0, |i| i + 1);
+    let end = items[at..].iter().position(is_barline).map_or(items.len(), |i| at + i);
+    let (numerator, denominator) = last_time(&items[..end]).unwrap_or((4, 4));
+    let filled: u32 = items[start..end].iter().map(item_ticks).sum();
+    let too_long = (filled + ticks).saturating_sub(Meter::new(numerator, denominator).measure);
+    let mut taken = 0;
+    while taken < too_long && matches!(items.get(at), Some(StaffItem::Rest(_))) {
+        taken += item_ticks(&items.remove(at));
+    }
+    items.splice(at..at, rests(taken.saturating_sub(too_long)));
+}
+
+/// How an item is drawn so that the voices on a staff stay apart.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Placement {
+    /// Set where several voices have notes in the same bar. Otherwise the pitch decides.
+    pub stem_up: Option<bool>,
+    /// How far noteheads move right to clear those of another voice.
+    pub head_dx: f32,
+    /// Further shifts of accidentals and dots, on top of `head_dx`.
+    pub accidental_dx: f32,
+    pub dots_dx: f32,
+    /// Lines and spaces that a rest moves up.
+    pub rest_steps: i32,
+    /// A rest in a bar where its voice has no notes. It only keeps count, so it isn't printed.
+    pub filler: bool,
+}
+
+/// Distance between noteheads side by side.
+const HEAD_WIDTH: f32 = 15.0;
+const WHOLE_HEAD_WIDTH: f32 = 20.0;
+/// Keeps two stems on the same side of their notes apart.
+const STEM_ROOM: f32 = 2.0;
+const ACCIDENTAL_WIDTH: f32 = 11.0;
+const REST_STEPS: i32 = 4;
+
+/// The placement of every item on every entry of `staves`.
+pub fn placements(staves: &[Staff]) -> Vec<Vec<Placement>> {
+    groups(staves).into_iter().flat_map(|range| place_group(&staves[range])).collect()
+}
+
+fn place_group(voices: &[Staff]) -> Vec<Vec<Placement>> {
+    let mut out: Vec<Vec<Placement>> =
+        voices.iter().map(|v| vec![Placement::default(); v.items.len()]).collect();
+    if voices.len() < 2 {
+        return out;
+    }
+    // Which bars each voice has notes in
+    let in_use: Vec<Vec<bool>> = voices
+        .iter()
+        .map(|voice| {
+            let bars = voice.items.split(|i| matches!(i, StaffItem::Barline(_)));
+            bars.map(|bar| bar.iter().any(|i| !i.notes().is_empty())).collect()
+        })
+        .collect();
+    let has_notes = |voice: usize, bar: usize| in_use[voice].get(bar) == Some(&true);
+
+    let mut columns: BTreeMap<u32, Vec<(usize, usize)>> = BTreeMap::new();
+    for (v, voice) in voices.iter().enumerate() {
+        let (mut bar, mut tick) = (0, 0);
+        for (i, item) in voice.items.iter().enumerate() {
+            let placement = &mut out[v][i];
+            let shared = (1..voices.len()).any(|other| has_notes(other, bar));
+            let last = !(v + 1..voices.len()).any(|other| has_notes(other, bar));
+            placement.filler = v > 0 && !has_notes(v, bar) && matches!(item, StaffItem::Rest(_));
+            if shared || v > 0 && placement.filler {
+                placement.stem_up = Some(!last || v == 0);
+                placement.rest_steps = match (v, last) {
+                    (0, _) => REST_STEPS,
+                    (_, true) => -REST_STEPS,
+                    _ => 0,
+                };
+                if !item.notes().is_empty() && !item.is_grace() {
+                    columns.entry(tick).or_default().push((v, i));
+                }
+            }
+            bar += usize::from(matches!(item, StaffItem::Barline(_)));
+            tick += item_ticks(item);
+        }
+    }
+    for column in columns.values().filter(|c| c.len() > 1) {
+        place_column(voices, column, &mut out);
+    }
+    out
+}
+
+/// Notes of one voice that start together with those of other voices.
+struct Stack<'a> {
+    notes: &'a [NoteEvent],
+    up: bool,
+    dx: f32,
+}
+
+impl Stack<'_> {
+    fn base(&self) -> DurationBase {
+        self.notes[0].duration.base
+    }
+
+    fn head_width(&self) -> f32 {
+        if self.base() == DurationBase::Whole { WHOLE_HEAD_WIDTH } else { HEAD_WIDTH }
+    }
+
+    fn lowest(&self) -> i32 {
+        self.notes.iter().map(|n| n.pos).min().unwrap_or(0)
+    }
+
+    fn highest(&self) -> i32 {
+        self.notes.iter().map(|n| n.pos).max().unwrap_or(0)
+    }
+
+    /// Whether `below` can't stand right under this one.
+    fn clashes(&self, below: &Stack) -> bool {
+        let (a, b) = (self.notes[0].duration, below.notes[0].duration);
+        // Black heads look the same whatever their flags are.
+        let head = |base: DurationBase| base.quarter_units().max(1.0);
+        let same_heads = head(a.base) == head(b.base) && a.dots == b.dots;
+        if self.up == below.up {
+            // Two stems in one line would read as a chord.
+            return a.base != b.base || a.base.flag_count() > 0 || !same_heads;
+        }
+        match self.lowest() - below.highest() {
+            0 => !same_heads || a.base == DurationBase::Whole,
+            distance => distance < 2,
+        }
+    }
+}
+
+fn place_column(voices: &[Staff], column: &[(usize, usize)], out: &mut [Vec<Placement>]) {
+    let mut stacks: Vec<Stack> = Vec::new();
+    // Accidentals so far: how many places to the left, and their line or space
+    let mut signs: Vec<(usize, i32, Accidental)> = Vec::new();
+    for &(v, i) in column {
+        let up = out[v][i].stem_up == Some(true);
+        let mut stack = Stack { notes: voices[v].items[i].notes(), up, dx: 0.0 };
+        // Next to every earlier voice that it clashes with
+        while let Some(other) = stacks.iter().find(|s| {
+            (s.dx - stack.dx).abs() < s.head_width().min(HEAD_WIDTH) && s.clashes(&stack)
+        }) {
+            stack.dx = other.dx + other.head_width() + STEM_ROOM;
+        }
+
+        let own: Vec<(i32, Accidental)> =
+            stack.notes.iter().filter_map(|n| Some((n.pos, n.accidental?))).collect();
+        let taken = |place: usize| {
+            signs.iter().filter(|s| s.0 == place).any(|&(_, pos, sign)| {
+                own.iter().any(|&(p, s)| (p - pos).abs() < 6 && (p, s) != (pos, sign))
+            })
+        };
+        let place = (0..).find(|&place| !taken(place)).unwrap_or(0);
+        signs.extend(own.iter().map(|&(pos, sign)| (place, pos, sign)));
+
+        let placement = &mut out[v][i];
+        placement.head_dx = stack.dx;
+        placement.accidental_dx = -stack.dx - place as f32 * ACCIDENTAL_WIDTH;
+        stacks.push(stack);
+    }
+    let rightmost = stacks.iter().map(|s| s.dx).fold(0.0, f32::max);
+    for (&(v, i), stack) in column.iter().zip(&stacks) {
+        out[v][i].dots_dx = rightmost - stack.dx;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Voice;
+    use crate::editor::{EditorCommand, EditorState};
+    use crate::model::{BarlineType, Duration};
+    use crate::selection::Extent;
+
+    fn run(ed: &mut EditorState, commands: &[EditorCommand]) {
+        commands.iter().for_each(|c| ed.apply(c.clone()));
+    }
+
+    fn select(voice: Voice) -> EditorCommand {
+        EditorCommand::SelectVoice { voice }
+    }
+
+    fn base(base: DurationBase) -> EditorCommand {
+        EditorCommand::SetDurationBase { base }
+    }
+
+    fn lengths(items: &[StaffItem]) -> Vec<u32> {
+        items.iter().map(item_ticks).filter(|t| *t > 0).collect()
+    }
+
+    const QUARTER: u32 = 192;
+
+    /// One bar with four quarter notes over two half notes, and the cursor after the half notes.
+    fn two_voices() -> EditorState {
+        use EditorCommand::*;
+        let mut ed = EditorState::new();
+        ed.cursor.pos = 2;
+        run(&mut ed, &[InsertNote, InsertNote, InsertNote, InsertNote]);
+        ed.cursor.pos = -3;
+        run(&mut ed, &[select(Voice::Bottom), base(DurationBase::Half), InsertNote, InsertNote]);
+        ed
+    }
 
     #[test]
     fn voices_follow_the_staff_they_share() {
-        let mut score = Score::new_starter();
-        assert_eq!(groups(&score.staves), [0..1, 1..2]);
+        let mut ed = EditorState::new();
+        assert_eq!(groups(&ed.score.staves), [0..1, 1..2]);
         for voice in [Voice::Bottom, Voice::Middle] {
-            let staff = Staff { voice, name: String::new(), ..score.staves[0].clone() };
-            score.staves.insert(1, staff);
+            let staff = Staff { voice, name: String::new(), ..ed.score.staves[0].clone() };
+            ed.score.staves.insert(1, staff);
         }
-        assert_eq!(groups(&score.staves), [0..3, 3..4]);
-        assert_eq!(group(&score.staves, 2), 0..3);
-        sync(&mut score);
-        assert_eq!(score.staves[2].name, "Treble");
-        assert_eq!(score.staves[3].name, "Bass");
+        assert_eq!(groups(&ed.score.staves), [0..3, 3..4]);
+        assert_eq!(group(&ed.score.staves, 2), 0..3);
+        sync(&mut ed.score, &mut ed.cursor);
+        assert_eq!(ed.score.staves[2].name, "Treble");
+        assert_eq!(ed.score.staves[3].name, "Bass");
         // Without the first voice, the next one takes over the staff.
-        score.staves.remove(0);
-        assert_eq!(groups(&score.staves), [0..2, 2..3]);
+        ed.score.staves.remove(0);
+        assert_eq!(groups(&ed.score.staves), [0..2, 2..3]);
+    }
+
+    #[test]
+    fn a_second_voice_has_its_own_rhythm() {
+        let ed = two_voices();
+        assert_eq!(groups(&ed.score.staves), [0..2, 2..3]);
+        assert_eq!(ed.staff_ids().len(), 3);
+        assert_eq!(lengths(&ed.score.staves[0].items), [QUARTER; 4]);
+        assert_eq!(lengths(&ed.score.staves[1].items), [2 * QUARTER; 2]);
+        let placed = placements(&ed.score.staves);
+        assert!(placed[0][3..].iter().all(|p| p.stem_up == Some(true) && p.head_dx == 0.0));
+        assert!(placed[1][3..].iter().all(|p| p.stem_up == Some(false)));
+        assert!(placed[2].iter().all(|p| *p == Placement::default()));
+    }
+
+    #[test]
+    fn looking_at_an_empty_voice_leaves_nothing_behind() {
+        let mut ed = two_voices();
+        let score = ed.score.clone();
+        run(&mut ed, &[select(Voice::Middle)]);
+        assert_eq!(ed.score.staves.len(), 4);
+        assert_eq!(ed.score.staves[1].voice, Voice::Middle);
+        run(&mut ed, &[select(Voice::Top)]);
+        assert_eq!(ed.score, score);
+        assert_eq!(ed.staff_ids().len(), 3);
+        // The last undo step is the last note entered, not the visit.
+        run(&mut ed, &[EditorCommand::Undo]);
+        assert_eq!(lengths(&ed.score.staves[1].items), [2 * QUARTER]);
+    }
+
+    #[test]
+    fn a_voice_can_start_in_a_later_bar() {
+        use EditorCommand::*;
+        let mut ed = EditorState::new();
+        run(&mut ed, &[base(DurationBase::Whole), InsertNote, InsertBarline, InsertNote, InsertBarline]);
+        run(&mut ed, &[MoveLeft, MoveLeft, select(Voice::Bottom), base(DurationBase::Half)]);
+        assert_eq!(ed.cursor.item_index, ed.score.staves[1].items.len());
+        run(&mut ed, &[InsertNote, InsertNote, InsertBarline]);
+        let placed = placements(&ed.score.staves);
+        let filler = placed[1].iter().filter(|p| p.filler).count();
+        assert_eq!((filler, placed[0][3].stem_up, placed[0][5].stem_up), (1, None, Some(true)));
+
+        // Notes in the first bar replace the rest there.
+        run(&mut ed, &[JumpStaffStart, InsertNote]);
+        assert_eq!(lengths(&ed.score.staves[1].items), [2 * QUARTER; 4]);
+        assert!(matches!(ed.score.staves[1].items[4], StaffItem::Rest(_)));
+        run(&mut ed, &[InsertNote]);
+        assert!(ed.score.staves[1].items.iter().all(|i| !matches!(i, StaffItem::Rest(_))));
+    }
+
+    #[test]
+    fn signatures_and_barlines_are_shared() {
+        use crate::signatures::SignatureChange;
+        use EditorCommand::*;
+        let mut ed = two_voices();
+        run(&mut ed, &[InsertBarline, InsertNote]);
+        let set = |change| SetSignature { change, at_start: false, all_staves: true };
+        let sounding = |ed: &EditorState| {
+            crate::playback::build_timeline(&ed.score).events.iter().map(|e| e.key).collect::<Vec<_>>()
+        };
+        let before = sounding(&ed);
+        // The first voice doesn't reach the second bar yet, so nothing can be set there.
+        run(&mut ed, &[set(SignatureChange::Key(2))]);
+        assert_eq!(ed.score.staves[1].items.iter().filter(|i| is_shared_sign(i)).count(), 3);
+        run(&mut ed, &[JumpStaffStart, set(SignatureChange::Clef(ClefType::Bass)), CycleBarline]);
+        assert_eq!(ed.cursor.staff_index, 1);
+        assert_eq!(sounding(&ed), before);
+        for staff in &ed.score.staves[..2] {
+            assert_eq!(staff.items[0], StaffItem::Clef(ClefType::Bass));
+        }
+
+        run(&mut ed, &[select(Voice::Top), JumpStaffEnd, InsertBarline, CycleBarline]);
+        let barline = StaffItem::Barline(BarlineType::RepeatStart);
+        assert!(ed.score.staves[..2].iter().all(|s| s.items.contains(&barline)));
+        // Deleting backwards passes over signs that the other voice shows.
+        run(&mut ed, &[set(SignatureChange::Key(3)), select(Voice::Bottom)]);
+        let first_of_bar = ed.score.staves[1].items.iter().position(|i| *i == barline).unwrap() + 2;
+        ed.cursor.item_index = first_of_bar;
+        run(&mut ed, &[DeleteBefore]);
+        assert!(!ed.score.staves[1].items.contains(&barline));
+    }
+
+    #[test]
+    fn noteheads_and_accidentals_of_two_voices_stay_apart() {
+        let place = |a: (i32, DurationBase), b: (i32, DurationBase)| {
+            let mut ed = EditorState::new();
+            for (voice, (pos, length)) in [(Voice::Top, a), (Voice::Bottom, b)] {
+                run(&mut ed, &[select(voice), base(length)]);
+                ed.cursor.pos = pos;
+                run(&mut ed, &[EditorCommand::ToggleAccidental { accidental: Accidental::Sharp }]);
+                run(&mut ed, &[EditorCommand::InsertNote]);
+            }
+            placements(&ed.score.staves)[1][3]
+        };
+        use DurationBase::*;
+        assert_eq!(place((2, Quarter), (0, Half)).head_dx, 0.0);
+        assert!(place((1, Quarter), (0, Quarter)).head_dx > 0.0);
+        assert!(place((0, Quarter), (3, Quarter)).head_dx > 0.0);
+        // Both voices on one note share its head, unless the heads differ.
+        assert_eq!(place((0, Quarter), (0, Eighth)).head_dx, 0.0);
+        assert_eq!(place((0, Quarter), (0, Eighth)).accidental_dx, 0.0);
+        assert!(place((0, Quarter), (0, Half)).head_dx > 0.0);
+        assert_eq!(place((2, Quarter), (0, Half)).accidental_dx, -ACCIDENTAL_WIDTH);
+        assert_eq!(place((8, Quarter), (0, Half)).accidental_dx, 0.0);
+    }
+
+    #[test]
+    fn copies_go_to_the_same_voices() {
+        use EditorCommand::*;
+        let mut ed = two_voices();
+        // Both voices, from the first staff onto the second
+        run(&mut ed, &[JumpStaffStart, Extend { to: Extent::StaffEnd }, Copy]);
+        assert_eq!(ed.selection.as_ref().unwrap().on_staff(0), None);
+        let (left, right) = ((60, 100), (2000, 130));
+        run(&mut ed, &[SelectArea { x1: left.0, y1: left.1, x2: right.0, y2: right.1 }, Copy]);
+        assert!(ed.selection.as_ref().unwrap().on_staff(0).is_some());
+        assert!(ed.selection.as_ref().unwrap().on_staff(1).is_some());
+        run(&mut ed, &[select(Voice::Top), StaffDown, Paste]);
+        assert_eq!(groups(&ed.score.staves), [0..2, 2..4]);
+        assert_eq!(ed.staff_ids().len(), 4);
+        assert_eq!(lengths(&ed.score.staves[2].items), [QUARTER; 4]);
+        assert_eq!(lengths(&ed.score.staves[3].items), [2 * QUARTER; 2]);
+        run(&mut ed, &[Undo]);
+        assert_eq!(ed.staff_ids().len(), 3);
+    }
+
+    #[test]
+    fn a_click_finds_the_voice_of_the_note() {
+        let mut ed = two_voices();
+        let scene = crate::layout::build_layout(&ed);
+        let cursor_x = scene.cursor.x as i32;
+        let xs = crate::spacing::system_item_xs(&ed.score.staves, crate::layout::first_item_x(&ed.score));
+        let x = xs[0][3] as i32 + 16;
+        let y = |pos: i32| (crate::layout::first_staff_top(&ed.score) + 24.0) as i32 - pos * 6;
+        let (high, low) = (y(2), y(-3));
+        run(&mut ed, &[EditorCommand::PointAt { x, y: high, extend: false }]);
+        assert_eq!(ed.cursor.staff_index, 0);
+        run(&mut ed, &[EditorCommand::PointAt { x, y: low, extend: false }]);
+        assert_eq!(ed.cursor.staff_index, 1);
+        // Where there is no note, the voice stays.
+        run(&mut ed, &[EditorCommand::PointAt { x: cursor_x, y: high, extend: false }]);
+        assert_eq!(ed.cursor.staff_index, 1);
+    }
+
+    #[test]
+    fn rests_give_way_to_what_is_entered() {
+        let rest = |base| StaffItem::Rest(Duration { base, ..Duration::default() });
+        let mut items = vec![rest(DurationBase::Whole), StaffItem::Barline(BarlineType::Single)];
+        make_room(&mut items, 0, QUARTER);
+        assert_eq!(lengths(&items).iter().sum::<u32>(), 3 * QUARTER);
+        make_room(&mut items, 0, 4 * QUARTER);
+        assert_eq!(items.len(), 1);
     }
 }
