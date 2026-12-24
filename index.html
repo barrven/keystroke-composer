@@ -78,7 +78,7 @@
           <span class="kc-readout-label">Pitch</span>
           <span id="status-pitch" class="kc-readout-value">B4</span>
         </div>
-        <button id="bar-badge" class="kc-readout kc-readout-bar" type="button" popovertarget="panel-ending" title="Current bar number (E to set an ending)">
+        <button id="bar-badge" class="kc-readout kc-readout-bar" type="button" popovertarget="panel-ending" title="Current bar number (E for an ending, D for D.C., D.S. and coda)">
           <span class="kc-readout-label">Bar</span>
           <span id="status-bar" class="kc-readout-value">1</span>
         </button>
@@ -352,6 +352,14 @@
       <p class="kc-hint"><kbd class="kc-kbd">Shift+Tab</kbd> changes the barline at the cursor to other repeat signs.</p>
     </div>
 
+    <!-- D.C., D.S. and coda panel, run by src/jumps.ts -->
+    <div id="panel-jumps" class="kc-panel" popover tabindex="-1" aria-labelledby="jumps-label">
+      <span id="jumps-label">Repeat marks in bar 1</span>
+      <div id="jump-choices" class="kc-jump-choices"></div>
+      <p class="kc-hint">Press a number to add or remove a mark. All staves follow it.</p>
+      <p class="kc-hint"><kbd class="kc-kbd">U</kbd> puts a fermata on a note or rest.</p>
+    </div>
+
     <!-- Right-click menu of the score, run by src/context-menu.ts -->
     <div id="menu-score" class="kc-panel kc-menu" popover role="menu" aria-label="Selection">
       <button data-score="cut" class="kc-menu-item" type="button" role="menuitem" data-key="x">
@@ -412,6 +420,7 @@
       <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+Enter</kbd> Chord</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Space</kbd> Rest</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Tab</kbd> Bar</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+1–3</kbd> Voice</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">1–6</kbd> Duration</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">7–0</kbd> Accid</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">G</kbd><kbd class="kc-kbd">L</kbd><kbd class="kc-kbd">E</kbd><kbd class="kc-kbd">H</kbd> Grace, lyrics, ending, wedge</span>

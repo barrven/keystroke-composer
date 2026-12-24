@@ -2,9 +2,10 @@
 //!
 //! Pure Rust with no audio-device or Tauri dependency, so all musical rules here are unit-testable.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
-use crate::endings::{endings_to_follow, performance_order, EndingPasses};
+use crate::endings::{performance_order, routes, Route};
+use crate::fermatas::{fermata_on, hold, Hold};
 use crate::hairpins::{close_last, hairpins, is_level, Loudness};
 use crate::mixer::{channel_setups, ChannelSetup};
 use crate::model::{
@@ -122,6 +123,15 @@ pub fn duration_ticks(d: Duration) -> u64 {
     }
 }
 
+/// Time an item takes: none for grace notes and everything that isn't a note or rest.
+pub(crate) fn length(item: &StaffItem) -> u64 {
+    match item {
+        StaffItem::Rest(d) => duration_ticks(*d),
+        _ if item.is_grace() => 0,
+        _ => item.notes().first().map_or(0, |n| duration_ticks(n.duration)),
+    }
+}
+
 /// `ppp` = 25 to `fff` = 120 (spec Section 5).
 pub const DYNAMIC_VELOCITIES: [(DynamicMarking, u8); 8] = [
     (DynamicMarking::Ppp, 25),
@@ -157,6 +167,9 @@ struct StaffPerformance {
     tempos: Vec<(u64, u16)>,
     /// Velocity from each tick on.
     levels: Vec<(u64, u8)>,
+    /// (tick, item index) of every arrival after a D.C., D.S. or To Coda.
+    jumps: Vec<(u64, usize)>,
+    holds: Vec<Hold>,
     /// Pitches and velocity of each note/chord item, by item index.
     pitches: HashMap<usize, (Vec<u8>, u8)>,
     end: u64,
@@ -219,7 +232,7 @@ fn perform_staff(
     staff_index: usize,
     staff: &Staff,
     score: &Score,
-    endings: &BTreeMap<usize, EndingPasses>,
+    route: &Route,
     levels: Option<&[(u64, u8)]>,
 ) -> StaffPerformance {
     // Clef and key depend on position in the staff, not on how a repeat got us there.
@@ -249,11 +262,24 @@ fn perform_staff(
     // Where the last note or rest of the current bar starts.
     let mut previous = None;
 
-    for index in performance_order(&staff.items, endings) {
+    for played in performance_order(&staff.items, route) {
+        let index = played.index;
+        if played.after_jump {
+            out.jumps.push((tick, index));
+            // Dynamics are the ones written there, not those from where the jump came from.
+            loudness = Loudness::new(&staff.items, DEFAULT_VELOCITY);
+            for (i, item) in staff.items[..index].iter().enumerate() {
+                loudness.reach(i, item);
+            }
+        }
         for change in &score.tempo_map.changes {
             if change.staff_index == staff_index && change.item_index == index {
                 out.tempos.push((tick, change.bpm));
             }
+        }
+        let ticks = length(&staff.items[index]);
+        if ticks > 0 && fermata_on(&staff.items, index).is_some() {
+            out.holds.extend(hold(tick, tick + ticks));
         }
         let mut level = loudness.reach(index, &staff.items[index]);
         if let Some(levels) = levels {
@@ -265,6 +291,9 @@ fn perform_staff(
         let notes: &[NoteEvent] = match &staff.items[index] {
             StaffItem::Barline(_) => {
                 measure_accidentals.clear();
+                if fermata_on(&staff.items, index).is_some() {
+                    out.holds.extend(hold(previous.unwrap_or(tick), tick));
+                }
                 graces.place_before(&mut out, tick, previous.take());
                 continue;
             }
@@ -375,14 +404,26 @@ pub struct TempoCurve {
 }
 
 impl TempoCurve {
-    fn new(base_bpm: u16, mut changes: Vec<(u64, u16)>) -> Self {
+    fn new(base_bpm: u16, mut changes: Vec<(u64, u16)>, holds: &[Hold]) -> Self {
         let rate = |bpm: u16| 60.0 / (bpm.max(1) as f64 * TICKS_PER_QUARTER as f64);
         changes.sort_by_key(|(tick, _)| *tick);
+        let mut ticks: Vec<u64> = changes.iter().map(|c| c.0).collect();
+        ticks.extend(holds.iter().flat_map(|h| [h.ticks.start, h.ticks.end]));
+        ticks.sort_unstable();
+        ticks.dedup();
         let mut segments = vec![(0u64, 0.0f64, rate(base_bpm))];
-        for (tick, bpm) in changes {
+        let mut bpm = base_bpm;
+        let mut changes = changes.into_iter().peekable();
+        for tick in ticks {
+            while let Some((_, next)) = changes.next_if(|c| c.0 <= tick) {
+                bpm = next;
+            }
+            // Fermatas on several staves at once are one hold.
+            let here = holds.iter().filter(|h| h.ticks.contains(&tick));
+            let factor = here.map(|h| h.factor).fold(1.0, f64::max);
             let (start, seconds, per_tick) = segments[segments.len() - 1];
             let at = seconds + (tick - start) as f64 * per_tick;
-            segments.push((tick, at, rate(bpm)));
+            segments.push((tick, at, rate(bpm) * factor));
         }
         Self { segments }
     }
@@ -420,20 +461,54 @@ fn with_full_voices(score: &Score) -> Score {
     score
 }
 
+/// A jump goes back to the tempo written at the place it leads to, on whichever staff that is.
+fn tempos_after_jumps(score: &Score, staves: &[StaffPerformance]) -> Vec<(u64, u16)> {
+    let Some(index) = staves.iter().position(|s| !s.jumps.is_empty()) else {
+        return Vec::new();
+    };
+    let ticks_before = |staff: usize, index: usize| -> u64 {
+        score.staves[staff].items.iter().take(index).map(length).sum()
+    };
+    let mut written: Vec<(u64, u16)> = Vec::new();
+    for (staff, Staff { items, .. }) in score.staves.iter().enumerate() {
+        let mut tick = 0;
+        for item in items {
+            if let StaffItem::Tempo(bpm) = item {
+                written.push((tick, *bpm));
+            }
+            tick += length(item);
+        }
+        let changes = score.tempo_map.changes.iter().filter(|c| c.staff_index == staff);
+        written.extend(changes.map(|c| (ticks_before(staff, c.item_index), c.bpm)));
+    }
+    written.sort_by_key(|(tick, _)| *tick);
+    if written.is_empty() {
+        return Vec::new();
+    }
+    let jumps = staves[index].jumps.iter();
+    jumps
+        .map(|&(tick, target)| {
+            let at = ticks_before(index, target);
+            let last = written.iter().take_while(|w| w.0 <= at).last();
+            (tick, last.map_or(score.tempo_map.base_bpm, |w| w.1))
+        })
+        .collect()
+}
+
 pub fn build_timeline(written: &Score) -> Timeline {
     let score = &with_full_voices(written);
     let mut staves: Vec<StaffPerformance> = Vec::with_capacity(score.staves.len());
-    for (i, (staff, endings)) in score.staves.iter().zip(endings_to_follow(&score.staves)).enumerate() {
+    for (i, (staff, route)) in score.staves.iter().zip(routes(&score.staves)).enumerate() {
         // A voice without dynamics of its own goes by those of the first one.
         let has_own = staff.items.iter().any(is_level) || !hairpins(&staff.items).is_empty();
         let first = group(&score.staves, i).start;
         let levels = (first < i && !has_own).then(|| staves[first].levels.clone());
-        staves.push(perform_staff(i, staff, score, &endings, levels.as_deref()));
+        staves.push(perform_staff(i, staff, score, &route, levels.as_deref()));
     }
-    let tempo = TempoCurve::new(
-        score.tempo_map.base_bpm,
-        staves.iter().flat_map(|s| s.tempos.clone()).collect(),
-    );
+    let mut tempos = tempos_after_jumps(score, &staves);
+    tempos.extend(staves.iter().flat_map(|s| s.tempos.iter().copied()));
+    let holds: Vec<Hold> = staves.iter().flat_map(|s| s.holds.iter().cloned()).collect();
+    let tempo = TempoCurve::new(score.tempo_map.base_bpm, tempos, &holds);
 
     let mut events = Vec::new();
     let mut tracks = Vec::with_capacity(staves.len());
@@ -482,8 +557,8 @@ pub fn build_timeline(written: &Score) -> Timeline {
 /// What the note or chord at `item_index` sounds like in context (key, bar accidentals, ties).
 pub fn audition(score: &Score, staff_index: usize, item_index: usize) -> Option<Audition> {
     let staff = score.staves.get(staff_index)?;
-    // Without endings to follow, every note is reached.
-    let performance = perform_staff(staff_index, staff, score, &BTreeMap::new(), None);
+    // Without endings and jumps to follow, every note is reached.
+    let performance = perform_staff(staff_index, staff, score, &Route::default(), None);
     let (keys, velocity) = performance.pitches.get(&item_index)?;
     Some(Audition::new(channel_setups(score)[staff_index], *velocity, keys))
 }
@@ -547,6 +622,57 @@ mod tests {
             .filter(|e| e.velocity > 0)
             .map(|e| ((e.seconds * 1000.0).round() / 1000.0, e.key))
             .collect()
+    }
+
+    #[test]
+    fn a_fermata_holds_all_staves() {
+        let half = Duration { base: DurationBase::Half, ..Default::default() };
+        let mut score = treble(vec![
+            StaffItem::Note(note(0)),
+            StaffItem::Note(note(0)),
+            StaffItem::Fermata,
+            StaffItem::Note(note(0)),
+        ]);
+        let long = || StaffItem::Note(NoteEvent { duration: half, ..note(0) });
+        score.staves[1].items.extend([long(), StaffItem::Fermata, long()]);
+        let t = build_timeline(&score);
+        // The half note adds two beats, all of them on its last one
+        let starts = |staff: usize| -> Vec<f64> {
+            t.tracks[staff].steps.iter().map(|s| s.seconds).collect()
+        };
+        assert_eq!(starts(0), [0.0, 0.5, 2.0]);
+        assert_eq!(starts(1), [0.0, 2.0]);
+        assert!((t.duration - 3.0).abs() < 1e-9);
+        // It sounds through the hold
+        let off = t.events.iter().find(|e| e.staff == 1 && e.velocity == 0).unwrap();
+        assert!(off.seconds > 1.8, "{}", off.seconds);
+    }
+
+    #[test]
+    fn going_back_restores_the_tempo_and_dynamics_written_there() {
+        use crate::jumps::FlowMark;
+        let mut score = treble(vec![
+            StaffItem::Note(note(0)),
+            bar(),
+            StaffItem::Dynamic(DynamicMarking::Ff),
+            StaffItem::Note(note(0)),
+            bar(),
+        ]);
+        let rest = || StaffItem::Rest(Duration::default());
+        // Written on the other staff
+        score.staves[1].items.extend([
+            rest(),
+            bar(),
+            StaffItem::Tempo(60),
+            rest(),
+            StaffItem::Flow(FlowMark::DaCapo),
+            bar(),
+        ]);
+        let t = build_timeline(&score);
+        let ons: Vec<_> = t.events.iter().filter(|e| e.velocity > 0).collect();
+        assert_eq!(ons.iter().map(|e| e.seconds).collect::<Vec<_>>(), [0.0, 0.5, 1.5, 2.0]);
+        assert_eq!(ons.iter().map(|e| e.velocity).collect::<Vec<_>>(), [79, 106, 79, 106]);
+        assert!((t.duration - 3.0).abs() < 1e-9);
     }
 
     fn grace(pos: i32) -> StaffItem {

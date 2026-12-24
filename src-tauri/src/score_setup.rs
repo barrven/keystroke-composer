@@ -1,7 +1,7 @@
 //! The score's title and composer, and adding, removing, reordering and naming staves.
 //!
-//! Tempo marks and endings are written on one staff but hold for all of them. When their staff
-//! goes away or is no longer the top one, they move to another staff.
+//! Tempo marks, endings and marks such as D.C. are written on one staff but hold for all of them.
+//! When their staff goes away or is no longer the top one, they move to another staff.
 //!
 //! Staves are numbered here as they are drawn. All voices of a staff (see `voices.rs`) are added,
 //! removed and moved together.
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editor::Cursor;
 use crate::endings;
+use crate::jumps;
 use crate::mixer::{with_instrument, DRUM_CHANNEL};
 use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, Voice};
 use crate::selection::opening_end;
@@ -131,6 +132,7 @@ pub fn apply(
             rearrange(score, cursor, ids, &groups.into_iter().flatten().collect::<Vec<_>>());
             for staff in &removed {
                 endings::adopt(score, cursor, staff);
+                jumps::adopt(score, cursor, staff);
             }
             signatures::adopt_tempos(score, cursor, &tempos);
             return Some(match removed[0].name.as_str() {
@@ -152,6 +154,7 @@ pub fn apply(
                 for staff in old_top {
                     let now = order.iter().position(|&i| i == staff).unwrap_or(staff);
                     endings::move_to_top(score, cursor, now);
+                    jumps::move_to_top(score, cursor, now);
                 }
                 signatures::adopt_tempos(score, cursor, &tempos);
             }

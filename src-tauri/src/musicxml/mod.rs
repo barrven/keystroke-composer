@@ -18,6 +18,7 @@
 //! - `after-voices`: the rest of the measure is for the whole staff again.
 //! - `repeat-start`: the voice passes a repeat sign that the first voice wrote.
 //! - `crescendo-end`, `diminuendo-end`: which hairpin a `<wedge type="stop">` ends.
+//! - `fermata`: one that isn't right after a note, rest or closing barline.
 
 mod export;
 mod import;
@@ -50,6 +51,7 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
 
 /// An ending that NoteWorthy also plays after a D.C. or D.S.
 const AFTER_JUMP_INSTRUCTION: &str = "after-jump";
+const FERMATA_INSTRUCTION: &str = "fermata";
 const SLUR_INSTRUCTION: &str = "slur";
 const VOICE_INSTRUCTIONS: [(Voice, &str); 2] =
     [(Voice::Middle, "middle-voice"), (Voice::Bottom, "bottom-voice")];

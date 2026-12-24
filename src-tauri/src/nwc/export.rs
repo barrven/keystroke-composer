@@ -6,22 +6,27 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::beaming::{beamed_items, layout_beams};
-use crate::endings::{endings_to_follow, EndingPasses};
-use crate::hairpins::{hairpins, is_hairpin_mark, HairpinKind};
+use crate::endings::{ending_groups, endings_to_follow, EndingPasses};
+use crate::fermatas::{extra_sixteenths, fermata_on};
+use crate::hairpins::{hairpins, takes_no_place, HairpinKind};
+use crate::jumps::{marks_missing, FlowMark};
 use crate::lyrics::{continues, Lyric};
 use crate::mixer::{plays_drums, DRUM_CHANNEL};
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, MidiPatch,
     NoteEvent, Score, Staff, StaffItem,
 };
-use crate::playback::{duration_ticks, DYNAMIC_VELOCITIES};
+use crate::playback::{duration_ticks, length, DYNAMIC_VELOCITIES};
 use crate::voices::{placements, shares_staff, Placement};
+
+use super::FLOW_STYLES;
 
 const HEADER: &str = "!NoteWorthyComposer(2.75)";
 const FOOTER: &str = "!NoteWorthyComposer-End";
 /// Heights of marks relative to the center line: above the staff, and below it.
 const TEMPO_POS: i32 = 10;
 const FLOW_POS: i32 = 8;
+const FERMATA_POS: i32 = 8;
 const DYNAMIC_POS: i32 = -8;
 const TEXT_POS: i32 = -11;
 /// Least room above and below the center line, NoteWorthy's own default.
@@ -215,6 +220,21 @@ impl Writer {
     ) {
         let staff = &score.staves[index];
         let contexts = contexts(staff, placements);
+        let groups = ending_groups(&staff.items, endings);
+        let mut all_items = score.staves.iter().flat_map(|s| &s.items);
+        let jumps = all_items.any(|i| matches!(i, StaffItem::Flow(mark) if mark.is_jump()));
+        // Like endings, these are needed on every staff.
+        let missing = marks_missing(&staff.items, std::slice::from_ref(staff), &score.staves);
+        // Only one staff at a time may say how long a fermata is.
+        let above = score.staves[..index].iter().flat_map(|s| fermata_ends(&s.items));
+        let timed_above: HashSet<u64> = above.map(|(_, end)| end).collect();
+        let pauses: HashMap<usize, u64> = fermata_ends(&staff.items)
+            .into_iter()
+            .map(|(i, end)| {
+                let sixteenths = extra_sixteenths(length(&staff.items[i]));
+                (i, if timed_above.contains(&end) { 0 } else { sixteenths })
+            })
+            .collect();
         let split_rests = lone_whole_rests(&staff.items);
         // The closing barline is a property of the staff.
         let end = match closing_barline(&staff.items) {
@@ -229,8 +249,14 @@ impl Writer {
                 self.tempo(score.tempo_map.base_bpm);
             }
             // Borrowed endings are written too: NoteWorthy needs them on every staff.
-            if let Some(passes) = endings.get(&i) {
-                self.ending(*passes);
+            if let Some(&passes) = endings.get(&i) {
+                // After a jump NoteWorthy only plays endings marked for it
+                let group = groups.get(&i).filter(|g| jumps && !g.marked);
+                let last = group.is_some_and(|g| passes.includes(g.last));
+                self.ending(EndingPasses { after_jump: passes.after_jump || last, ..passes });
+            }
+            for (_, mark) in missing.iter().filter(|(at, _)| *at == i) {
+                self.flow(*mark);
             }
             for change in &score.tempo_map.changes {
                 if i < end && (change.staff_index, change.item_index) == (index, i) {
@@ -240,10 +266,16 @@ impl Writer {
             let Some(item) = staff.items[..end].get(i) else {
                 break;
             };
+            if split_rests.contains(&i) {
+                let half = Duration { base: DurationBase::Half, ..Default::default() };
+                self.item(&StaffItem::Rest(half), &contexts[i]);
+            }
+            if let Some(&sixteenths) = pauses.get(&i) {
+                self.fermata(sixteenths);
+            }
             match item {
                 StaffItem::Rest(_) if split_rests.contains(&i) => {
                     let half = Duration { base: DurationBase::Half, ..Default::default() };
-                    self.item(&StaffItem::Rest(half), &contexts[i]);
                     self.item(&StaffItem::Rest(half), &contexts[i]);
                 }
                 _ => self.item(item, &contexts[i]),
@@ -253,6 +285,16 @@ impl Writer {
 
     fn tempo(&mut self, bpm: u16) {
         self.line(&format!("|Tempo|Tempo:{bpm}|Pos:{TEMPO_POS}"));
+    }
+
+    fn flow(&mut self, mark: FlowMark) {
+        if let Some((style, _)) = FLOW_STYLES.iter().find(|(_, m)| *m == mark) {
+            self.line(&format!("|Flow|Style:{style}|Pos:{FLOW_POS}"));
+        }
+    }
+
+    fn fermata(&mut self, sixteenths: u64) {
+        self.line(&format!("|TempoVariance|Style:Fermata|Pause:{sixteenths}|Pos:{FERMATA_POS}"));
     }
 
     fn ending(&mut self, passes: EndingPasses) {
@@ -310,8 +352,9 @@ impl Writer {
                 }
             }
             StaffItem::Tempo(bpm) => self.tempo(*bpm),
-            StaffItem::Text(text) => match flow_style(text) {
-                Some(style) => self.line(&format!("|Flow|Style:{style}|Pos:{FLOW_POS}")),
+            StaffItem::Text(text) => match FlowMark::from_words(text).filter(|m| m.label() == text) {
+                // Earlier imports kept them as plain text
+                Some(mark) => self.flow(mark),
                 None if text.trim().is_empty() => {}
                 None => self.line(&format!(
                     "|Text|Text:{}|Font:StaffItalic|Pos:{TEXT_POS}",
@@ -319,6 +362,8 @@ impl Writer {
                 )),
             },
             StaffItem::Ending(_) => {} // written from the endings the staff follows
+            StaffItem::Fermata => {}   // written before its note
+            StaffItem::Flow(mark) => self.flow(*mark),
         }
     }
 
@@ -622,35 +667,31 @@ fn has_opening_tempo(staff: &Staff) -> bool {
     opening.any(|item| matches!(item, StaffItem::Tempo(_)))
 }
 
+/// Items with a fermata, and the time at which each of them ends.
+fn fermata_ends(items: &[StaffItem]) -> Vec<(usize, u64)> {
+    let mut end = 0;
+    let mut found = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        end += length(item);
+        if fermata_on(items, i).is_some() {
+            found.push((i, end));
+        }
+    }
+    found
+}
+
 /// The barline that ends a staff. Not one that ends an empty bar, where NoteWorthy adds none.
 fn closing_barline(items: &[StaffItem]) -> Option<BarlineType> {
     let before = items.iter().rev().skip(1).find(|item| match item {
         StaffItem::Text(text) => !text.trim().is_empty(),
         StaffItem::Ending(passes) => !passes.is_empty(),
-        _ => !is_hairpin_mark(item),
+        _ => !takes_no_place(item),
     });
     let follows_music = !matches!(before, Some(StaffItem::Barline(_))) && items.iter().any(is_timed);
     match items.last() {
         Some(StaffItem::Barline(kind)) if follows_music => Some(*kind),
         _ => None,
     }
-}
-
-/// Directions that an import turned into plain text become directions again.
-fn flow_style(text: &str) -> Option<&'static str> {
-    Some(match text.trim() {
-        "Coda" => "Coda",
-        "Segno" => "Segno",
-        "Fine" => "Fine",
-        "To Coda" => "ToCoda",
-        "D.C." => "DaCapo",
-        "D.C. al Coda" => "DCalCoda",
-        "D.C. al Fine" => "DCalFine",
-        "D.S." => "DalSegno",
-        "D.S. al Coda" => "DSalCoda",
-        "D.S. al Fine" => "DSalFine",
-        _ => return None,
-    })
 }
 
 fn quote(text: &str) -> String {
@@ -674,11 +715,14 @@ fn quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::endings::routes;
+    use crate::hairpins::is_hairpin_mark;
     use super::*;
     use crate::model::{Articulations, BeamMode, DynamicMarking};
     use crate::musicxml::tests::Rng;
     use crate::nwc::import_nwc;
     use crate::playback::build_timeline;
+    use crate::voices::group;
 
     fn reopen(score: &Score) -> Score {
         let export = export_nwctxt(score);
@@ -746,6 +790,28 @@ mod tests {
         out
     }
 
+    /// Without the fermatas that are on nothing or on a grace note.
+    fn keep_fermatas_on_notes(items: &[StaffItem]) -> Vec<StaffItem> {
+        let owned: HashSet<usize> = (0..items.len())
+            .filter(|&i| !items[i].is_grace())
+            .filter_map(|i| fermata_on(items, i))
+            .collect();
+        let kept = |(i, item): &(usize, &StaffItem)| **item != StaffItem::Fermata || owned.contains(i);
+        items.iter().enumerate().filter(kept).map(|(_, item)| item.clone()).collect()
+    }
+
+    /// Takes the repeat directions out, with the index at which each of them was.
+    fn take_marks(items: &mut Vec<StaffItem>) -> Vec<(usize, FlowMark)> {
+        let mut found = Vec::new();
+        for item in std::mem::take(items) {
+            match item {
+                StaffItem::Flow(mark) => found.push((items.len(), mark)),
+                item => items.push(item),
+            }
+        }
+        found
+    }
+
     fn tidy(lyrics: &mut [Lyric]) {
         for lyric in lyrics {
             lyric.text = lyric.text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -755,7 +821,7 @@ mod tests {
     #[test]
     fn random_scores_come_back_the_same() {
         let (mut compared, mut with_wedges) = (0, 0);
-        for seed in 0..3000 {
+        for seed in 0..3200 {
             let mut score = Rng(seed).score();
             score.tempo_map.changes.clear();
             // Given as a mark here, because NoteWorthy has no other place for the first tempo. It is
@@ -775,6 +841,7 @@ mod tests {
                     note.lyrics.retain(|l| l.text != "_");
                 }
                 staff.items = plain(&staff.items);
+                staff.items = keep_fermatas_on_notes(&staff.items);
                 let split = lone_whole_rests(&staff.items);
                 let half = Duration { base: DurationBase::Half, ..Default::default() };
                 let items = std::mem::take(&mut staff.items);
@@ -783,6 +850,18 @@ mod tests {
                         staff.items.extend([StaffItem::Rest(half), StaffItem::Rest(half)]);
                     } else {
                         staff.items.push(item);
+                    }
+                }
+            }
+            crate::voices::sync(&mut score, &mut Default::default());
+            // Where the app itself puts them. Anywhere else, these staves have no beat in common.
+            let mut cursor = crate::editor::Cursor { staff_index: 0, item_index: 0, pos: 0 };
+            for staff in 0..score.staves.len() {
+                for (index, mark) in take_marks(&mut score.staves[staff].items) {
+                    cursor.staff_index = staff;
+                    cursor.item_index = index;
+                    if !crate::jumps::marks_at(&score, &cursor).contains(&mark) {
+                        crate::jumps::toggle(&mut score, &mut cursor, mark);
                     }
                 }
             }
@@ -799,25 +878,42 @@ mod tests {
                     (p.program, p.bank, p.volume, p.pan, plays_drums(p))
                 };
                 assert_eq!(sound(a), sound(b), "{}", context());
-                // Tempo marks and borrowed endings are only written down, not changed.
+                // After a jump, NoteWorthy needs the ending to play marked.
+                let unmarked = |items: &[StaffItem]| -> Vec<StaffItem> {
+                    let unmark = |item: &StaffItem| match item {
+                        StaffItem::Ending(e) if e.numbers != 0 => {
+                            StaffItem::Ending(EndingPasses { after_jump: false, ..*e })
+                        }
+                        item => item.clone(),
+                    };
+                    items.iter().map(unmark).collect()
+                };
+                // Tempo marks, repeat directions and borrowed endings are only written down, not changed.
                 let borrowed = !b.items.iter().any(|i| matches!(i, StaffItem::Ending(_)));
                 let kept = |items: &[StaffItem]| -> Vec<StaffItem> {
                     let written = |i: &&StaffItem| match i {
                         StaffItem::Ending(_) => borrowed && !endings.is_empty(),
-                        StaffItem::Tempo(_) => true,
+                        StaffItem::Tempo(_) | StaffItem::Flow(_) => true,
                         // Compared by what they sound like below
                         i => is_hairpin_mark(i),
                     };
                     plain(items).iter().filter(|i| !written(i)).cloned().collect()
                 };
-                assert_eq!(kept(&a.items), kept(&b.items), "{}", context());
+                assert_eq!(unmarked(&kept(&a.items)), unmarked(&kept(&b.items)), "{}", context());
             }
             // Playback skips one bar too many for an ending borrowed onto an empty bar, until the
             // ending is written down.
             let borrowed_empty = score.staves.iter().zip(endings_to_follow(&score.staves)).any(|(s, e)| {
                 e.keys().any(|&i| matches!(s.items.get(i), Some(StaffItem::Barline(_))))
             });
-            if borrowed_empty {
+            // Bars without anything in them can split up the endings of one voice and not another.
+            let routes = routes(&score.staves);
+            let endings_of = |i: usize| -> Vec<_> {
+                ending_groups(&score.staves[i].items, &routes[i].endings).into_values().collect()
+            };
+            let split_up = (0..score.staves.len())
+                .any(|i| endings_of(i) != endings_of(group(&score.staves, i).start));
+            if borrowed_empty || split_up {
                 continue;
             }
             compared += 1;
@@ -923,6 +1019,28 @@ mod tests {
 
         score.staves[0].items.push(bar(BarlineType::RepeatEnd));
         assert_eq!(export_nwctxt(&score).differences.len(), 1);
+    }
+
+    #[test]
+    fn repeat_directions_go_on_every_staff_and_fermatas_on_one_at_a_time() {
+        let mut score = Score::new_starter();
+        for staff in &mut score.staves {
+            staff.items.extend(eighths(2));
+            staff.items.push(StaffItem::Fermata);
+            staff.items.push(StaffItem::Barline(BarlineType::Final));
+        }
+        score.staves[1].items.insert(3, StaffItem::Flow(FlowMark::Segno));
+        score.staves[1].items.insert(7, StaffItem::Flow(FlowMark::DalSegno));
+        let text = export_nwctxt(&score).text;
+        for (line, count) in [
+            ("|Flow|Style:Segno|Pos:8", 2),
+            ("|Flow|Style:DalSegno|Pos:8", 2),
+            ("|TempoVariance|Style:Fermata|Pause:2|Pos:8", 1),
+            ("|TempoVariance|Style:Fermata|Pause:0|Pos:8", 1),
+        ] {
+            assert_eq!(text.lines().filter(|l| *l == line).count(), count, "{line}\n{text}");
+        }
+        assert!(import_nwc(text.as_bytes()).unwrap().unsupported.iter().all(|l| !l.contains("fermata")));
     }
 
     #[test]

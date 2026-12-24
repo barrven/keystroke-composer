@@ -1,5 +1,6 @@
 use super::*;
 use crate::endings::EndingPasses;
+use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 use crate::model::*;
 
@@ -70,7 +71,7 @@ impl Rng {
         use BarlineType::*;
         use ClefType::*;
         use DynamicMarking::*;
-        match self.below(21) {
+        match self.below(23) {
             0 => StaffItem::Clef(self.pick(&[Treble, Bass, Alto, Tenor, Percussion])),
             1 => StaffItem::KeySignature(self.below(15) as i8 - 7),
             2 => StaffItem::TimeSignature {
@@ -107,6 +108,8 @@ impl Rng {
                 numbers: self.below(256) as u8,
                 after_jump: self.chance(20),
             }),
+            20 => StaffItem::Fermata,
+            21 => StaffItem::Flow(self.pick(&FlowMark::ALL)),
             _ => StaffItem::Text(
                 self.pick(&["", "dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"])
                     .to_string(),
@@ -345,6 +348,48 @@ fn reads_and_writes_endings() {
         assert!(xml.contains(&format!("<ending number=\"1, 2\" type=\"{kind}\"/>")));
     }
     assert!(xml.contains("<ending number=\"3\" type=\"discontinue\"/>"));
+}
+
+#[test]
+fn reads_and_writes_fermatas_and_jumps() {
+    let direction = |inside: &str, sound: &str| {
+        format!("<direction><direction-type>{inside}</direction-type>{sound}</direction>")
+    };
+    let import = foreign(&format!(
+        "<measure>{START}{}{}{}</measure>\
+         <measure>{}{}<note><rest/><duration>2</duration><type>quarter</type><notations><fermata/>\
+         </notations></note><barline location=\"right\"><bar-style>light-heavy</bar-style><fermata/>\
+         </barline></measure>",
+        direction("<segno/>", "<sound segno=\"1\"/>"),
+        note("B4", "<notations><fermata type=\"upright\"/></notations>"),
+        note("A4", ""),
+        // At the start of the bar, but meant for its end
+        direction("<words>D.S. al Fine</words>", "<sound dalsegno=\"1\"/>"),
+        note("G4", ""),
+    ));
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let items = &import.score.staves[0].items;
+    assert_eq!(items[3], StaffItem::Flow(FlowMark::Segno));
+    assert_eq!(items[5], StaffItem::Fermata);
+    let end = [
+        StaffItem::Rest(Duration::default()),
+        StaffItem::Fermata,
+        StaffItem::Flow(FlowMark::DalSegnoAlFine),
+        StaffItem::Barline(BarlineType::Final),
+        StaffItem::Fermata,
+    ];
+    assert_eq!(items[9..], end);
+
+    let xml = export_musicxml(&import.score);
+    assert_eq!(xml.matches("<fermata/>").count(), 3);
+    assert!(xml.contains("<sound dalsegno=\"segno\"/>") && !xml.contains("keystroke-composer fermata"));
+
+    // Words alone are enough, and older saves of ours have only those
+    let words = foreign(&format!("<measure>{START}{}{}</measure>", note("B4", ""), direction("<words>Da Capo al Coda</words>", "")));
+    assert!(words.score.staves[0].items.contains(&StaffItem::Flow(FlowMark::DaCapoAlCoda)));
+    let mut old = Score::new_starter();
+    old.staves[0].items.push(StaffItem::Text("Fine".to_string()));
+    assert_eq!(reopen(&old).score.staves[0].items[3], StaffItem::Flow(FlowMark::Fine));
 }
 
 #[test]

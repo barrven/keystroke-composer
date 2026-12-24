@@ -120,8 +120,14 @@ impl StaffRows {
 fn room_above(staff: &Staff) -> f32 {
     let highest = staff.items.iter().flat_map(|i| i.notes()).map(|n| n.pos).max().unwrap_or(0);
     let notes = (highest - 4) as f32 * STEP_Y;
-    let endings = staff.items.iter().any(|i| matches!(i, StaffItem::Ending(_)));
-    ROOM_ABOVE.max(notes + if endings { 44.0 } else { 14.0 })
+    let any = |test: fn(&StaffItem) -> bool| staff.items.iter().any(test);
+    let marks = [
+        (any(|i| matches!(i, StaffItem::Ending(_))), 30.0),
+        (any(|i| *i == StaffItem::Fermata), 22.0),
+        (any(|i| matches!(i, StaffItem::Flow(_))), 34.0),
+    ];
+    let marks: f32 = marks.iter().filter(|(there, _)| *there).map(|(_, height)| height).sum();
+    ROOM_ABOVE.max(notes + 14.0 + marks)
 }
 
 /// Distance from the top line to a baseline that clears everything drawn under the staff.

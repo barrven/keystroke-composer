@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::endings::EndingPasses;
+use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 
 /// Canonical score document (stream-based NoteWorthy-style AST).
@@ -165,6 +166,10 @@ pub enum StaffItem {
     Text(String),
     /// Start of a 1st, 2nd, ... ending; see `endings.rs` for where it stops.
     Ending(EndingPasses),
+    /// On the note, rest or barline before it; see `fermatas.rs`.
+    Fermata,
+    /// Segno, coda, Fine, D.C. or D.S.; see `jumps.rs`.
+    Flow(FlowMark),
 }
 
 impl StaffItem {

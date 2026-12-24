@@ -755,6 +755,17 @@ button.kc-readout:focus-visible {
 .kc-export-choices .kc-choice span + span {
   padding-left: 26px;
 }
+.kc-jump-choices {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 4px;
+}
+.kc-jump-choices .kc-choice {
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+  justify-items: start;
+}
 .kc-choice:hover {
   background: var(--kc-bg-surface-hover);
 }

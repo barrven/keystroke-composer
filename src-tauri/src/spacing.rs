@@ -6,7 +6,7 @@
 
 use crate::beaming::{item_ticks, Meter};
 use crate::dynamics::dynamic_width;
-use crate::hairpins::is_hairpin_mark;
+use crate::hairpins::takes_no_place;
 use crate::lyrics::LyricRoom;
 use crate::model::{Duration, DurationBase, Staff, StaffItem};
 use crate::signatures::items_for_spacing;
@@ -187,10 +187,11 @@ fn item_advance(item: &StaffItem) -> f32 {
             .map(|n| note_spacing(n.duration))
             .unwrap_or(42.0),
         StaffItem::Rest(d) => note_spacing(*d),
-        _ if is_hairpin_mark(item) => 0.0,
+        _ if takes_no_place(item) => 0.0,
         StaffItem::Dynamic(marking) => dynamic_width(*marking) + 6.0,
         StaffItem::Tempo(_) => 14.0,
-        StaffItem::Ending(_) => 0.0,
+        StaffItem::Ending(_) | StaffItem::Fermata => 0.0,
+        StaffItem::Flow(_) => 14.0,
         StaffItem::Text(t) => (t.len() as f32 * 6.5).max(22.0),
     }
 }

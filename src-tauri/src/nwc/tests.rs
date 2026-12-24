@@ -1,6 +1,7 @@
 use std::io::Write;
 
 use super::*;
+use crate::jumps::FlowMark;
 use crate::model::{BarlineType, ClefType, Duration, DurationBase, DynamicMarking, StaffItem, Voice};
 
 const SONG: &str = r#"!NoteWorthyComposer(2.75)
@@ -242,6 +243,37 @@ fn reports_what_it_cannot_keep() {
             "lyrics that have no note to go under (2)",
             "items that could not be read (1)"
         ]
+    );
+}
+
+#[test]
+fn fermatas_and_repeat_directions_are_kept() {
+    let text = "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"A\"\n|Clef|Type:Treble\n\
+        |Flow|Style:Segno|Pos:8\n|Note|Dur:4th|Pos:0\n|TempoVariance|Style:Fermata|Pause:4|Pos:8\n\
+        |Dynamic|Style:p\n|Note|Dur:8th,Grace|Pos:1\n|Note|Dur:4th|Pos:0\n\
+        |TempoVariance|Style:Fermata|Pause:0\n|Bar\n|Rest|Dur:4th\n|Flow|Style:DSalFine\n|Bar\n\
+        |TempoVariance|Style:Fermata|Pause:9\n|Rest|Dur:4th\n|Rest|Dur:4th\n\
+        |TempoVariance|Style:Breath Mark\n|TempoVariance|Style:Fermata\n";
+    let import = import_nwc(text.as_bytes()).unwrap();
+    let items = &import.score.staves[0].items;
+    let sketch: String = items
+        .iter()
+        .map(|item| match item {
+            StaffItem::Clef(_) => 'c',
+            StaffItem::Dynamic(_) => 'p',
+            StaffItem::Fermata => '^',
+            StaffItem::Flow(FlowMark::Segno) => 'S',
+            StaffItem::Flow(FlowMark::DalSegnoAlFine) => 'D',
+            StaffItem::Barline(_) => '|',
+            StaffItem::Rest(_) => 'r',
+            item if item.is_grace() => 'g',
+            _ => 'n',
+        })
+        .collect();
+    assert_eq!(sketch, "cSnpgn^|^rD|r^r^|");
+    assert_eq!(
+        import.unsupported,
+        ["fermatas with a set length, now held by the length of their note (1)", "breath marks (1)"]
     );
 }
 

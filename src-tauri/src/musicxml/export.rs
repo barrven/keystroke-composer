@@ -3,11 +3,12 @@ use std::fmt::Write;
 
 use super::{
     AccidentalState, AppExtras, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
-    AFTER_VOICES_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS, REPEAT_START_INSTRUCTION,
-    SLUR_INSTRUCTION, VOICE_INSTRUCTIONS,
+    AFTER_VOICES_INSTRUCTION, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
+    REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, VOICE_INSTRUCTIONS,
 };
 use crate::beaming::beamed_items;
 use crate::endings::{ending_spans, EndingSpan};
+use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
@@ -106,6 +107,8 @@ struct Measure<'a> {
     start: usize,
     items: Vec<&'a StaffItem>,
     closing: Option<BarlineType>,
+    /// The closing barline has a fermata, which is not in `items`.
+    fermata: bool,
 }
 
 fn is_timed(item: &StaffItem) -> bool {
@@ -124,6 +127,12 @@ fn split_measures(items: &[StaffItem]) -> Vec<Measure<'_>> {
     let mut measures: Vec<Measure> = Vec::new();
     let mut cur = Measure::default();
     for (index, item) in items.iter().enumerate() {
+        if *item == StaffItem::Fermata && index > 0 && cur.items.is_empty() {
+            if let (StaffItem::Barline(_), Some(measure)) = (&items[index - 1], measures.last_mut()) {
+                measure.fermata = true;
+                continue;
+            }
+        }
         if cur.items.is_empty() {
             cur.start = index;
         }
@@ -163,6 +172,7 @@ struct Marks {
     slur_stop: bool,
     tuplet_start: bool,
     tuplet_stop: bool,
+    fermata: bool,
     /// `<beam>` value for the eighth, 16th, 32nd and 64th beam.
     beams: [Option<&'static str>; 4],
 }
@@ -269,7 +279,7 @@ impl PartWriter<'_> {
 
     /// Writes everything in a measure but its closing barline.
     fn write_measure(&mut self, x: &mut Xml, number: usize, base_bpm: Option<u16>) {
-        let Measure { start, items, closing } = self.measures[number].clone();
+        let Measure { start, items, closing, .. } = self.measures[number].clone();
         if closing.is_none() {
             x.app_instruction("open");
         }
@@ -287,6 +297,7 @@ impl PartWriter<'_> {
                 StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
                     self.write_attributes(x, &items[index..], false)
                 }
+                StaffItem::Fermata if index > 0 && is_timed(items[index - 1]) => 1,
                 _ => {
                     self.write_item(x, item, start + index, marks[index]);
                     1
@@ -309,10 +320,13 @@ impl PartWriter<'_> {
             _ => None,
         };
         let ending = self.endings.get(&end);
-        if style.is_some() || ending.is_some() {
+        if style.is_some() || ending.is_some() || measure.fermata {
             x.open("barline location=\"right\"");
             if let Some(style) = style {
                 x.leaf("bar-style", style);
+            }
+            if measure.fermata {
+                x.empty("fermata");
             }
             if let Some(ending) = ending {
                 let kind = if ending.closed { "stop" } else { "discontinue" };
@@ -461,6 +475,8 @@ impl PartWriter<'_> {
                 x.empty(&format!("ending number=\"{}\" type=\"start\"", passes.list()));
                 x.close("barline");
             }
+            StaffItem::Fermata => x.app_instruction(FERMATA_INSTRUCTION),
+            StaffItem::Flow(mark) => write_flow(x, *mark),
             StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
                 unreachable!("handled by write_attributes")
             }
@@ -615,6 +631,7 @@ impl PartWriter<'_> {
         let mut marks = vec![Marks::default(); items.len()];
         for (i, mark) in marks.iter_mut().enumerate() {
             mark.beams = self.beams.get(&(start + i)).copied().unwrap_or_default();
+            mark.fermata = items.get(i + 1) == Some(&&StaffItem::Fermata);
         }
 
         // The AST flags every slurred-to-the-next note; MusicXML wants one start and one stop.
@@ -768,7 +785,7 @@ fn write_notations(x: &mut Xml, marks: Marks, note: Option<(&NoteEvent, bool)>) 
             }
         }
     }
-    if lines.is_empty() && articulations.is_empty() {
+    if lines.is_empty() && articulations.is_empty() && !marks.fermata {
         return;
     }
     x.open("notations");
@@ -782,7 +799,33 @@ fn write_notations(x: &mut Xml, marks: Marks, note: Option<(&NoteEvent, bool)>) 
         }
         x.close("articulations");
     }
+    if marks.fermata {
+        x.empty("fermata");
+    }
     x.close("notations");
+}
+
+fn write_flow(x: &mut Xml, mark: FlowMark) {
+    let sound = match mark {
+        FlowMark::Segno => "segno=\"segno\"",
+        FlowMark::Coda => "coda=\"coda\"",
+        FlowMark::Fine => "fine=\"yes\"",
+        FlowMark::ToCoda => "tocoda=\"coda\"",
+        FlowMark::DaCapo | FlowMark::DaCapoAlFine | FlowMark::DaCapoAlCoda => "dacapo=\"yes\"",
+        FlowMark::DalSegno | FlowMark::DalSegnoAlFine | FlowMark::DalSegnoAlCoda => {
+            "dalsegno=\"segno\""
+        }
+    };
+    x.open("direction placement=\"above\"");
+    x.open("direction-type");
+    match mark {
+        FlowMark::Segno => x.empty("segno"),
+        FlowMark::Coda => x.empty("coda"),
+        _ => x.leaf("words", mark.label()),
+    }
+    x.close("direction-type");
+    x.empty(&format!("sound {sound}"));
+    x.close("direction");
 }
 
 fn divisions(duration: Duration) -> u32 {

@@ -20,12 +20,27 @@ use std::io::Read;
 
 use flate2::read::ZlibDecoder;
 
+use crate::jumps::FlowMark;
 use crate::model::Score;
 
 pub use export::{export_nwctxt, NwcExport};
 
 const COMPRESSED_MAGIC: &[u8] = b"[NWZ]\0";
 const TEXT_MAGIC: &[u8] = b"!NoteWorthyComposer";
+/// NoteWorthy's names for repeat directions.
+const FLOW_STYLES: [(&str, FlowMark); 10] = [
+    ("Coda", FlowMark::Coda),
+    ("Segno", FlowMark::Segno),
+    ("Fine", FlowMark::Fine),
+    ("ToCoda", FlowMark::ToCoda),
+    ("DaCapo", FlowMark::DaCapo),
+    ("DCalCoda", FlowMark::DaCapoAlCoda),
+    ("DCalFine", FlowMark::DaCapoAlFine),
+    ("DalSegno", FlowMark::DalSegno),
+    ("DSalCoda", FlowMark::DalSegnoAlCoda),
+    ("DSalFine", FlowMark::DalSegnoAlFine),
+];
+
 /// Real files unpack to well under 1 MB; this only guards against corrupt or hostile input.
 const MAX_UNPACKED_BYTES: u64 = 64 * 1024 * 1024;
 

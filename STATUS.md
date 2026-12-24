@@ -5,7 +5,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 ## Current State
 
 - **Active Milestone:** Milestone 2 — SoundFont Audio Engine (`rustysynth` + `cpal`)
-- **Status:** Realistic instruments, mixer, auditioning, playhead and hairpins work; D.C./D.S. and fermatas in playback remain
+- **Status:** Realistic instruments, mixer, auditioning, playhead and hairpins, fermatas and D.C./D.S. work
 - **Done:**
   - Read and analyzed `keystroke-composer-spec.md`
   - Established minimal LLM-agnostic doc layout (`AGENTS.md`, `CLAUDE.md` shim, `README.md`, `STATUS.md`)
@@ -35,14 +35,16 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Changing selected notes together (`selected_notes.rs`): transpose by dialog (`Ctrl+T` or right click, `src/transpose.ts`) or keys, durations and articulations
   - Print panel (`Ctrl+P` / `Ctrl+Shift+P`, `src/print-panel.ts`): full score or one part (`parts.rs`), staff size and paper, with the number of pages
   - Score setup panel (`Ctrl+I`, `score_setup.rs`, `src/score-setup.ts`): title, composer, and adding, removing, moving and naming staves
+  - Fermatas (`U`, `fermatas.rs`) and D.C., D.S., Fine, segno and coda (`D`, `jumps.rs`, `src/jumps.ts`): entered, drawn, printed, played, imported, exported and saved
+  - Up to three voices on one staff (`voices.rs`): `Ctrl+1`–`3` or the toolbar, with stems apart; selected, pasted, played, printed, imported and saved
 - **Subtasks / Backlog:**
   - [ ] **Print options** — key/time changes announced at the end of the line before
   - [ ] **Map imported NoteWorthy beams** to `BeamMode`; they become automatic
-  - [ ] **Model gaps that imports lose** — two rhythms in one chord, D.C./D.S. playback, repeats played more than twice without endings, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
+  - [ ] **Model gaps that imports lose** — two rhythms in one chord (could become voices now), repeats played more than twice without endings, fermatas with a set length, breath marks, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
-  - [ ] **More MusicXML notation** — fermatas, slashes on grace notes and tuplets other than triplets are dropped on import
+  - [ ] **More MusicXML notation** — slashes on grace notes and tuplets other than triplets are dropped on import
   - [ ] **Expand theme palettes** using `[data-palette="..."]` overrides in `src/design-system.css`
 
 ## Decisions
@@ -72,7 +74,9 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **MusicXML is the default save format; `.ksc` still opens and saves** | Replaces the earlier `.ksc` default. Files open in other notation programs. |
 | 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming, slur flags on each chord note) while other programs ignore it. Only honored when the file's `<software>` is this app. |
 | 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
-| 2026-12-22 | **Extra voices and braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
+| 2026-12-22 | **Braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
+| 2026-12-24 | **Each voice is a `Staff` entry of its own, marked `voice`, right after the one it shares its lines with** | Editing, beats and playback work on it as on any staff. Code that means staves as drawn must go by `voices::groups`. |
+| 2026-12-24 | **The first voice owns the name, instrument, clefs, signatures, endings and barline kinds** | `voices::sync` copies them to the others after every command and import, so they can't drift apart. |
 | 2026-12-22 | **Key and time signatures apply to the whole bar on all staves; clef and tempo from the cursor** | Matches how they are written. Staves are matched by bar number, and transposing staves get their own written key. |
 | 2026-12-22 | **A clef change keeps pitches; a key change keeps written notes** | A clef only changes how notes are read. Setting the key after entering notes usually means it was forgotten, so no accidentals are added. |
 | 2026-12-22 | **Printed lines break by beat, then by bar** | When a miscounted bar leaves the staves without common barlines for longer than a line, breaks go by bar number, which also brings the staves back together. |
@@ -94,11 +98,15 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-24 | **Neighboring staves with the same name print as one part** | Keeps both hands of a piano together without having to mark them. ` (staff 2)` and ` (voice 2)`, which imports add, don't count. |
 | 2026-12-24 | **A printed part gets tempo marks and endings from the other staves** | They are written once, on the top staff. Text stays with its staff, because it can't be told whether it is meant for everyone. |
 | 2026-12-24 | **Tempo marks and endings move to another staff when theirs is removed or leaves the top** | They hold for the whole score but are written on one staff. |
+| 2026-12-24 | **D.C., D.S., Fine and coda marks on any staff hold for all staves** | Staves that jump at different times would come apart. Bars and beats are compared, as for endings. The NoteWorthy export writes them on every staff, because it needs that. |
+| 2026-12-24 | **After a D.C. or D.S., no repeats, and the last ending** | The usual reading in print. An imported ending marked `D` wins over the last one. Tempo and dynamics go back to those written at the place it leads to. |
+| 2026-12-24 | **A fermata doubles its note, by up to two beats** | Slows the last beat of the note for all staves through `TempoCurve`, so MIDI files hold it too. |
 
 ## Learnings / Gotchas
 
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
-- **Hairpin marks are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
+- **A fermata is an item right after its note, rest or barline.** Find it with `fermata_on`, and the start of a bar with `signatures::bar_start`, or new items end up between a barline and its fermata.
+- **Hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.

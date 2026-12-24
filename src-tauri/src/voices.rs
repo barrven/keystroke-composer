@@ -10,6 +10,8 @@ use std::ops::Range;
 
 use crate::beaming::{item_ticks, Meter};
 use crate::editor::Cursor;
+use crate::hairpins::is_hairpin_mark;
+use crate::jumps::adopt;
 use crate::model::{
     Accidental, BarlineType, ClefType, DurationBase, NoteEvent, Score, Staff, StaffItem, Voice,
 };
@@ -77,7 +79,16 @@ pub(crate) fn sync_signs(
         if is_shared_sign(item) || matches!(item, StaffItem::Ending(_)) {
             continue;
         }
-        while let Some((_, sign)) = signs.next_if(|(at, _)| *at <= place) {
+        if *item == StaffItem::Fermata {
+            // On a barline it is up to the first voice too.
+            let owner = items.iter().rev().find(|i| !is_hairpin_mark(i));
+            if matches!(owner, Some(StaffItem::Barline(_))) {
+                continue;
+            }
+        }
+        // A fermata stays next to its note.
+        let next = |(at, _): &(BarPlace, _)| *at <= place && *item != StaffItem::Fermata;
+        while let Some((_, sign)) = signs.next_if(next) {
             if let StaffItem::Clef(clef) = sign {
                 new_clef = *clef;
             }
@@ -173,8 +184,9 @@ pub fn select(score: &mut Score, cursor: &mut Cursor, ids: &mut Vec<u32>, new_id
 
     let empty = |staff: &Staff| staff.items.iter().all(|i| i.notes().is_empty());
     if cursor.staff_index > range.start && empty(&from) {
-        remove_entry(score, ids, cursor.staff_index);
+        let removed = remove_entry(score, ids, cursor.staff_index);
         cursor.staff_index -= 1;
+        adopt(score, cursor, &removed);
     }
     let range = group(&score.staves, cursor.staff_index);
     let index = match wanted(&score.staves, range.clone()) {
@@ -214,14 +226,15 @@ pub(crate) fn add_voice(
     index
 }
 
-fn remove_entry(score: &mut Score, ids: &mut Vec<u32>, index: usize) {
-    score.staves.remove(index);
+fn remove_entry(score: &mut Score, ids: &mut Vec<u32>, index: usize) -> Staff {
+    let removed = score.staves.remove(index);
     ids.remove(index);
     score.tempo_map.changes.retain_mut(|change| {
         let keep = change.staff_index != index;
         change.staff_index -= usize::from(change.staff_index > index);
         keep
     });
+    removed
 }
 
 /// Adds the barline to a voice that ends in a full bar, before something is entered there. The
