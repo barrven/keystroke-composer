@@ -275,7 +275,7 @@ pub(crate) fn music_start(items: &[StaffItem]) -> usize {
 
 /// Where the music of a staff starts: after its first clef, key and time signature. Those are
 /// never selected, because everything after them depends on them.
-fn opening_end(items: &[StaffItem]) -> usize {
+pub(crate) fn opening_end(items: &[StaffItem]) -> usize {
     let is_signature = |i: &StaffItem| {
         matches!(i, StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. })
     };
