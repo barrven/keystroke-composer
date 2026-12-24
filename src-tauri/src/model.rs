@@ -35,6 +35,7 @@ impl Score {
                     name: "Treble".to_string(),
                     instrument: MidiPatch::default(),
                     transposition: 0,
+                    voice: Voice::Top,
                     items: vec![
                         StaffItem::Clef(ClefType::Treble),
                         StaffItem::KeySignature(0),
@@ -52,6 +53,7 @@ impl Score {
                         ..MidiPatch::default()
                     },
                     transposition: 0,
+                    voice: Voice::Top,
                     items: vec![
                         StaffItem::Clef(ClefType::Bass),
                         StaffItem::KeySignature(0),
@@ -126,7 +128,26 @@ pub struct Staff {
     pub name: String,
     pub instrument: MidiPatch,
     pub transposition: i8,
+    /// Anything but `Top` shares the lines of the staff before it. See `voices.rs`.
+    #[serde(default, skip_serializing_if = "Voice::is_top")]
+    pub voice: Voice,
     pub items: Vec<StaffItem>,
+}
+
+/// One of the voices on a staff, in the order they are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+pub enum Voice {
+    /// The first voice, and the only one on most staves.
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+}
+
+impl Voice {
+    fn is_top(&self) -> bool {
+        *self == Voice::Top
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
