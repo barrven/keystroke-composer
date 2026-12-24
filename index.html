@@ -299,6 +299,51 @@
       <p class="kc-hint"><kbd class="kc-kbd">Shift+Tab</kbd> changes the barline at the cursor to other repeat signs.</p>
     </div>
 
+    <!-- Right-click menu of the score, run by src/context-menu.ts -->
+    <div id="menu-score" class="kc-panel kc-menu" popover role="menu" aria-label="Selection">
+      <button data-score="cut" class="kc-menu-item" type="button" role="menuitem" data-key="x">
+        <span>Cut</span>
+        <span class="kc-menu-keys">Ctrl+X</span>
+      </button>
+      <button data-score="copy" class="kc-menu-item" type="button" role="menuitem" data-key="c">
+        <span>Copy</span>
+        <span class="kc-menu-keys">Ctrl+C</span>
+      </button>
+      <button data-score="paste" class="kc-menu-item" type="button" role="menuitem" data-key="v">
+        <span>Paste</span>
+        <span class="kc-menu-keys">Ctrl+V</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-score="transpose" class="kc-menu-item" type="button" role="menuitem" data-key="t">
+        <span>Transpose…</span>
+        <span class="kc-menu-keys">Ctrl+T</span>
+      </button>
+    </div>
+
+    <!-- Transpose dialog, run by src/transpose.ts -->
+    <dialog id="dialog-transpose" class="kc-panel kc-dialog" aria-labelledby="transpose-title">
+      <form id="transpose-form">
+        <h2 id="transpose-title">Transpose selection</h2>
+        <div class="kc-panel-row" role="radiogroup" aria-label="Direction">
+          <label class="kc-dialog-radio"><input type="radio" name="direction" value="up" checked /> Up</label>
+          <label class="kc-dialog-radio"><input type="radio" name="direction" value="down" /> Down</label>
+        </div>
+        <div class="kc-panel-row">
+          <input id="transpose-amount" class="kc-input" type="number" min="1" step="1" value="1" required autofocus aria-label="How much" aria-describedby="transpose-hint" />
+          <select id="transpose-unit" class="kc-input" aria-label="Unit">
+            <option value="semitones">half steps</option>
+            <option value="steps">steps in the key</option>
+            <option value="octaves">octaves</option>
+          </select>
+        </div>
+        <p id="transpose-hint" class="kc-hint" aria-live="polite"></p>
+        <div class="kc-panel-row kc-dialog-buttons">
+          <button id="transpose-cancel" class="kc-btn" type="button">Cancel</button>
+          <button class="kc-btn" type="submit">Transpose</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Matte Studio Stage + Floating Engraving Sheet -->
     <main id="canvas-wrap" class="kc-stage">
       <div class="kc-paper">

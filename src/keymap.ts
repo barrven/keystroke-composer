@@ -1,5 +1,5 @@
 import type { SignatureKind } from "./signatures";
-import type { EditorCommand, Extent } from "./types";
+import type { EditorCommand, Extent, Interval } from "./types";
 
 export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
@@ -16,12 +16,17 @@ export type KeyAction =
   | { kind: "solo" }
   | { kind: "signature"; which: SignatureKind }
   | { kind: "ending" }
+  | { kind: "transpose" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
 
 /** With Shift, the keys that move the cursor select what it passes. */
 function move(e: KeyboardEvent, plain: EditorCommand, to: Extent): KeyAction {
   return { kind: "editor", cmd: e.shiftKey ? { action: "Extend", to } : plain };
+}
+
+function transpose(by: Interval): KeyAction {
+  return { kind: "editor", cmd: { action: "Transpose", by } };
 }
 
 /**
@@ -55,6 +60,12 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return move(e, { action: "JumpMeasureLeft" }, "BarLeft");
       case "arrowright":
         return move(e, { action: "JumpMeasureRight" }, "BarRight");
+      case "arrowup":
+        return transpose({ Steps: e.shiftKey ? 7 : 1 });
+      case "arrowdown":
+        return transpose({ Steps: e.shiftKey ? -7 : -1 });
+      case "t":
+        return { kind: "transpose" };
       case "a":
         return { kind: "editor", cmd: { action: "SelectAll" } };
       case "c":
@@ -73,6 +84,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   }
 
   if (e.altKey && e.key.toLowerCase() === "f") return { kind: "fileMenu" };
+  if (e.altKey && e.key === "ArrowUp") return transpose({ Semitones: 1 });
+  if (e.altKey && e.key === "ArrowDown") return transpose({ Semitones: -1 });
 
   switch (e.key) {
     case "F5":

@@ -50,6 +50,9 @@ export type Extent =
   | "StaffUp"
   | "StaffDown";
 
+/** How far to transpose; negative is down. Steps go along the notes of the key. */
+export type Interval = { Semitones: number } | { Steps: number };
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -69,6 +72,7 @@ export type EditorCommand =
   | { action: "Copy" }
   | { action: "Cut" }
   | { action: "Paste" }
+  | { action: "Transpose"; by: Interval }
   | { action: "InsertNote" }
   | { action: "AddChordNote" }
   | { action: "InsertRest" }

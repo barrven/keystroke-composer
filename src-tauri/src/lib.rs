@@ -18,6 +18,7 @@ pub mod nwc;
 pub mod pagination;
 pub mod pdf;
 pub mod playback;
+pub mod selected_notes;
 pub mod selection;
 pub mod signatures;
 pub mod soundfont;
@@ -94,7 +95,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    if cmd.edits_music() {
+    if cmd.edits_music() || editor.changes_selected_notes(&cmd) {
         // What is playing no longer matches the page.
         state.audio.stop();
     }

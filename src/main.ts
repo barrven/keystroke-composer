@@ -14,6 +14,7 @@ import {
   stopPlayback,
 } from "./bridge";
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
+import { createContextMenu } from "./context-menu";
 import { createEndingPanel } from "./endings";
 import { createExportPanel } from "./export";
 import { createFileMenu } from "./file-menu";
@@ -31,6 +32,7 @@ import type {
   PlayheadTrack,
   ThemeMode,
 } from "./types";
+import { createTransposeDialog } from "./transpose";
 import { createCursorView } from "./viewport";
 
 const THEME_KEY = "kc.theme";
@@ -387,6 +389,19 @@ const mixer = createMixerPanel({
   focusScore: () => canvas.focus(),
 });
 
+const transposeDialog = createTransposeDialog({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
+const contextMenu = createContextMenu({
+  canvas,
+  hasSelection: () => currentFrame?.status.has_selection ?? false,
+  run: (action) => void lyrics.finish().then(() => runAction(action, false)),
+  focusScore: () => canvas.focus(),
+});
+
 const pointer = createScorePointer({
   canvas,
   stage,
@@ -496,6 +511,8 @@ window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (elSettings.contains(e.target as Node)) return;
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
+  if (transposeDialog.owns(e.target)) return;
+  if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   if (fileMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
   if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
@@ -574,6 +591,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
     if (!repeat) endings.toggle();
     return;
   }
+  if (action.kind === "transpose") {
+    if (!repeat) transposeDialog.open(currentFrame?.status.has_selection ?? false);
+    return;
+  }
   if (action.kind === "play") {
     if (!repeat) void handlePlay(action.fromCursor);
     return;
@@ -587,6 +608,8 @@ function runAction(action: KeyAction, repeat: boolean): void {
     action = { kind: "editor", cmd: { action: "ClearSelection" } };
   }
   if (repeat && ["Copy", "Cut", "Paste", "PressDynamic"].includes(action.cmd.action)) return;
+  // Held down, a toggle would flicker, and on a selection fill the undo history.
+  if (repeat && action.cmd.action.startsWith("Toggle")) return;
   void applyCommand(action.cmd)
     .then(updateUI)
     .catch((err) => showToast(String(err)));

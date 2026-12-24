@@ -10,6 +10,7 @@ use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BeamMode, ClefType, Duration,
     DurationBase, NoteEvent, Score, StaffItem,
 };
+use crate::selected_notes::Interval;
 use crate::selection::{music_start, Clip, Extent, Selection};
 use crate::signatures::{self, SignatureChange};
 
@@ -104,6 +105,8 @@ pub enum EditorCommand {
     Cut,
     /// Inserts what was copied at the cursor, or in place of the selection.
     Paste,
+    /// Moves the selected notes. Several commands below change them too; see `selected_notes.rs`.
+    Transpose { by: Interval },
     InsertNote,
     AddChordNote,
     InsertRest,
@@ -661,7 +664,8 @@ impl EditorState {
             | EditorCommand::SelectArea { .. }
             | EditorCommand::Copy
             | EditorCommand::Cut
-            | EditorCommand::Paste => unreachable!("handled in selection.rs"),
+            | EditorCommand::Paste
+            | EditorCommand::Transpose { .. } => unreachable!("handled in selection.rs"),
         }
     }
 
