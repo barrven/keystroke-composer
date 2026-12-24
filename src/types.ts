@@ -216,13 +216,30 @@ export interface PrintBlock {
 export interface PrintLayout {
   width: number;
   height: number;
+  /** Height of a staff in millimeters: less than asked for when a system would not fit. */
+  staff_mm: number;
   staff_space: number;
   pages: { blocks: PrintBlock[] }[];
 }
 
 export interface PrintJob {
   title: string;
+  /** Name of the part, unless it is the whole score. */
+  part: string | null;
   layout: PrintLayout;
+}
+
+export interface PrintOptions {
+  paper: PaperSize;
+  staff_mm: number;
+  /** Staves of the part to print; all of them when empty. */
+  staves: number[];
+}
+
+/** The staves one player reads from. */
+export interface Part {
+  name: string;
+  staves: number[];
 }
 
 export interface StatusSnapshot {

@@ -873,6 +873,27 @@ button.kc-readout:focus-visible {
   justify-content: flex-end;
 }
 
+/* ---------- Print Panel ---------- */
+.kc-print:popover-open {
+  grid-template-columns: auto 200px;
+  align-items: center;
+  align-content: start;
+}
+.kc-print .kc-input {
+  width: 100%;
+}
+.kc-print option {
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+}
+.kc-print > :is(.kc-hint, .kc-panel-row) {
+  grid-column: 1 / -1;
+}
+.kc-btn.primary {
+  border-color: var(--kc-accent);
+  color: var(--kc-accent);
+}
+
 /* ---------- Mixer Panel ---------- */
 #mixer-staves {
   display: grid;

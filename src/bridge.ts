@@ -7,8 +7,10 @@ import type {
   InstrumentFamily,
   MixerStaff,
   PaperSize,
+  Part,
   PlaybackStart,
   PrintJob,
+  PrintOptions,
   SaveOutcome,
   ScoreSetup,
 } from "./types";
@@ -39,8 +41,13 @@ export async function openScore(path: string): Promise<EditorFrame> {
   return invoke<EditorFrame>("open_score", { path });
 }
 
-export async function printLayout(paper: PaperSize): Promise<PrintJob> {
-  return invoke<PrintJob>("print_layout", { paper });
+export async function printLayout(options: PrintOptions): Promise<PrintJob> {
+  return invoke<PrintJob>("print_layout", { options });
+}
+
+/** The parts that can be printed on their own. */
+export async function getParts(): Promise<Part[]> {
+  return isTauriRuntime() ? invoke<Part[]>("get_parts") : [];
 }
 
 /** Saves the prepared print view as a PDF. Returns the path written. */
