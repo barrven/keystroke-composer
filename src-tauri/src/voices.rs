@@ -10,7 +10,9 @@ use std::ops::Range;
 
 use crate::beaming::{item_ticks, Meter};
 use crate::editor::Cursor;
-use crate::model::{Accidental, ClefType, DurationBase, NoteEvent, Score, Staff, StaffItem, Voice};
+use crate::model::{
+    Accidental, BarlineType, ClefType, DurationBase, NoteEvent, Score, Staff, StaffItem, Voice,
+};
 use crate::selection::{fill_up, opening_end, rests, Place};
 use crate::signatures::last_time;
 
@@ -56,21 +58,13 @@ pub fn sync(score: &mut Score, cursor: &mut Cursor) {
     }
 }
 
-fn sync_signs(first: &[StaffItem], voice: &mut Vec<StaffItem>, cursor: Option<&mut usize>) {
-    let mut signs = Vec::new();
-    let mut barlines = Vec::new();
-    let mut place = (0, 0);
-    for item in first {
-        if is_shared_sign(item) {
-            signs.push((place, item));
-        }
-        if let StaffItem::Barline(kind) = item {
-            barlines.push(*kind);
-        }
-        advance(&mut place, item);
-    }
-
-    let mut signs = signs.into_iter().peekable();
+pub(crate) fn sync_signs(
+    first: &[StaffItem],
+    voice: &mut Vec<StaffItem>,
+    cursor: Option<&mut usize>,
+) {
+    let barlines = barline_kinds(first);
+    let mut signs = shared_signs(first).into_iter().peekable();
     let mut items: Vec<StaffItem> = Vec::with_capacity(voice.len());
     let mut at_cursor = None;
     let mut place = (0, 0);
@@ -112,8 +106,32 @@ fn sync_signs(first: &[StaffItem], voice: &mut Vec<StaffItem>, cursor: Option<&m
     *voice = items;
 }
 
-/// Moves a place, given as bar and time within it, past an item.
-fn advance(place: &mut (usize, u32), item: &StaffItem) {
+/// A bar, and the time within it.
+pub(crate) type BarPlace = (usize, u32);
+
+/// The clefs and signatures of a voice, and where they are.
+pub(crate) fn shared_signs(items: &[StaffItem]) -> Vec<(BarPlace, &StaffItem)> {
+    let mut signs = Vec::new();
+    let mut place = (0, 0);
+    for item in items {
+        if is_shared_sign(item) {
+            signs.push((place, item));
+        }
+        advance(&mut place, item);
+    }
+    signs
+}
+
+pub(crate) fn barline_kinds(items: &[StaffItem]) -> Vec<BarlineType> {
+    let kinds = items.iter().filter_map(|item| match item {
+        StaffItem::Barline(kind) => Some(*kind),
+        _ => None,
+    });
+    kinds.collect()
+}
+
+/// Moves a place past an item.
+pub(crate) fn advance(place: &mut BarPlace, item: &StaffItem) {
     match item {
         StaffItem::Barline(_) => *place = (place.0 + 1, 0),
         _ => place.1 += item_ticks(item),
@@ -397,7 +415,7 @@ fn place_column(voices: &[Staff], column: &[(usize, usize)], out: &mut [Vec<Plac
 mod tests {
     use super::*;
     use crate::editor::{EditorCommand, EditorState};
-    use crate::model::{BarlineType, Duration};
+    use crate::model::Duration;
     use crate::selection::Extent;
 
     fn run(ed: &mut EditorState, commands: &[EditorCommand]) {

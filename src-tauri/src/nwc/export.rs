@@ -786,6 +786,7 @@ mod tests {
                     }
                 }
             }
+            crate::voices::sync(&mut score, &mut Default::default());
             let back = reopen(&score);
             let context = || format!("seed {seed}\n{}", export_nwctxt(&score).text);
             assert_eq!(back.staves.len(), score.staves.len());

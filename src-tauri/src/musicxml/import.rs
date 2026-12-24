@@ -4,15 +4,18 @@ use roxmltree::{Document, Node, ParsingOptions};
 
 use super::{
     AccidentalState, AppExtras, MusicXmlImport, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
-    HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
+    AFTER_VOICES_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS, REPEAT_START_INSTRUCTION,
+    SLUR_INSTRUCTION, VOICE_INSTRUCTIONS,
 };
 use crate::beaming::beamed_items;
+use crate::editor::Cursor;
 use crate::endings::EndingPasses;
 use crate::lyrics::{Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
     MidiPatch, NoteEvent, Score, Staff, StaffItem, Voice,
 };
+use crate::voices::{self, advance, barline_kinds, shared_signs, BarPlace};
 
 /// Internal time unit. Divides evenly by every `Duration` and by common tuplets.
 const TICKS_PER_QUARTER: i64 = 20160;
@@ -78,6 +81,7 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
     if let Some(bpm) = base_bpm {
         score.tempo_map.base_bpm = bpm;
     }
+    voices::sync(&mut score, &mut Cursor::default());
     Ok(MusicXmlImport {
         score,
         unsupported: lost.phrases(),
@@ -310,8 +314,30 @@ impl<'a, 'l> PartReader<'a, 'l> {
     }
 
     fn read(mut self, part: Node<'a, 'a>, info: Option<Node>, index: usize) -> Vec<Staff> {
+        // Our own files say which voice everything belongs to, so each can be read by itself.
+        let mut own_voices = VOICE_INSTRUCTIONS.map(|(voice, _)| (voice, Vec::new()));
         for measure in children(part, "measure") {
-            self.read_measure(measure);
+            if measure.attribute("implicit") == Some("yes") {
+                self.lost.add("pickup-bar numbering");
+            }
+            let mut voice = None;
+            let mut nodes: [Option<Vec<Node>>; 3] = [Some(Vec::new()), None, None];
+            for node in measure.children() {
+                let starts = |(_, name): &(Voice, &str)| self.own && is_instruction(node, name);
+                if let Some(i) = VOICE_INSTRUCTIONS.iter().position(starts) {
+                    voice = Some(i);
+                    nodes[i + 1].get_or_insert_default();
+                } else if self.own && is_instruction(node, AFTER_VOICES_INSTRUCTION) {
+                    voice = None;
+                } else if let Some(nodes) = &mut nodes[voice.map_or(0, |i| i + 1)] {
+                    nodes.push(node);
+                }
+            }
+            let [first, others @ ..] = nodes;
+            self.read_measure(&first.unwrap_or_default());
+            for ((_, measures), nodes) in own_voices.iter_mut().zip(others) {
+                measures.extend(nodes);
+            }
         }
 
         // One stream per staff, plus one for every further voice that has notes in it.
@@ -342,32 +368,58 @@ impl<'a, 'l> PartReader<'a, 'l> {
         if self.staff_count > 1 {
             self.lost.add("staves joined by a brace (now separate)");
         }
-        if streams.len() > self.staff_count {
-            self.lost.add("extra voices on one staff (now on their own staves)");
-        }
 
         let name = info
             .and_then(|i| child(i, "part-name"))
             .map(|n| clean(n, self.own))
             .unwrap_or_else(|| format!("Part {}", index + 1));
         let instrument = self.read_instrument(info, index);
+        let transposition = self.transposition.unwrap_or(0);
+        let new_staff = |name: String, voice: Voice, items: Vec<StaffItem>| Staff {
+            name,
+            instrument: instrument.clone(),
+            transposition,
+            voice,
+            items,
+        };
         let mut staves = Vec::new();
-        for (i, &(staff, voice)) in streams.iter().enumerate() {
+        for staff in 0..self.staff_count {
             let mut name = name.clone();
             if staff > 0 {
                 name.push_str(&format!(" (staff {})", staff + 1));
             }
-            if voice.is_some() {
-                let layer = streams[..=i].iter().filter(|s| s.0 == staff).count();
-                name.push_str(&format!(" (voice {layer})"));
+            let mut extra = Vec::new();
+            for &(_, voice) in streams.iter().filter(|s| s.0 == staff) {
+                let items = self.build_stream(staff, voice, &[]);
+                match voice {
+                    None => staves.push(new_staff(name.clone(), Voice::Top, items)),
+                    Some(_) => extra.push(items),
+                }
             }
-            staves.push(Staff {
-                name,
-                instrument: instrument.clone(),
-                transposition: self.transposition.unwrap_or(0),
-                voice: Voice::Top,
-                items: self.build_stream(staff, voice),
-            });
+            let own_staves = extra.split_off(extra.len().min(2));
+            if extra.len() == 2 && average_step(&extra[0]) < average_step(&extra[1]) {
+                extra.swap(0, 1);
+            }
+            let places = if extra.len() == 2 { vec![Voice::Middle] } else { Vec::new() };
+            for (voice, items) in places.into_iter().chain([Voice::Bottom]).zip(extra) {
+                staves.push(new_staff(name.clone(), voice, items));
+            }
+            for (i, items) in own_staves.into_iter().enumerate() {
+                self.lost.add("more than three voices on one staff (the others now on their own staves)");
+                staves.push(new_staff(format!("{name} (voice {})", i + 4), Voice::Top, items));
+            }
+        }
+        for (voice, measures) in own_voices {
+            if measures.is_empty() {
+                continue;
+            }
+            let mut reader = PartReader::new(true, false, &mut *self.lost, &mut *self.base_bpm);
+            reader.divisions = self.divisions;
+            for nodes in &measures {
+                reader.read_measure(nodes);
+            }
+            let items = reader.build_stream(0, None, &staves[0].items);
+            staves.push(new_staff(name.clone(), voice, items));
         }
         staves
     }
@@ -406,14 +458,12 @@ impl<'a, 'l> PartReader<'a, 'l> {
 
     // ---- Reading measures ------------------------------------------------------------------
 
-    fn read_measure(&mut self, measure: Node<'a, 'a>) {
-        if self.has_instruction(measure, "pad") {
+    fn read_measure(&mut self, nodes: &[Node<'a, 'a>]) {
+        let has = |what| self.own && nodes.iter().any(|n| is_instruction(*n, what));
+        if has("pad") {
             return;
         }
-        if measure.attribute("implicit") == Some("yes") {
-            self.lost.add("pickup-bar numbering");
-        }
-        let open = self.has_instruction(measure, "open");
+        let open = has("open");
         let first = self.measures.is_empty();
         let mut data = MeasureData {
             events: Vec::new(),
@@ -425,9 +475,12 @@ impl<'a, 'l> PartReader<'a, 'l> {
         let mut held_repeat = false;
         let mut skip_filler = false;
 
-        for node in measure.children() {
+        for &node in nodes {
             if self.own && is_instruction(node, "filler") {
                 skip_filler = true;
+            }
+            if self.own && is_instruction(node, REPEAT_START_INSTRUCTION) {
+                self.push_left_repeat(&mut data);
             }
             if !node.is_element() {
                 continue;
@@ -1112,8 +1165,15 @@ impl<'a, 'l> PartReader<'a, 'l> {
     }
 
     /// Flattens one voice of one staff into a linear stream. `voice` is `None` for the staff's
-    /// main stream, which also carries the staff's dynamics, tempo and text.
-    fn build_stream(&mut self, staff: usize, voice: Option<&str>) -> Vec<StaffItem> {
+    /// main stream, which also carries the staff's dynamics, tempo and text. The clefs and
+    /// signatures in `first`, another voice of the staff, are put in at the same places.
+    fn build_stream(
+        &mut self,
+        staff: usize,
+        voice: Option<&str>,
+        first: &[StaffItem],
+    ) -> Vec<StaffItem> {
+        let mut signs = SharedSigns::new(first);
         let mut beams: Vec<(usize, FileBeam)> = Vec::new();
         let main = voice.is_none();
         let primary = self.primary_voice(staff);
@@ -1160,6 +1220,11 @@ impl<'a, 'l> PartReader<'a, 'l> {
 
             let mut position = 0;
             for event in events {
+                let turns_repeat = matches!(event.kind, EventKind::LeftRepeat)
+                    && items.last() == Some(&StaffItem::Barline(BarlineType::Single));
+                if !turns_repeat {
+                    signs.put_in(&mut items, &mut clef, &mut state.fifths);
+                }
                 match &event.kind {
                     EventKind::Item(item) => {
                         match item {
@@ -1191,9 +1256,11 @@ impl<'a, 'l> PartReader<'a, 'l> {
             }
             push_rests(&mut items, measure.length - position);
             if let Some(closing) = measure.closing {
-                items.push(StaffItem::Barline(closing));
+                signs.put_in(&mut items, &mut clef, &mut state.fifths);
+                items.push(StaffItem::Barline(signs.barline().unwrap_or(closing)));
             }
         }
+        signs.put_in(&mut items, &mut clef, &mut state.fifths);
         if !self.has_slur_flags {
             slurs.apply(&mut items, self.own, self.lost);
         }
@@ -1203,6 +1270,61 @@ impl<'a, 'l> PartReader<'a, 'l> {
         }
         items
     }
+}
+
+/// Clefs and signatures of a staff's first voice, on their way into another voice.
+struct SharedSigns<'a> {
+    signs: std::iter::Peekable<std::vec::IntoIter<(BarPlace, &'a StaffItem)>>,
+    barlines: Vec<BarlineType>,
+    place: BarPlace,
+    /// How many items of the other voice `place` has passed.
+    passed: usize,
+}
+
+impl<'a> SharedSigns<'a> {
+    fn new(first: &'a [StaffItem]) -> Self {
+        Self {
+            signs: shared_signs(first).into_iter().peekable(),
+            barlines: barline_kinds(first),
+            place: (0, 0),
+            passed: 0,
+        }
+    }
+
+    /// The kind of barline that the first voice has here. A start-repeat is left out, because
+    /// the file has it in the next measure.
+    fn barline(&self) -> Option<BarlineType> {
+        self.barlines.get(self.place.0).copied().filter(|k| *k != BarlineType::RepeatStart)
+    }
+
+    /// Adds the signs that come before whatever is next in `items`.
+    fn put_in(&mut self, items: &mut Vec<StaffItem>, clef: &mut ClefType, fifths: &mut i8) {
+        for item in &items[self.passed..] {
+            advance(&mut self.place, item);
+        }
+        while let Some((_, sign)) = self.signs.next_if(|(at, _)| *at <= self.place) {
+            match sign {
+                StaffItem::Clef(c) => *clef = *c,
+                StaffItem::KeySignature(k) => *fifths = *k,
+                _ => {}
+            }
+            items.push(sign.clone());
+        }
+        self.passed = items.len();
+    }
+}
+
+/// How high the notes of a voice are on average, as a diatonic step.
+fn average_step(items: &[StaffItem]) -> f32 {
+    let mut clef = ClefType::Treble;
+    let mut steps = Vec::new();
+    for item in items {
+        if let StaffItem::Clef(c) = item {
+            clef = *c;
+        }
+        steps.extend(item.notes().iter().map(|n| (clef.center_diatonic_step() + n.pos) as f32));
+    }
+    steps.iter().sum::<f32>() / steps.len().max(1) as f32
 }
 
 /// Sets manual beaming wherever automatic beaming would differ from the file.

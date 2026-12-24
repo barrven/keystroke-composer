@@ -13,6 +13,10 @@
 //! - `slur`: this note is slurred to the next. In a chord each note has its own flag, while the
 //!   `<slur>` elements describe one slur for the whole chord.
 //! - `after-jump`: this ending is also the one to play after a D.C. or D.S.
+//! - `middle-voice`, `bottom-voice`: what follows, up to the next of these, is that voice of the
+//!   staff. The first voice comes before them, with the clefs, signatures and barlines for all.
+//! - `after-voices`: the rest of the measure is for the whole staff again.
+//! - `repeat-start`: the voice passes a repeat sign that the first voice wrote.
 //! - `crescendo-end`, `diminuendo-end`: which hairpin a `<wedge type="stop">` ends.
 
 mod export;
@@ -21,7 +25,7 @@ mod mxl;
 
 use std::collections::HashMap;
 
-use crate::model::{key_signature_accidentals, Accidental, BeamMode, DynamicMarking, Score};
+use crate::model::{key_signature_accidentals, Accidental, BeamMode, DynamicMarking, Score, Voice};
 
 pub use export::export_musicxml;
 pub use import::import_musicxml;
@@ -47,6 +51,10 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
 /// An ending that NoteWorthy also plays after a D.C. or D.S.
 const AFTER_JUMP_INSTRUCTION: &str = "after-jump";
 const SLUR_INSTRUCTION: &str = "slur";
+const VOICE_INSTRUCTIONS: [(Voice, &str); 2] =
+    [(Voice::Middle, "middle-voice"), (Voice::Bottom, "bottom-voice")];
+const AFTER_VOICES_INSTRUCTION: &str = "after-voices";
+const REPEAT_START_INSTRUCTION: &str = "repeat-start";
 const HAIRPIN_END_INSTRUCTIONS: [(DynamicMarking, &str); 2] = [
     (DynamicMarking::CrescendoEnd, "crescendo-end"),
     (DynamicMarking::DiminuendoEnd, "diminuendo-end"),

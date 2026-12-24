@@ -114,6 +114,19 @@ impl Rng {
         }
     }
 
+    fn add_voices(&mut self, score: &mut Score) {
+        for index in (0..score.staves.len()).rev() {
+            for voice in [Voice::Bottom, Voice::Middle] {
+                if self.chance(40) {
+                    let items = (0..self.below(40)).map(|_| self.item()).collect();
+                    let staff = Staff { voice, items, ..score.staves[index].clone() };
+                    score.staves.insert(index + 1, staff);
+                }
+            }
+        }
+        crate::voices::sync(score, &mut Default::default());
+    }
+
     pub(crate) fn score(&mut self) -> Score {
         let mut score = Score::new_starter();
         score.metadata.title = self.pick(&["", "Étude <1> & \"2\"", "  spaced  "]).to_string();
@@ -144,6 +157,9 @@ impl Rng {
                 let item = self.item();
                 staff.items.push(item);
             }
+        }
+        if self.chance(50) {
+            self.add_voices(&mut score);
         }
         score
     }
@@ -255,7 +271,7 @@ fn tied_accidentals_cross_the_barline() {
 }
 
 #[test]
-fn second_voice_and_second_staff_become_staves() {
+fn second_voice_stays_on_the_staff_and_second_staff_becomes_one() {
     let import = foreign(&format!(
         "<measure>{START}{}{}<backup><duration>4</duration></backup>\
          <forward><duration>2</duration></forward>{}\
@@ -267,7 +283,9 @@ fn second_voice_and_second_staff_become_staves() {
     ));
     let staves = &import.score.staves;
     let names: Vec<_> = staves.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["Flute", "Flute (voice 2)", "Flute (staff 2)"]);
+    assert_eq!(names, ["Flute", "Flute", "Flute (staff 2)"]);
+    let voices: Vec<_> = staves.iter().map(|s| s.voice).collect();
+    assert_eq!(voices, [Voice::Top, Voice::Bottom, Voice::Top]);
     // Voice 2 enters on beat 2, so a rest fills beat 1.
     let quarter = StaffItem::Rest(Duration::default());
     assert_eq!(staves[1].items[3], quarter);
@@ -453,4 +471,49 @@ fn reads_our_files_from_before_slurs_were_kept_per_note() {
     }
     let old = export_musicxml(&score).replace("<?keystroke-composer slur?>", "");
     assert_eq!(import_musicxml(old.as_bytes()).unwrap().score, score);
+}
+
+#[test]
+fn voices_share_one_part() {
+    let quarter = |pos| StaffItem::Note(NoteEvent { pos, ..NoteEvent::default() });
+    let mut score = Score::new_starter();
+    score.staves.truncate(1);
+    let bar = StaffItem::Barline(BarlineType::Double);
+    let half = Duration { base: DurationBase::Half, ..Default::default() };
+    score.staves[0].items.extend([quarter(4), quarter(5), bar.clone(), quarter(4)]);
+    let mut low = Staff { voice: Voice::Bottom, ..score.staves[0].clone() };
+    low.items.truncate(3);
+    low.items.extend([quarter(-4), bar, StaffItem::Rest(half)]);
+    score.staves.push(low);
+
+    let xml = export_musicxml(&score);
+    assert_eq!(reopen(&score).score, score);
+    let count = |what: &str| xml.matches(what).count();
+    assert_eq!((count("<part "), count("<voice>1<"), count("<voice>2<")), (1, 3, 2));
+    // Back to the start of the bar by as much as the first voice filled of it
+    assert!(xml.contains("<backup>\n        <duration>384</duration>"));
+    assert_eq!(count("light-light"), 1);
+    assert_eq!((count("<stem>up"), count("<stem>down")), (2, 1));
+    // The second bar of the lower voice is empty.
+    assert_eq!(count("print-object=\"no\""), 1);
+}
+
+#[test]
+fn more_than_three_voices_need_another_staff() {
+    let voice = |pitch, number| note(pitch, &format!("<voice>{number}</voice>"));
+    let back = "<backup><duration>2</duration></backup>";
+    let import = foreign(&format!(
+        "<measure>{START}{}{back}{}{back}{}{back}{}</measure>",
+        voice("C6", 1),
+        voice("C4", 2),
+        voice("A5", 3),
+        voice("E4", 4),
+    ));
+    let staves = &import.score.staves;
+    let voices: Vec<_> = staves.iter().map(|s| s.voice).collect();
+    assert_eq!(voices, [Voice::Top, Voice::Middle, Voice::Bottom, Voice::Top]);
+    // The higher of the other two is the middle one.
+    assert_eq!(notes(&staves[1])[0].pos, 6);
+    assert_eq!(staves[3].name, "Flute (voice 4)");
+    assert_eq!(import.unsupported.len(), 1);
 }

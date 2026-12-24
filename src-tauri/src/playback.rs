@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::endings::{endings_to_follow, performance_order, EndingPasses};
-use crate::hairpins::Loudness;
+use crate::hairpins::{close_last, hairpins, is_level, Loudness};
 use crate::mixer::{channel_setups, ChannelSetup};
 use crate::model::{
     active_clef_at, key_signature_accidentals, midi_for_step, ClefType, Duration, DurationBase,
@@ -355,6 +355,9 @@ fn perform_staff(
             tick = end;
         }
     }
+    // Where a wedge at the very end leads to, for voices that go on longer
+    let end = StaffItem::Barline(crate::model::BarlineType::Single);
+    out.levels.push((tick, loudness.reach(staff.items.len(), &end)));
     graces.place_before(&mut out, tick, previous);
     // Nothing on either side to take time from
     let left = graces.items.len() as u64 * GRACE_TICKS;
@@ -410,6 +413,7 @@ fn with_full_voices(score: &Score) -> Score {
     for voices in groups(&score.staves) {
         let first = score.staves[voices.start].clone();
         for voice in voices.skip(1) {
+            close_last(&mut score.staves[voice].items);
             fill_up(&mut score.staves[voice], &first, first.items.len());
         }
     }
@@ -421,7 +425,7 @@ pub fn build_timeline(written: &Score) -> Timeline {
     let mut staves: Vec<StaffPerformance> = Vec::with_capacity(score.staves.len());
     for (i, (staff, endings)) in score.staves.iter().zip(endings_to_follow(&score.staves)).enumerate() {
         // A voice without dynamics of its own goes by those of the first one.
-        let has_own = staff.items.iter().any(|i| matches!(i, StaffItem::Dynamic(_)));
+        let has_own = staff.items.iter().any(is_level) || !hairpins(&staff.items).is_empty();
         let first = group(&score.staves, i).start;
         let levels = (first < i && !has_own).then(|| staves[first].levels.clone());
         staves.push(perform_staff(i, staff, score, &endings, levels.as_deref()));

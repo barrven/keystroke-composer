@@ -3,7 +3,8 @@ use std::fmt::Write;
 
 use super::{
     AccidentalState, AppExtras, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
-    HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
+    AFTER_VOICES_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS, REPEAT_START_INSTRUCTION,
+    SLUR_INSTRUCTION, VOICE_INSTRUCTIONS,
 };
 use crate::beaming::beamed_items;
 use crate::endings::{ending_spans, EndingSpan};
@@ -12,6 +13,7 @@ use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem,
 };
+use crate::voices::{groups, placements, Placement};
 
 /// Divisions per quarter note. 192 represents every `Duration` exactly, down to a
 /// double-dotted 64th triplet.
@@ -28,12 +30,13 @@ pub fn export_musicxml(score: &Score) -> String {
     x.open("score-partwise version=\"4.0\"");
     write_header(&mut x, score);
 
-    let parts: Vec<Vec<Measure>> = score.staves.iter().map(|s| split_measures(&s.items)).collect();
-    let measure_count = parts.iter().map(Vec::len).max().unwrap_or(0);
-    for (i, (staff, measures)) in score.staves.iter().zip(&parts).enumerate() {
+    let parts: Vec<Vec<PartWriter>> =
+        groups(&score.staves).into_iter().map(|range| part_writers(&score.staves[range])).collect();
+    let measure_count = parts.iter().flatten().map(|w| w.measures.len()).max().unwrap_or(0);
+    for (i, voices) in parts.into_iter().enumerate() {
         x.open(&format!("part id=\"P{}\"", i + 1));
         let base_bpm = (i == 0).then_some(score.tempo_map.base_bpm);
-        PartWriter::new(staff).write(&mut x, measures, measure_count, base_bpm);
+        write_part(&mut x, voices, measure_count, base_bpm);
         x.close("part");
     }
     x.close("score-partwise");
@@ -74,7 +77,8 @@ fn write_header(x: &mut Xml, score: &Score) {
     x.close("identification");
 
     x.open("part-list");
-    for (i, staff) in score.staves.iter().enumerate() {
+    for (i, voices) in groups(&score.staves).into_iter().enumerate() {
+        let staff = &score.staves[voices.start];
         let n = i + 1;
         let patch = &staff.instrument;
         x.open(&format!("score-part id=\"P{n}\""));
@@ -96,7 +100,7 @@ fn write_header(x: &mut Xml, score: &Score) {
 }
 
 /// One bar of a staff. `closing` is `None` when the staff ends without a barline.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Measure<'a> {
     /// Index of the first item within the staff.
     start: usize,
@@ -163,11 +167,20 @@ struct Marks {
     beams: [Option<&'static str>; 4],
 }
 
+/// Writes one voice of a part. The first voice also writes everything the voices share.
 struct PartWriter<'a> {
     staff: &'a Staff,
+    measures: Vec<Measure<'a>>,
+    /// MusicXML voice number, counted from 1.
+    number: usize,
+    placements: Vec<Placement>,
+    /// How many barlines the first voice of the staff has. It writes those for every voice.
+    first_barlines: usize,
     clef: ClefType,
     /// Length of a full bar, in divisions.
     bar_length: u32,
+    /// How far into the measure the voice has been written, in divisions.
+    position: u32,
     accidentals: AccidentalState,
     slurring: bool,
     /// Verses whose last syllable ended in a hyphen.
@@ -177,80 +190,125 @@ struct PartWriter<'a> {
     endings: HashMap<usize, EndingSpan>,
 }
 
-impl<'a> PartWriter<'a> {
-    fn new(staff: &'a Staff) -> Self {
-        Self {
+fn part_writers(voices: &[Staff]) -> Vec<PartWriter<'_>> {
+    let is_barline = |i: &&StaffItem| matches!(i, StaffItem::Barline(_));
+    let first_barlines = voices[0].items.iter().filter(is_barline).count();
+    let voices = voices.iter().zip(placements(voices)).enumerate();
+    voices
+        .map(|(i, (staff, placements))| PartWriter {
             staff,
+            measures: split_measures(&staff.items),
+            number: i + 1,
+            placements,
+            first_barlines,
             clef: ClefType::Treble,
             bar_length: 4 * DIVISIONS,
+            position: 0,
             accidentals: AccidentalState::default(),
             slurring: false,
             open_words: Vec::new(),
             beams: beam_marks(staff),
             endings: ending_spans(&staff.items).into_iter().map(|s| (s.end, s)).collect(),
-        }
-    }
+        })
+        .collect()
+}
 
-    fn write(mut self, x: &mut Xml, measures: &[Measure], count: usize, base_bpm: Option<u16>) {
-        for (i, measure) in measures.iter().enumerate() {
-            x.open(&format!("measure number=\"{}\"", i + 1));
-            if measure.closing.is_none() {
-                x.app_instruction("open");
-            }
-            self.write_measure(x, measure, i == 0, base_bpm.filter(|_| i == 0));
-            x.close("measure");
-        }
-        for i in measures.len()..count {
-            x.open(&format!("measure number=\"{}\"", i + 1));
+/// Writes the measures of a part: the first voice of each, then the others from the same start.
+fn write_part(x: &mut Xml, mut voices: Vec<PartWriter>, count: usize, base_bpm: Option<u16>) {
+    for i in 0..count {
+        x.open(&format!("measure number=\"{}\"", i + 1));
+        let (first, others) = voices.split_at_mut(1);
+        let first = &mut first[0];
+        first.position = 0;
+        if i < first.measures.len() {
+            first.write_measure(x, i, base_bpm.filter(|_| i == 0));
+        } else {
             x.app_instruction("pad");
-            self.write_full_bar_rest(x);
-            x.close("measure");
+            first.write_full_bar_rest(x);
         }
+
+        let mut written = first.position;
+        let mut has_others = false;
+        for voice in others.iter_mut().filter(|v| i < v.measures.len()) {
+            if written > 0 {
+                x.open("backup");
+                x.leaf("duration", &written.to_string());
+                x.close("backup");
+            }
+            let names = VOICE_INSTRUCTIONS.iter();
+            if let Some((_, name)) = names.clone().find(|(v, _)| *v == voice.staff.voice) {
+                x.app_instruction(name);
+            }
+            voice.position = 0;
+            voice.write_measure(x, i, None);
+            voice.write_closing(x, i);
+            written = voice.position;
+            has_others = true;
+        }
+        if i < first.measures.len() {
+            if has_others {
+                x.app_instruction(AFTER_VOICES_INSTRUCTION);
+            }
+            first.write_closing(x, i);
+        }
+        x.close("measure");
+    }
+}
+
+impl PartWriter<'_> {
+    fn is_first(&self) -> bool {
+        self.number == 1
     }
 
-    fn write_measure(
-        &mut self,
-        x: &mut Xml,
-        measure: &Measure,
-        first: bool,
-        base_bpm: Option<u16>,
-    ) {
-        self.accidentals.start_bar();
-        let marks = self.marks(measure);
-        let mut rest = measure.items.as_slice();
-        let mut index = 0;
+    /// Whether the first voice writes the barline that this voice has at `item`.
+    fn is_shared_barline(&self, item: usize) -> bool {
+        let before = self.staff.items[..item].iter();
+        !self.is_first()
+            && before.filter(|i| matches!(i, StaffItem::Barline(_))).count() < self.first_barlines
+    }
 
-        if first {
-            let n = self.write_attributes(x, rest, true);
-            rest = &rest[n..];
-            index += n;
+    /// Writes everything in a measure but its closing barline.
+    fn write_measure(&mut self, x: &mut Xml, number: usize, base_bpm: Option<u16>) {
+        let Measure { start, items, closing } = self.measures[number].clone();
+        if closing.is_none() {
+            x.app_instruction("open");
+        }
+        self.accidentals.start_bar();
+        let marks = self.marks(start, &items);
+        let mut index = 0;
+        if number == 0 {
+            index += self.write_attributes(x, &items, true);
             if let Some(bpm) = base_bpm {
                 x.empty(&format!("sound tempo=\"{bpm}\""));
             }
         }
-        while let Some(item) = rest.first() {
-            let used = match item {
+        while let Some(item) = items.get(index) {
+            index += match item {
                 StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
-                    self.write_attributes(x, rest, false)
+                    self.write_attributes(x, &items[index..], false)
                 }
                 _ => {
-                    self.write_item(x, item, marks[index]);
+                    self.write_item(x, item, start + index, marks[index]);
                     1
                 }
             };
-            rest = &rest[used..];
-            index += used;
         }
-        if !measure.items.iter().any(|i| is_timed(i)) {
+        if self.is_first() && !items.iter().any(|i| is_timed(i)) {
             x.app_instruction("filler");
             self.write_full_bar_rest(x);
         }
-        let style = match measure.closing {
+    }
+
+    fn write_closing(&self, x: &mut Xml, number: usize) {
+        let measure = &self.measures[number];
+        let end = measure.start + measure.items.len();
+        let closing = measure.closing.filter(|_| !self.is_shared_barline(end));
+        let style = match closing {
             Some(BarlineType::Double) => Some("light-light"),
             Some(BarlineType::Final) | Some(BarlineType::RepeatEnd) => Some("light-heavy"),
             _ => None,
         };
-        let ending = self.endings.get(&(measure.start + measure.items.len()));
+        let ending = self.endings.get(&end);
         if style.is_some() || ending.is_some() {
             x.open("barline location=\"right\"");
             if let Some(style) = style {
@@ -261,7 +319,7 @@ impl<'a> PartWriter<'a> {
                 let numbers = ending.passes.list();
                 x.empty(&format!("ending number=\"{numbers}\" type=\"{kind}\""));
             }
-            if measure.closing == Some(BarlineType::RepeatEnd) {
+            if closing == Some(BarlineType::RepeatEnd) {
                 x.empty("repeat direction=\"backward\"");
             }
             x.close("barline");
@@ -269,7 +327,7 @@ impl<'a> PartWriter<'a> {
     }
 
     /// Writes the leading run of clef, key and time items as one `<attributes>` element and
-    /// returns how many items it used. The reader restores them in clef, key, time order, so an
+    /// returns how many items it used. Only the first voice puts them in the file. The reader restores them in clef, key, time order, so an
     /// item that breaks that order is left for another `<attributes>`.
     fn write_attributes(&mut self, x: &mut Xml, items: &[&StaffItem], first: bool) -> usize {
         let (mut clef, mut key, mut time) = (None, None, None);
@@ -288,27 +346,34 @@ impl<'a> PartWriter<'a> {
             }
             used += 1;
         }
+        if let Some(fifths) = key {
+            self.accidentals.fifths = fifths;
+        }
+        if let Some((beats, beat_type)) = time {
+            self.bar_length =
+                (4 * DIVISIONS * beats as u32 / (beat_type as u32).max(1)).max(1);
+        }
+        self.clef = clef.unwrap_or(self.clef);
+        if !self.is_first() {
+            return used;
+        }
 
         x.open("attributes");
         if first {
             x.leaf("divisions", &DIVISIONS.to_string());
         }
         if let Some(fifths) = key {
-            self.accidentals.fifths = fifths;
             x.open("key");
             x.leaf("fifths", &fifths.to_string());
             x.close("key");
         }
         if let Some((beats, beat_type)) = time {
-            self.bar_length =
-                (4 * DIVISIONS * beats as u32 / (beat_type as u32).max(1)).max(1);
             x.open("time");
             x.leaf("beats", &beats.to_string());
             x.leaf("beat-type", &beat_type.to_string());
             x.close("time");
         }
         if let Some(clef) = clef {
-            self.clef = clef;
             let (sign, line) = match clef {
                 ClefType::Treble => ("G", Some("2")),
                 ClefType::Bass => ("F", Some("4")),
@@ -340,8 +405,12 @@ impl<'a> PartWriter<'a> {
         used
     }
 
-    fn write_item(&mut self, x: &mut Xml, item: &StaffItem, marks: Marks) {
+    fn write_item(&mut self, x: &mut Xml, item: &StaffItem, index: usize, marks: Marks) {
+        let placement = self.placements[index];
         match item {
+            StaffItem::Barline(_) if self.is_shared_barline(index) => {
+                x.app_instruction(REPEAT_START_INSTRUCTION);
+            }
             StaffItem::Barline(_) => {
                 // Only `RepeatStart` is left inside a measure; see `split_measures`.
                 x.open("barline location=\"left\"");
@@ -349,19 +418,21 @@ impl<'a> PartWriter<'a> {
                 x.empty("repeat direction=\"forward\"");
                 x.close("barline");
             }
-            StaffItem::Note(note) => self.write_notes(x, std::slice::from_ref(note), marks),
-            StaffItem::Chord(notes) => self.write_notes(x, notes, marks),
+            StaffItem::Note(note) => self.write_notes(x, std::slice::from_ref(note), placement, marks),
+            StaffItem::Chord(notes) => self.write_notes(x, notes, placement, marks),
             StaffItem::Rest(duration) => {
-                x.open("note");
+                // Rests that only fill up a voice would clutter the staff in other programs.
+                x.open(if placement.filler { "note print-object=\"no\"" } else { "note" });
                 x.empty("rest");
                 x.leaf("duration", &divisions(*duration).to_string());
-                x.leaf("voice", "1");
-                write_note_type(x, *duration, None);
+                self.position += divisions(*duration);
+                x.leaf("voice", &self.number.to_string());
+                write_note_type(x, *duration, None, None);
                 write_notations(x, marks, None);
                 x.close("note");
                 self.accidentals.finish_event(false);
             }
-            StaffItem::Dynamic(mark) => write_dynamic(x, *mark),
+            StaffItem::Dynamic(mark) => self.write_dynamic(x, *mark),
             StaffItem::Tempo(bpm) => {
                 x.open("direction placement=\"above\"");
                 x.open("direction-type");
@@ -370,6 +441,7 @@ impl<'a> PartWriter<'a> {
                 x.leaf("per-minute", &bpm.to_string());
                 x.close("metronome");
                 x.close("direction-type");
+                self.write_direction_voice(x);
                 x.empty(&format!("sound tempo=\"{bpm}\""));
                 x.close("direction");
             }
@@ -378,6 +450,7 @@ impl<'a> PartWriter<'a> {
                 x.open("direction-type");
                 x.leaf("words xml:space=\"preserve\"", text);
                 x.close("direction-type");
+                self.write_direction_voice(x);
                 x.close("direction");
             }
             StaffItem::Ending(passes) => {
@@ -394,12 +467,28 @@ impl<'a> PartWriter<'a> {
         }
     }
 
-    fn write_notes(&mut self, x: &mut Xml, notes: &[NoteEvent], marks: Marks) {
+    /// Directions without a voice belong to the first one.
+    fn write_direction_voice(&self, x: &mut Xml) {
+        if !self.is_first() {
+            x.leaf("voice", &self.number.to_string());
+        }
+    }
+
+    fn write_notes(
+        &mut self,
+        x: &mut Xml,
+        notes: &[NoteEvent],
+        placement: Placement,
+        marks: Marks,
+    ) {
         // A chord advances by its first note's duration, and the others may not be longer.
         let grace = notes.first().is_some_and(|n| n.grace);
         let mut lyrics = notes.iter().map(|n| &n.lyrics).find(|l| !l.is_empty());
         let mut notes: Vec<&NoteEvent> = notes.iter().collect();
         notes.sort_by_key(|n| std::cmp::Reverse(divisions(n.duration)));
+        if !grace {
+            self.position += notes.first().map_or(0, |n| divisions(n.duration));
+        }
 
         for (i, note) in notes.into_iter().enumerate() {
             let step = self.clef.center_diatonic_step() + note.pos;
@@ -444,8 +533,8 @@ impl<'a> PartWriter<'a> {
             if note.tie {
                 x.empty("tie type=\"start\"");
             }
-            x.leaf("voice", "1");
-            write_note_type(x, note.duration, note.accidental);
+            x.leaf("voice", &self.number.to_string());
+            write_note_type(x, note.duration, note.accidental, placement.stem_up);
             let marks = if i == 0 { marks } else { Marks::default() };
             for (level, value) in marks.beams.iter().enumerate() {
                 if let Some(value) = value {
@@ -459,6 +548,37 @@ impl<'a> PartWriter<'a> {
             x.close("note");
         }
         self.accidentals.finish_event(grace);
+    }
+
+    fn write_dynamic(&self, x: &mut Xml, mark: DynamicMarking) {
+        let (name, wedge) = match mark {
+            DynamicMarking::Ppp => ("ppp", false),
+            DynamicMarking::Pp => ("pp", false),
+            DynamicMarking::P => ("p", false),
+            DynamicMarking::Mp => ("mp", false),
+            DynamicMarking::Mf => ("mf", false),
+            DynamicMarking::F => ("f", false),
+            DynamicMarking::Ff => ("ff", false),
+            DynamicMarking::Fff => ("fff", false),
+            DynamicMarking::CrescendoStart => ("crescendo", true),
+            DynamicMarking::DiminuendoStart => ("diminuendo", true),
+            DynamicMarking::CrescendoEnd | DynamicMarking::DiminuendoEnd => ("stop", true),
+        };
+        x.open("direction placement=\"below\"");
+        if let Some((_, name)) = HAIRPIN_END_INSTRUCTIONS.iter().find(|(end, _)| *end == mark) {
+            x.app_instruction(name);
+        }
+        x.open("direction-type");
+        if wedge {
+            x.empty(&format!("wedge type=\"{name}\""));
+        } else {
+            x.open("dynamics");
+            x.empty(name);
+            x.close("dynamics");
+        }
+        x.close("direction-type");
+        self.write_direction_voice(x);
+        x.close("direction");
     }
 
     fn write_lyric(&mut self, x: &mut Xml, lyric: &Lyric) {
@@ -481,20 +601,20 @@ impl<'a> PartWriter<'a> {
         x.close("lyric");
     }
 
-    fn write_full_bar_rest(&self, x: &mut Xml) {
+    fn write_full_bar_rest(&mut self, x: &mut Xml) {
+        self.position += self.bar_length;
         x.open("note");
         x.empty("rest measure=\"yes\"");
         x.leaf("duration", &self.bar_length.to_string());
-        x.leaf("voice", "1");
+        x.leaf("voice", &self.number.to_string());
         x.close("note");
     }
 
     /// Works out slur, beam and triplet-bracket marks for each item of a measure.
-    fn marks(&mut self, measure: &Measure) -> Vec<Marks> {
-        let items = &measure.items;
+    fn marks(&mut self, start: usize, items: &[&StaffItem]) -> Vec<Marks> {
         let mut marks = vec![Marks::default(); items.len()];
         for (i, mark) in marks.iter_mut().enumerate() {
-            mark.beams = self.beams.get(&(measure.start + i)).copied().unwrap_or_default();
+            mark.beams = self.beams.get(&(start + i)).copied().unwrap_or_default();
         }
 
         // The AST flags every slurred-to-the-next note; MusicXML wants one start and one stop.
@@ -569,7 +689,13 @@ fn beam_marks(staff: &Staff) -> HashMap<usize, [Option<&'static str>; 4]> {
     marks
 }
 
-fn write_note_type(x: &mut Xml, duration: Duration, accidental: Option<Accidental>) {
+/// Also writes which way the stem points, where that isn't left to the pitch.
+fn write_note_type(
+    x: &mut Xml,
+    duration: Duration,
+    accidental: Option<Accidental>,
+    stem_up: Option<bool>,
+) {
     x.leaf(
         "type",
         match duration.base {
@@ -602,6 +728,9 @@ fn write_note_type(x: &mut Xml, duration: Duration, accidental: Option<Accidenta
         x.leaf("actual-notes", "3");
         x.leaf("normal-notes", "2");
         x.close("time-modification");
+    }
+    if let Some(up) = stem_up {
+        x.leaf("stem", if up { "up" } else { "down" });
     }
 }
 
@@ -654,36 +783,6 @@ fn write_notations(x: &mut Xml, marks: Marks, note: Option<(&NoteEvent, bool)>) 
         x.close("articulations");
     }
     x.close("notations");
-}
-
-fn write_dynamic(x: &mut Xml, mark: DynamicMarking) {
-    let (name, wedge) = match mark {
-        DynamicMarking::Ppp => ("ppp", false),
-        DynamicMarking::Pp => ("pp", false),
-        DynamicMarking::P => ("p", false),
-        DynamicMarking::Mp => ("mp", false),
-        DynamicMarking::Mf => ("mf", false),
-        DynamicMarking::F => ("f", false),
-        DynamicMarking::Ff => ("ff", false),
-        DynamicMarking::Fff => ("fff", false),
-        DynamicMarking::CrescendoStart => ("crescendo", true),
-        DynamicMarking::DiminuendoStart => ("diminuendo", true),
-        DynamicMarking::CrescendoEnd | DynamicMarking::DiminuendoEnd => ("stop", true),
-    };
-    x.open("direction placement=\"below\"");
-    if let Some((_, name)) = HAIRPIN_END_INSTRUCTIONS.iter().find(|(end, _)| *end == mark) {
-        x.app_instruction(name);
-    }
-    x.open("direction-type");
-    if wedge {
-        x.empty(&format!("wedge type=\"{name}\""));
-    } else {
-        x.open("dynamics");
-        x.empty(name);
-        x.close("dynamics");
-    }
-    x.close("direction-type");
-    x.close("direction");
 }
 
 fn divisions(duration: Duration) -> u32 {

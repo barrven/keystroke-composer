@@ -1,7 +1,7 @@
 use std::io::Write;
 
 use super::*;
-use crate::model::{BarlineType, ClefType, Duration, DurationBase, DynamicMarking, StaffItem};
+use crate::model::{BarlineType, ClefType, Duration, DurationBase, DynamicMarking, StaffItem, Voice};
 
 const SONG: &str = r#"!NoteWorthyComposer(2.75)
 |SongInfo|Title:"Test \"One\""|Author:"Someone"|Lyricist:""|Copyright1:"(c) Someone"|Copyright2:""|Comments:""
@@ -321,4 +321,43 @@ fn samples() {
         }
     }
     assert_eq!(failures, 0);
+}
+
+fn layered_song(second: &str) -> NwcImport {
+    let staff = |name: &str, layer: &str, items: &str| {
+        format!(
+            "|AddStaff|Name:\"{name}\"\n|StaffProperties|EndingBar:Single|Lines:5{layer}\n\
+             |Clef|Type:Treble\n|Key|Signature:F#\n|TimeSig|Signature:2/4\n{items}\n"
+        )
+    };
+    let text = format!(
+        "!NoteWorthyComposer(2.75)\n{}{}{}!NoteWorthyComposer-End\n",
+        staff("Low", "|WithNextStaff:Layer", "|Note|Dur:Half|Pos:-4|Opts:Stem=Down"),
+        staff("High", "", "|Note|Dur:4th|Pos:3|Opts:Stem=Up\n|Note|Dur:4th|Pos:4|Opts:Stem=Up")
+            .replace("|Key|Signature:F#", second),
+        staff("Other", "", "|Rest|Dur:Whole"),
+    );
+    import_nwc(text.as_bytes()).unwrap()
+}
+
+#[test]
+fn layered_staves_become_voices() {
+    let score = layered_song("|Key|Signature:F#").score;
+    let staves: Vec<_> = score.staves.iter().map(|s| (s.name.as_str(), s.voice)).collect();
+    // Stems point up in the first voice.
+    assert_eq!(staves, [("Low", Voice::Top), ("Low", Voice::Bottom), ("Other", Voice::Top)]);
+    assert_eq!(score.staves[0].items[3].notes()[0].pos, 3);
+    assert_eq!(score.staves[1].items[3].notes()[0].pos, -4);
+
+    let mut again = import_nwc(export_nwctxt(&score).text.as_bytes()).unwrap().score;
+    // The export writes the tempo down.
+    assert_eq!(again.staves[0].items.remove(3), StaffItem::Tempo(120));
+    assert_eq!(again.staves, score.staves);
+}
+
+#[test]
+fn layered_staves_in_different_keys_stay_apart() {
+    let import = layered_song("|Key|Signature:Bb");
+    assert!(import.score.staves.iter().all(|s| s.voice == Voice::Top));
+    assert!(import.unsupported.iter().any(|u| u.contains("layered staves")));
 }

@@ -22,7 +22,7 @@ pub(crate) const MIN_CURSOR_POS: i32 = -12;
 pub(crate) const MAX_CURSOR_POS: i32 = 12;
 
 /// Persistent editor cursor anchored to a staff, item insertion index, and diatonic pitch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cursor {
     pub staff_index: usize,
     pub item_index: usize,
