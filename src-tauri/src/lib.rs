@@ -19,6 +19,7 @@ pub mod pagination;
 pub mod parts;
 pub mod pdf;
 pub mod playback;
+pub mod selected_notes;
 pub mod score_setup;
 pub mod selection;
 pub mod signatures;
@@ -78,7 +79,7 @@ impl AppState {
     fn staves_rearranged(&self, editor: &EditorState, before: &[u32]) -> Result<(), String> {
         let mut mixer = self.mixer.lock().map_err(|_| "Mixer state mutex poisoned")?;
         mixer.follow(before, editor.staff_ids());
-        self.audio.set_silent(mixer.silent_staves(editor.score.staves.len()));
+        self.audio.set_silent(mixer.silent_staves(&editor.score.staves));
         self.audio.prepare(channel_setups(&editor.score));
         Ok(())
     }
@@ -108,7 +109,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    if cmd.edits_music() {
+    if cmd.edits_music() || editor.changes_selected_notes(&cmd) {
         // What is playing no longer matches the page.
         state.audio.stop();
     }
@@ -122,7 +123,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         EditorCommand::SetInstrument { staff_index, .. } => {
             let setups = channel_setups(&editor.score);
             if mixer::has_own_channels(&editor.score) {
-                if let Some(setup) = setups.get(staff_index) {
+                for setup in setups.iter().take(voices::group(&editor.score.staves, staff_index).end).skip(staff_index) {
                     state.audio.set_channel(*setup);
                 }
             } else {
@@ -266,7 +267,8 @@ fn staff_or_current(state: &AppState, staff_index: Option<usize>) -> Result<usiz
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned")?;
-    Ok(staff_index.unwrap_or(editor.cursor.staff_index))
+    let staff = staff_index.unwrap_or(editor.cursor.staff_index);
+    Ok(voices::group(&editor.score.staves, staff).start)
 }
 
 fn update_mixer(
@@ -280,7 +282,7 @@ fn update_mixer(
     let mut mixer = state.mixer.lock().map_err(|_| "Mixer state mutex poisoned")?;
     change(&mut mixer);
     let staves = &editor.score.staves;
-    state.audio.set_silent(mixer.silent_staves(staves.len()));
+    state.audio.set_silent(mixer.silent_staves(staves));
     Ok(mixer.staves(staves))
 }
 

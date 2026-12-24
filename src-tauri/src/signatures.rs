@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::item_ticks;
 use crate::editor::Cursor;
 use crate::model::{active_clef_at, Accidental, ClefType, Score, Staff, StaffItem};
+use crate::voices::shares_staff;
 
 const DEFAULT_KEY: i8 = 0;
 const DEFAULT_TIME: (u8, u8) = (4, 4);
@@ -296,7 +297,8 @@ fn set_in_bar(
 
     let mut skipped = Vec::new();
     for index in 0..score.staves.len() {
-        if index != cursor.staff_index && !target.all_staves {
+        // The other voices of a staff take its signatures over; see `voices::sync`.
+        if index != cursor.staff_index && (!target.all_staves || shares_staff(&score.staves, index)) {
             continue;
         }
         let staff = &score.staves[index];

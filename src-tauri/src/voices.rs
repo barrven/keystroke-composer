@@ -120,6 +120,21 @@ fn advance(place: &mut (usize, u32), item: &StaffItem) {
     }
 }
 
+/// The place of the cursor in the first voice of its staff, or the start of that voice. `None`
+/// when it ends before the cursor's bar.
+pub fn on_first(staves: &[Staff], cursor: Cursor, at_start: bool) -> Option<Cursor> {
+    let staff_index = group(staves, cursor.staff_index).start;
+    let items = &staves[staff_index].items;
+    let place = Place::of(&staves[cursor.staff_index].items, cursor.item_index);
+    let bars = items.iter().filter(|i| matches!(i, StaffItem::Barline(_))).count();
+    let item_index = match at_start {
+        true => 0,
+        false if place.bar > bars => return None,
+        false => place.find(items),
+    };
+    Some(Cursor { staff_index, item_index, ..cursor })
+}
+
 /// Moves the cursor to another voice of its staff, at the same place in the music. A voice that
 /// isn't there yet is added, and one that ends before the cursor's bar gets rests up to it. A
 /// voice left without any notes is taken out. `ids` changes with the entries of the score.
@@ -189,6 +204,27 @@ fn remove_entry(score: &mut Score, ids: &mut Vec<u32>, index: usize) {
         change.staff_index -= usize::from(change.staff_index > index);
         keep
     });
+}
+
+/// Adds the barline to a voice that ends in a full bar, before something is entered there. The
+/// first voice shows that barline already, so a missing one would be hard to see.
+pub(crate) fn close_full_bar(score: &mut Score, cursor: &mut Cursor) {
+    let first = group(&score.staves, cursor.staff_index).start;
+    let items = &score.staves[cursor.staff_index].items;
+    if first == cursor.staff_index || cursor.item_index < items.len() {
+        return;
+    }
+    let place = Place::of(items, items.len());
+    let (numerator, denominator) = last_time(items).unwrap_or((4, 4));
+    let mut barlines =
+        score.staves[first].items.iter().filter(|i| matches!(i, StaffItem::Barline(_)));
+    if place.tick == Meter::new(numerator, denominator).measure {
+        if let Some(barline) = barlines.nth(place.bar).cloned() {
+            score.staves[cursor.staff_index].items.push(barline);
+            sync(score, cursor); // signatures at the start of the new bar
+            cursor.item_index = score.staves[cursor.staff_index].items.len();
+        }
+    }
 }
 
 /// Takes away as much of the rests at `at` as something that lasts `ticks` would push out of the
@@ -472,7 +508,8 @@ mod tests {
         let before = sounding(&ed);
         // The first voice doesn't reach the second bar yet, so nothing can be set there.
         run(&mut ed, &[set(SignatureChange::Key(2))]);
-        assert_eq!(ed.score.staves[1].items.iter().filter(|i| is_shared_sign(i)).count(), 3);
+        assert!(ed.notice.is_some());
+        assert_eq!(sounding(&ed), before);
         run(&mut ed, &[JumpStaffStart, set(SignatureChange::Clef(ClefType::Bass)), CycleBarline]);
         assert_eq!(ed.cursor.staff_index, 1);
         assert_eq!(sounding(&ed), before);
@@ -551,6 +588,23 @@ mod tests {
         // Where there is no note, the voice stays.
         run(&mut ed, &[EditorCommand::PointAt { x: cursor_x, y: high, extend: false }]);
         assert_eq!(ed.cursor.staff_index, 1);
+    }
+
+    #[test]
+    fn a_full_bar_is_closed_like_in_the_first_voice() {
+        use EditorCommand::*;
+        let mut ed = two_voices();
+        run(&mut ed, &[InsertNote]);
+        let is_barline = |i: &&StaffItem| matches!(i, StaffItem::Barline(_));
+        let count = |ed: &EditorState| ed.score.staves[1].items.iter().filter(is_barline).count();
+        assert_eq!(count(&ed), 0); // the first voice has none either
+        run(&mut ed, &[Undo, select(Voice::Top), InsertBarline, select(Voice::Bottom)]);
+        assert_eq!(count(&ed), 1); // filled up to the cursor's bar
+        run(&mut ed, &[DeleteBefore, InsertNote]);
+        assert_eq!(count(&ed), 1);
+        assert_eq!(crate::spacing::miscounted_bars(&ed.score.staves[1]), []);
+        run(&mut ed, &[Undo]);
+        assert_eq!(count(&ed), 0);
     }
 
     #[test]

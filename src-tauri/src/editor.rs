@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::beaming::item_ticks;
 use crate::document::LoadedDocument;
 use crate::dynamics::{self, DynamicKey};
 use crate::endings::{self, EndingPasses};
@@ -8,11 +9,13 @@ use crate::lyric_entry::{self, LyricMove};
 use crate::mixer;
 use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BeamMode, ClefType, Duration,
-    DurationBase, NoteEvent, Score, StaffItem,
+    DurationBase, NoteEvent, Score, StaffItem, Voice,
 };
+use crate::selected_notes::Interval;
 use crate::score_setup::{self, SetupChange};
-use crate::selection::{music_start, Clip, Extent, Selection};
+use crate::selection::{music_start, staff_above, staff_below, Clip, Extent, Selection};
 use crate::signatures::{self, SignatureChange};
+use crate::voices;
 
 const MAX_UNDO_DEPTH: usize = 200;
 pub(crate) const MIN_CURSOR_POS: i32 = -12;
@@ -43,6 +46,9 @@ pub struct EntryState {
 pub struct StatusSnapshot {
     pub staff_index: usize,
     pub staff_name: String,
+    /// Voice with the cursor, and all voices on its staff.
+    pub voice: Voice,
+    pub voices: Vec<Voice>,
     pub clef: ClefType,
     pub bar_number: usize,
     pub item_index: usize,
@@ -93,6 +99,8 @@ pub enum EditorCommand {
     JumpStaffEnd,
     StaffUp,
     StaffDown,
+    /// Goes to a voice of the staff with the cursor, adding it when it isn't there.
+    SelectVoice { voice: Voice },
     /// Moves the cursor like the plain movements do, and selects what it passes.
     Extend { to: Extent },
     SelectAll,
@@ -105,6 +113,8 @@ pub enum EditorCommand {
     Cut,
     /// Inserts what was copied at the cursor, or in place of the selection.
     Paste,
+    /// Moves the selected notes. Several commands below change them too; see `selected_notes.rs`.
+    Transpose { by: Interval },
     InsertNote,
     AddChordNote,
     InsertRest,
@@ -165,6 +175,7 @@ impl EditorCommand {
         matches!(
             self,
             EditorCommand::InsertNote
+                | EditorCommand::SelectVoice { .. }
                 | EditorCommand::AddChordNote
                 | EditorCommand::InsertRest
                 | EditorCommand::InsertBarline
@@ -211,7 +222,7 @@ pub struct EditorState {
     pub(crate) notice: Option<String>,
     /// Tells the staves apart when they are rearranged, for what isn't part of the score.
     staff_ids: Vec<u32>,
-    next_staff_id: u32,
+    pub(crate) next_staff_id: u32,
     undo_stack: Vec<UndoSnapshot>,
     redo_stack: Vec<UndoSnapshot>,
 }
@@ -295,6 +306,11 @@ impl EditorState {
         &self.staff_ids
     }
 
+    pub(crate) fn set_staff_ids(&mut self, ids: Vec<u32>) {
+        self.next_staff_id = ids.iter().map(|id| id + 1).fold(self.next_staff_id, u32::max);
+        self.staff_ids = ids;
+    }
+
     pub fn status(&self) -> StatusSnapshot {
         let staff = &self.score.staves[self.cursor.staff_index];
         let clef = active_clef_at(staff, self.cursor.item_index);
@@ -310,9 +326,15 @@ impl EditorState {
             Some(a) => a.symbol().to_string(),
             None => String::new(),
         };
+        let voice_at = |i| match voices::shares_staff(&self.score.staves, i) {
+            true => self.score.staves[i].voice,
+            false => Voice::Top,
+        };
         StatusSnapshot {
             staff_index: self.cursor.staff_index,
             staff_name: staff.name.clone(),
+            voice: voice_at(self.cursor.staff_index),
+            voices: voices::group(&self.score.staves, self.cursor.staff_index).map(voice_at).collect(),
             clef,
             bar_number,
             item_index: self.cursor.item_index,
@@ -347,6 +369,11 @@ impl EditorState {
     }
 
     pub fn apply(&mut self, cmd: EditorCommand) {
+        self.run(cmd);
+        voices::sync(&mut self.score, &mut self.cursor);
+    }
+
+    fn run(&mut self, cmd: EditorCommand) {
         self.notice = None;
         let about_lyrics = matches!(
             cmd,
@@ -410,20 +437,22 @@ impl EditorState {
                 self.cursor.item_index = self.score.staves[self.cursor.staff_index].items.len();
             }
             EditorCommand::StaffUp => {
-                if self.cursor.staff_index > 0 {
-                    self.cursor.staff_index -= 1;
+                if let Some(staff) = staff_above(&self.score.staves, self.cursor.staff_index) {
+                    self.cursor.staff_index = staff;
                     self.clamp_item_index();
                 }
             }
             EditorCommand::StaffDown => {
-                if self.cursor.staff_index + 1 < self.score.staves.len() {
-                    self.cursor.staff_index += 1;
+                if let Some(staff) = staff_below(&self.score.staves, self.cursor.staff_index) {
+                    self.cursor.staff_index = staff;
                     self.clamp_item_index();
                 }
             }
+            EditorCommand::SelectVoice { voice } => self.select_voice(voice),
             EditorCommand::InsertNote => {
                 self.push_undo();
                 let note = self.build_note_event();
+                self.make_room();
                 let staff = &mut self.score.staves[self.cursor.staff_index];
                 staff
                     .items
@@ -436,6 +465,9 @@ impl EditorState {
                 let mut new_note = self.build_note_event();
                 let target_idx = self.note_at_cursor();
                 self.push_undo();
+                if target_idx.is_none() {
+                    self.make_room();
+                }
                 let staff = &mut self.score.staves[self.cursor.staff_index];
                 if let Some(idx) = target_idx {
                     new_note.beam = staff.items[idx].beam_mode();
@@ -474,6 +506,7 @@ impl EditorState {
                 if self.entry.grace {
                     self.toggle_grace(); // a rest can't be a grace note
                 }
+                self.make_room();
                 let staff = &mut self.score.staves[self.cursor.staff_index];
                 staff
                     .items
@@ -491,7 +524,11 @@ impl EditorState {
             }
             EditorCommand::DeleteBefore => {
                 let items = &self.score.staves[self.cursor.staff_index].items;
-                let Some(idx) = hairpins::item_before(items, self.cursor.item_index) else {
+                let mut before = hairpins::item_before(items, self.cursor.item_index);
+                while let Some(sign) = before.filter(|&i| self.is_first_voices(i)) {
+                    before = hairpins::item_before(items, sign);
+                }
+                let Some(idx) = before else {
                     return;
                 };
                 self.push_undo();
@@ -503,7 +540,10 @@ impl EditorState {
             }
             EditorCommand::DeleteAt => {
                 let items = &self.score.staves[self.cursor.staff_index].items;
-                let idx = hairpins::skip_marks(items, self.cursor.item_index);
+                let mut idx = hairpins::skip_marks(items, self.cursor.item_index);
+                while self.is_first_voices(idx) {
+                    idx = hairpins::skip_marks(items, idx + 1);
+                }
                 if idx >= items.len() {
                     return;
                 }
@@ -674,7 +714,8 @@ impl EditorState {
             | EditorCommand::SelectArea { .. }
             | EditorCommand::Copy
             | EditorCommand::Cut
-            | EditorCommand::Paste => unreachable!("handled in selection.rs"),
+            | EditorCommand::Paste
+            | EditorCommand::Transpose { .. } => unreachable!("handled in selection.rs"),
         }
     }
 
@@ -743,7 +784,19 @@ impl EditorState {
     fn set_signature(&mut self, change: SignatureChange, target: signatures::Target) {
         let mut score = self.score.clone();
         let mut cursor = self.cursor;
+        let written_on_first = !matches!(change, SignatureChange::Tempo(_))
+            && voices::shares_staff(&score.staves, cursor.staff_index);
+        if written_on_first {
+            let Some(first) = voices::on_first(&score.staves, cursor, target.at_start) else {
+                self.notice = Some("Not changed: the top voice doesn't reach this bar yet".into());
+                return;
+            };
+            cursor = first;
+        }
         let skipped = signatures::apply(&mut score, &mut cursor, change, target);
+        if written_on_first {
+            cursor = self.cursor;
+        }
         if !skipped.is_empty() {
             self.notice = Some(format!(
                 "Not changed on {}, which doesn't reach this bar yet",
@@ -757,6 +810,49 @@ impl EditorState {
         self.score = score;
         self.cursor = cursor;
         self.dirty = true;
+    }
+
+    fn select_voice(&mut self, voice: Voice) {
+        let mut next = self.snapshot();
+        voices::select(
+            &mut next.score,
+            &mut next.cursor,
+            &mut next.staff_ids,
+            self.next_staff_id,
+            voice,
+        );
+        if next.score == self.score {
+            self.cursor = next.cursor;
+            return;
+        }
+        voices::sync(&mut next.score, &mut next.cursor);
+        // Leaving a voice nothing was entered in takes back the step that added it.
+        if self.undo_stack.last().is_some_and(|last| last.score == next.score) {
+            self.undo_stack.pop();
+        } else {
+            self.push_undo();
+        }
+        self.restore(next);
+        self.next_staff_id += 1;
+        self.dirty = true;
+    }
+
+    /// In a voice below the first one, lets what is about to be entered replace rests.
+    fn make_room(&mut self) {
+        voices::close_full_bar(&mut self.score, &mut self.cursor);
+        let Cursor { staff_index, item_index, .. } = self.cursor;
+        if !self.entry.grace && voices::shares_staff(&self.score.staves, staff_index) {
+            let ticks = item_ticks(&StaffItem::Rest(self.entry.duration));
+            voices::make_room(&mut self.score.staves[staff_index].items, item_index, ticks);
+        }
+    }
+
+    /// Whether the item at `index` belongs to the first voice of the staff, and can only be
+    /// changed there.
+    fn is_first_voices(&self, index: usize) -> bool {
+        let staff = self.cursor.staff_index;
+        let item = self.score.staves[staff].items.get(index);
+        voices::shares_staff(&self.score.staves, staff) && item.is_some_and(voices::is_shared_sign)
     }
 
     fn toggle_grace(&mut self) {

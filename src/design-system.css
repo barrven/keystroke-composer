@@ -386,13 +386,20 @@ body {
   outline-offset: -1px;
 }
 
-#beam-control .kc-readout-label {
+#beam-control .kc-readout-label,
+#voice-control .kc-readout-label {
   margin-bottom: 0;
+}
+
+/* A voice the staff doesn't have yet; choosing it adds it */
+.kc-voice.unused:not(:hover) {
+  opacity: 0.6;
 }
 
 /* Keep every toolbar control visible down to the minimum window width */
 @media (max-width: 1150px) {
-  #beam-control .kc-readout-label {
+  #beam-control .kc-readout-label,
+  #voice-control .kc-readout-label {
     display: none;
   }
 
@@ -830,6 +837,47 @@ button.kc-readout:focus-visible {
   height: 1px;
   margin: 5px 0;
   background: var(--kc-border);
+}
+
+.kc-menu-item:disabled {
+  opacity: 0.42;
+  background: transparent;
+  cursor: default;
+}
+
+/* ---------- Dialogs ---------- */
+.kc-dialog {
+  inset: 0;
+  margin: auto;
+  padding: 16px 18px;
+}
+.kc-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+.kc-dialog form {
+  display: grid;
+  gap: 14px;
+  min-width: 270px;
+}
+.kc-dialog h2 {
+  margin: 0;
+  font: 600 14px var(--kc-font-sans);
+}
+.kc-dialog select.kc-input {
+  width: auto;
+  flex: 1;
+}
+.kc-dialog-radio {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.kc-dialog-radio input {
+  accent-color: var(--kc-accent);
+}
+.kc-dialog-buttons {
+  justify-content: flex-end;
 }
 
 /* ---------- Print Panel ---------- */

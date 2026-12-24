@@ -15,6 +15,7 @@ use crate::model::{
     NoteEvent, Score, Staff, StaffItem,
 };
 use crate::playback::{duration_ticks, DYNAMIC_VELOCITIES};
+use crate::voices::{placements, shares_staff, Placement};
 
 const HEADER: &str = "!NoteWorthyComposer(2.75)";
 const FOOTER: &str = "!NoteWorthyComposer-End";
@@ -50,11 +51,12 @@ pub fn export_nwctxt(score: &Score) -> NwcExport {
     ));
 
     let channels = channels(&score.staves);
+    let placements = placements(&score.staves);
     let mut longer_repeats = 0;
     for (index, endings) in endings_to_follow(&score.staves).iter().enumerate() {
         let staff = &score.staves[index];
-        out.staff_header(staff, channels[index]);
-        out.items(score, index, endings);
+        out.staff_header(staff, channels[index], shares_staff(&score.staves, index + 1));
+        out.items(score, index, endings, &placements[index]);
         longer_repeats = longer_repeats.max(repeats_from_further_back(&staff.items));
     }
     out.line(FOOTER);
@@ -137,6 +139,9 @@ struct Context {
     stem: Option<&'static str>,
     hairpin: Option<&'static str>,
     lyric: Option<&'static str>,
+    /// How far a rest makes way for another voice.
+    rest_steps: i32,
+    hidden: bool,
 }
 
 impl Writer {
@@ -145,7 +150,8 @@ impl Writer {
         self.text.push_str("\r\n");
     }
 
-    fn staff_header(&mut self, staff: &Staff, channel: u8) {
+    /// `layered` staves share their lines with the next one.
+    fn staff_header(&mut self, staff: &Staff, channel: u8, layered: bool) {
         let name = quote(if staff.name.trim().is_empty() { "Staff" } else { &staff.name });
         self.line(&format!("|AddStaff|Name:{name}|Label:{name}|Group:\"Standard\""));
 
@@ -162,7 +168,8 @@ impl Writer {
         };
         self.line(&format!(
             "|StaffProperties|EndingBar:{ending_bar}|Visible:Y|BoundaryTop:{above}\
-             |BoundaryBottom:{below}|Lines:5|Color:Default"
+             |BoundaryBottom:{below}|Lines:5{}|Color:Default",
+            if layered { "|WithNextStaff:Layer" } else { "" },
         ));
         let patch = &staff.instrument;
         self.line(&format!(
@@ -199,9 +206,15 @@ impl Writer {
         }
     }
 
-    fn items(&mut self, score: &Score, index: usize, endings: &BTreeMap<usize, EndingPasses>) {
+    fn items(
+        &mut self,
+        score: &Score,
+        index: usize,
+        endings: &BTreeMap<usize, EndingPasses>,
+        placements: &[Placement],
+    ) {
         let staff = &score.staves[index];
-        let contexts = contexts(staff);
+        let contexts = contexts(staff, placements);
         let split_rests = lone_whole_rests(&staff.items);
         // The closing barline is a property of the staff.
         let end = match closing_barline(&staff.items) {
@@ -278,7 +291,16 @@ impl Writer {
             StaffItem::Note(_) | StaffItem::Chord(_) => self.notes(item.notes(), context),
             StaffItem::Rest(duration) => {
                 let dur = duration_text(*duration, context);
-                self.line(&format!("|Rest|Dur:{dur}{}", options(context)));
+                let mut options: Vec<String> = context.hairpin.iter().map(|h| h.to_string()).collect();
+                if context.rest_steps != 0 {
+                    options.push(format!("VertOffset={}", context.rest_steps));
+                }
+                let options = match options.is_empty() {
+                    true => String::new(),
+                    false => format!("|Opts:{}", options.join(",")),
+                };
+                let hidden = if context.hidden { "|Visibility:Never" } else { "" };
+                self.line(&format!("|Rest|Dur:{dur}{options}{hidden}"));
             }
             StaffItem::Dynamic(marking) => {
                 // Hairpins are a flag on each note under them
@@ -425,12 +447,12 @@ fn options(context: &Context) -> String {
     }
 }
 
-fn contexts(staff: &Staff) -> Vec<Context> {
+fn contexts(staff: &Staff, placements: &[Placement]) -> Vec<Context> {
     let items = &staff.items;
     let mut out = vec![Context::default(); items.len()];
 
     // Only the stem directions are used, and they don't depend on where the notes stand.
-    let stems = layout_beams(staff, 0..items.len(), &vec![0.0; items.len()], 0.0).stems;
+    let stems = layout_beams(staff, 0..items.len(), &vec![0.0; items.len()], placements, 0.0).stems;
     for group in beamed_items(staff) {
         for (n, &i) in group.iter().enumerate() {
             out[i].beam = Some(match n {
@@ -440,6 +462,14 @@ fn contexts(staff: &Staff) -> Vec<Context> {
             });
             out[i].stem = stems.get(&i).map(|s| if s.up { "Stem=Up" } else { "Stem=Down" });
         }
+    }
+
+    for (context, placement) in out.iter_mut().zip(placements) {
+        if let (None, Some(up)) = (context.stem, placement.stem_up) {
+            context.stem = Some(if up { "Stem=Up" } else { "Stem=Down" });
+        }
+        context.rest_steps = placement.rest_steps;
+        context.hidden = placement.filler;
     }
 
     mark_triplets(items, &mut out);

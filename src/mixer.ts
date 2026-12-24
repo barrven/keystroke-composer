@@ -23,6 +23,8 @@ export interface MixerPanel {
 }
 
 interface Row {
+  /** What the staff is called in commands: its first voice in the score. */
+  staffIndex: number;
   root: HTMLElement;
   name: HTMLElement;
   instrument: HTMLSelectElement;
@@ -68,8 +70,9 @@ export function createMixerPanel(host: MixerHost): MixerPanel {
     return btn;
   }
 
-  function createRow(index: number): Row {
+  function createRow(): Row {
     const row: Row = {
+      staffIndex: 0,
       root: document.createElement("div"),
       name: document.createElement("span"),
       instrument: instrumentPicker(),
@@ -84,12 +87,12 @@ export function createMixerPanel(host: MixerHost): MixerPanel {
     buttons.append(row.mute, row.solo);
     row.root.append(row.name, row.instrument, buttons);
 
-    row.mute.addEventListener("click", () => void toggleMute(index).then(show).catch(fail));
-    row.solo.addEventListener("click", () => void toggleSolo(index).then(show).catch(fail));
+    row.mute.addEventListener("click", () => void toggleMute(row.staffIndex).then(show).catch(fail));
+    row.solo.addEventListener("click", () => void toggleSolo(row.staffIndex).then(show).catch(fail));
     row.instrument.addEventListener("change", () => {
       const drums = row.instrument.value === DRUMS;
       const program = drums ? 0 : Number(row.instrument.value);
-      void applyCommand({ action: "SetInstrument", staff_index: index, program, drums })
+      void applyCommand({ action: "SetInstrument", staff_index: row.staffIndex, program, drums })
         .then(host.update)
         .catch(fail);
     });
@@ -104,12 +107,13 @@ export function createMixerPanel(host: MixerHost): MixerPanel {
     // Rows are reused, which keeps the keyboard focus where it is.
     while (rows.length > staves.length) rows.pop()!.root.remove();
     while (rows.length < staves.length) {
-      const row = createRow(rows.length);
+      const row = createRow();
       rows.push(row);
       list.append(row.root);
     }
     staves.forEach((staff, i) => {
       const row = rows[i];
+      row.staffIndex = staff.staff_index;
       row.name.textContent = staff.name;
       row.name.title = staff.name;
       row.root.setAttribute("aria-label", staff.name);
@@ -143,7 +147,7 @@ export function createMixerPanel(host: MixerHost): MixerPanel {
       void (which === "mute" ? toggleMute() : toggleSolo())
         .then((staves) => {
           show(staves);
-          const staff = staves[staffIndex];
+          const staff = staves.filter((s) => s.staff_index <= staffIndex).pop();
           if (!staff) return;
           const on = which === "mute" ? staff.muted : staff.solo;
           const label = which === "mute" ? "Mute" : "Solo";

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::hairpins::ROOM_UNDER_NOTES;
 use crate::layout::{head_center, DrawPrimitive, STAFF_GAP, STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{Staff, StaffItem};
+use crate::voices::groups;
 
 /// One syllable under a note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -91,16 +92,24 @@ pub struct StaffRows {
 impl StaffRows {
     pub fn new(staves: &[Staff]) -> Self {
         let mut rows = Self { tops: Vec::new(), lyrics: Vec::new(), end: 0.0 };
-        for (i, staff) in staves.iter().enumerate() {
+        let mut groups = groups(staves).into_iter().map(|range| &staves[range]).peekable();
+        while let Some(voices) = groups.next() {
             let top = rows.end;
-            let baseline = first_baseline(staff);
-            let verses = staff.items.iter().flat_map(|i| i.lyrics()).map(|l| l.verse + 1).max();
+            let baseline = voices.iter().map(first_baseline).fold(0.0, f32::max);
+            // The verses of one voice go below those of the voices before it.
+            let mut verses = 0;
+            for staff in voices {
+                rows.tops.push(top);
+                rows.lyrics.push(top + baseline + f32::from(verses) * VERSE_GAP);
+                verses += staff.items.iter().flat_map(|i| i.lyrics()).map(|l| l.verse + 1).max().unwrap_or(0);
+            }
+            let above_next = groups.peek().map_or(ROOM_ABOVE, |next| {
+                next.iter().map(room_above).fold(0.0, f32::max)
+            });
             let needed = match verses {
-                Some(n) => baseline + f32::from(n - 1) * VERSE_GAP + 5.0 + staves.get(i + 1).map_or(ROOM_ABOVE, room_above),
-                None => 0.0,
+                0 => 0.0,
+                n => baseline + f32::from(n - 1) * VERSE_GAP + 5.0 + above_next,
             };
-            rows.tops.push(top);
-            rows.lyrics.push(top + baseline);
             rows.end = top + needed.max(STAFF_GAP);
         }
         rows

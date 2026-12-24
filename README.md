@@ -43,6 +43,8 @@ keystroke-composer/
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
 │   ├── score-setup.ts           # Title, composer and staves panel
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
+│   ├── context-menu.ts          # Right-click menu of the score
+│   ├── transpose.ts             # Transpose dialog
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── viewport.ts              # Keeps the cursor in view
 │   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
@@ -62,6 +64,7 @@ keystroke-composer/
         ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and shape
         ├── score_setup.rs       # Title, composer, and adding, removing and moving staves
         ├── selection.rs         # Selecting, copying, cutting and pasting
+        ├── selected_notes.rs    # Transposing selected notes, and their durations and articulations
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
@@ -112,6 +115,9 @@ npm run tauri build
 | `Shift` + any of these | Select while moving; `Shift+Up/Down` also takes in the next staff |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
+| `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave) |
+| `Alt+Up` / `Alt+Down` | Move the selected notes a half step |
+| `Ctrl+T` | Transpose the selection by any amount |
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration |
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
 | `Space` | Insert rest of selected duration |
@@ -164,6 +170,16 @@ Drag over notes to select them, on one staff or several, or hold `Shift` with th
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.
 - Notes keep their pitch when pasted under another clef. The first clef, key and time signature of a staff are never selected.
 - What you copied can also be pasted after opening another score, but not in another window of the app.
+
+## Changing Selected Notes
+
+With notes selected, `1`–`6`, `.`, `Ctrl+.`, `T`, `'`, `>` and `_` change those notes instead of the next one you enter. The dot, triplet and articulation keys add theirs to every note, or remove it when all of them have it. A new duration drops the dots. Grace notes keep their duration unless only grace notes are selected.
+
+To transpose, right-click the selection and choose **Transpose…**, or press `Ctrl+T`, and pick how far and which way. `Ctrl+Up/Down` and `Alt+Up/Down` do it without the dialog.
+
+- **Half steps** move every note by exactly the same distance. **Steps in the key** follow the key signature, so a tune stays in its key.
+- The key signature stays, and the app writes the accidentals that are needed. Notes outside the selection keep their sound, so they may get or lose an accidental.
+- Drum notes don't move.
 
 ## Exporting
 

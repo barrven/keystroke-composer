@@ -30,7 +30,8 @@ pub enum Extent {
     StaffDown,
 }
 
-/// What is selected. Any edit ends the selection, so its indices are always up to date.
+/// What is selected. Any edit that adds or removes items ends the selection, so its indices are
+/// always up to date.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
     /// The end that stays put while the cursor moves the other one.
@@ -74,6 +75,10 @@ impl EditorState {
     /// Handles the commands that make or use a selection. Returns whether `cmd` was one of them;
     /// most others end the selection.
     pub(crate) fn apply_to_selection(&mut self, cmd: &EditorCommand) -> bool {
+        if self.changes_selected_notes(cmd) {
+            self.change_selected_notes(cmd);
+            return true;
+        }
         let selection = self.selection.take();
         match *cmd {
             EditorCommand::Extend { to } => {
@@ -123,6 +128,10 @@ impl EditorState {
             EditorCommand::Paste => {
                 self.selection = selection;
                 self.paste();
+            }
+            EditorCommand::Transpose { .. } => {
+                self.selection = selection;
+                self.notice = Some("Select the notes to transpose first".into());
             }
             _ => {
                 if keeps_selection(cmd) {
@@ -257,7 +266,8 @@ fn group_number(staves: &[Staff], index: usize) -> usize {
     (1..=index).filter(|&i| !shares_staff(staves, i)).count()
 }
 
-/// Choosing what to enter next, or an instrument, leaves the selection alone.
+/// Choosing an instrument, or what to enter next, leaves the selection alone. Most of these
+/// change the selected notes instead when there are any.
 fn keeps_selection(cmd: &EditorCommand) -> bool {
     matches!(
         cmd,

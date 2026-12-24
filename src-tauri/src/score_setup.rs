@@ -2,8 +2,12 @@
 //!
 //! Tempo marks and endings are written on one staff but hold for all of them. When their staff
 //! goes away or is no longer the top one, they move to another staff.
+//!
+//! Staves are numbered here as they are drawn. All voices of a staff (see `voices.rs`) are added,
+//! removed and moved together.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +17,7 @@ use crate::mixer::{with_instrument, DRUM_CHANNEL};
 use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, Voice};
 use crate::selection::opening_end;
 use crate::signatures::{self, last_key, last_time, transposed_key};
+use crate::voices;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value")]
@@ -43,7 +48,7 @@ pub struct ScoreSetup {
     pub title: String,
     pub composer: String,
     pub staves: Vec<SetupStaff>,
-    /// Index of the staff with the cursor.
+    /// Number of the staff with the cursor, from 0.
     pub current: usize,
 }
 
@@ -55,15 +60,16 @@ pub struct SetupStaff {
 
 impl ScoreSetup {
     pub fn of(score: &Score, cursor: &Cursor) -> Self {
-        let staves = score.staves.iter().map(|staff| SetupStaff {
-            name: staff.name.clone(),
-            clef: opening_clef(staff),
+        let groups = voices::groups(&score.staves);
+        let staves = groups.iter().map(|group| SetupStaff {
+            name: score.staves[group.start].name.clone(),
+            clef: opening_clef(&score.staves[group.start]),
         });
         Self {
             title: score.metadata.title.clone(),
             composer: score.metadata.composer.clone(),
             staves: staves.collect(),
-            current: cursor.staff_index,
+            current: groups.iter().position(|g| g.contains(&cursor.staff_index)).unwrap_or(0),
         }
     }
 }
@@ -85,16 +91,22 @@ pub fn apply(
     new_id: u32,
     change: SetupChange,
 ) -> Option<String> {
-    let count = score.staves.len();
+    if change.rearranges() {
+        lead_with_top_voice(score);
+    }
+    let mut groups = voices::groups(&score.staves);
+    let count = groups.len();
     match change {
         SetupChange::Title(title) => score.metadata.title = title.trim().to_string(),
         SetupChange::Composer(composer) => score.metadata.composer = composer.trim().to_string(),
         SetupChange::RenameStaff { staff, name } => {
-            score.staves.get_mut(staff)?.name = name.trim().to_string();
+            score.staves[groups.get(staff)?.start].name = name.trim().to_string();
+            voices::sync(score, cursor);
         }
         SetupChange::AddStaff(clef) => {
-            let at = cursor.staff_index + 1;
-            let staff = new_staff(score, cursor.staff_index, clef);
+            let beside = voices::group(&score.staves, cursor.staff_index);
+            let at = beside.end;
+            let staff = new_staff(score, beside.start, clef);
             *cursor = Cursor { staff_index: at, item_index: staff.items.len(), pos: 0 };
             score.staves.insert(at, staff);
             ids.insert(at, new_id);
@@ -107,22 +119,21 @@ pub fn apply(
             if count == 1 {
                 return Some("A score needs at least one staff".into());
             }
-            let tempos = signatures::tempo_marks(score, index);
-            let removed = score.staves.remove(index);
-            ids.remove(index);
-            renumber_tempo_changes(score, |i| match i {
-                _ if i == index => None,
-                _ => Some(i - usize::from(i > index)),
-            });
-            if cursor.staff_index >= index {
-                let below = cursor.staff_index > index;
-                cursor.staff_index = (cursor.staff_index - usize::from(below)).min(count - 2);
+            let group = groups.remove(index);
+            let tempos = tempo_marks(score, group.clone());
+            let removed = score.staves[group.clone()].to_vec();
+            if group.contains(&cursor.staff_index) {
+                // To the staff that takes its place, or the one above at the bottom.
+                cursor.staff_index = groups[index.min(count - 2)].start;
+                let end = score.staves[cursor.staff_index].items.len();
+                cursor.item_index = cursor.item_index.min(end);
             }
-            let end = score.staves[cursor.staff_index].items.len();
-            cursor.item_index = cursor.item_index.min(end);
-            endings::adopt(score, cursor, &removed);
+            rearrange(score, cursor, ids, &groups.into_iter().flatten().collect::<Vec<_>>());
+            for staff in &removed {
+                endings::adopt(score, cursor, staff);
+            }
             signatures::adopt_tempos(score, cursor, &tempos);
-            return Some(match removed.name.as_str() {
+            return Some(match removed[0].name.as_str() {
                 "" => "Staff removed. Undo brings it back".into(),
                 name => format!("{name} removed. Undo brings it back"),
             });
@@ -131,27 +142,44 @@ pub fn apply(
             if from >= count || to >= count || from == to {
                 return None;
             }
-            let moved = |i: usize| match i {
-                _ if i == from => to,
-                _ if from < i && i <= to => i - 1,
-                _ if to <= i && i < from => i + 1,
-                _ => i,
-            };
-            let tempos = signatures::tempo_marks(score, 0);
-            let staff = score.staves.remove(from);
-            score.staves.insert(to, staff);
-            let id = ids.remove(from);
-            ids.insert(to, id);
-            renumber_tempo_changes(score, |i| Some(moved(i)));
-            cursor.staff_index = moved(cursor.staff_index);
-            let old_top = moved(0);
-            if old_top != 0 {
-                endings::move_to_top(score, cursor, old_top);
+            let old_top = groups[0].clone();
+            let tempos = tempo_marks(score, old_top.clone());
+            let group = groups.remove(from);
+            groups.insert(to, group);
+            let order: Vec<usize> = groups.into_iter().flatten().collect();
+            rearrange(score, cursor, ids, &order);
+            if order[0] != 0 {
+                for staff in old_top {
+                    let now = order.iter().position(|&i| i == staff).unwrap_or(staff);
+                    endings::move_to_top(score, cursor, now);
+                }
                 signatures::adopt_tempos(score, cursor, &tempos);
             }
         }
     }
     None
+}
+
+/// A staff whose first voice was removed starts with a lower one, which would join the staff
+/// that comes to stand above it.
+fn lead_with_top_voice(score: &mut Score) {
+    for group in voices::groups(&score.staves) {
+        score.staves[group.start].voice = Voice::Top;
+    }
+}
+
+fn tempo_marks(score: &Score, group: Range<usize>) -> Vec<(u32, u16)> {
+    group.flat_map(|staff| signatures::tempo_marks(score, staff)).collect()
+}
+
+/// Puts the entries of `score.staves` in a new order, given by their old indices, and drops those
+/// that are not in it. The cursor stays on its entry, which has to be kept.
+fn rearrange(score: &mut Score, cursor: &mut Cursor, ids: &mut Vec<u32>, order: &[usize]) {
+    score.staves = order.iter().map(|&i| score.staves[i].clone()).collect();
+    *ids = order.iter().map(|&i| ids[i]).collect();
+    let new_index = |old: usize| order.iter().position(|&i| i == old);
+    cursor.staff_index = new_index(cursor.staff_index).unwrap_or(0);
+    renumber_tempo_changes(score, new_index);
 }
 
 fn renumber_tempo_changes(score: &mut Score, new_index: impl Fn(usize) -> Option<usize>) {
@@ -320,6 +348,42 @@ mod tests {
             edit(&mut ed, RemoveStaff(0));
             assert_eq!(ed.status().staff_name, "Tenor");
         }
+    }
+
+    #[test]
+    fn the_voices_of_a_staff_stay_together() {
+        let mut ed = EditorState::new();
+        let mut lower = ed.score.staves[0].clone();
+        lower.voice = Voice::Bottom;
+        ed.score.staves.insert(1, lower);
+        ed.load_score(ed.score.clone(), None); // Treble in two voices, Bass
+        let ids = ed.staff_ids().to_vec();
+        ed.cursor.staff_index = 1;
+
+        let setup = ScoreSetup::of(&ed.score, &ed.cursor);
+        assert_eq!((setup.staves.len(), setup.current), (2, 0));
+        edit(&mut ed, RenameStaff { staff: 0, name: "Choir".into() });
+        assert_eq!(names(&ed), ["Choir", "Choir", "Bass"]);
+        edit(&mut ed, MoveStaff { from: 0, to: 1 });
+        assert_eq!(names(&ed), ["Bass", "Choir", "Choir"]);
+        assert_eq!(ed.staff_ids(), [ids[2], ids[0], ids[1]]);
+        assert_eq!(ed.cursor.staff_index, 2);
+        ed.apply(EditorCommand::Undo);
+
+        edit(&mut ed, AddStaff(ClefType::Alto));
+        assert_eq!(names(&ed), ["Choir", "Choir", "Alto", "Bass"]);
+        edit(&mut ed, RemoveStaff(0));
+        assert_eq!(names(&ed), ["Alto", "Bass"]);
+        assert_eq!(ed.status().staff_name, "Alto");
+    }
+
+    #[test]
+    fn a_staff_left_with_its_lower_voice_does_not_join_the_one_above() {
+        let mut ed = EditorState::new();
+        ed.score.staves[0].voice = Voice::Bottom;
+        edit(&mut ed, MoveStaff { from: 0, to: 1 });
+        assert_eq!(voices::groups(&ed.score.staves), [0..1, 1..2]);
+        assert_eq!(names(&ed), ["Bass", "Treble"]);
     }
 
     #[test]

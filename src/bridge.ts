@@ -135,6 +135,8 @@ function fallbackNoticeFrame(): EditorFrame {
     status: {
       staff_index: 0,
       staff_name: "Preview",
+      voice: "Top",
+      voices: ["Top"],
       clef: "Treble",
       bar_number: 1,
       item_index: 0,

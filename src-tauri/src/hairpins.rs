@@ -589,6 +589,7 @@ mod tests {
             rows: &StaffRows::new(&score.staves),
             left: 0.0,
             right: 1000.0,
+            fillers_of: None,
         };
         let lines: Vec<_> = draw_system(&score, &slice)
             .into_iter()

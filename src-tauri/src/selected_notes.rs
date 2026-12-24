@@ -1,0 +1,609 @@
+//! Changing all selected notes at once: transposing them, and giving them a duration or
+//! articulations with the keys that otherwise choose those for the next note.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use serde::{Deserialize, Serialize};
+
+use crate::editor::{EditorCommand, EditorState};
+use crate::mixer::plays_drums;
+use crate::model::{
+    key_signature_accidentals, midi_for_step, Accidental, Articulations, ClefType, Duration,
+    DurationBase, NoteEvent, Score, Staff, StaffItem,
+};
+
+/// How far to move notes; negative is down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Interval {
+    /// By the same distance for every note.
+    Semitones(i32),
+    /// Along the notes of the key, so a third can come out major or minor. 7 is an octave.
+    Steps(i32),
+}
+
+type Ranges = Vec<(usize, Range<usize>)>;
+
+impl EditorState {
+    /// Whether `cmd` changes the selected notes instead of what is entered next.
+    pub fn changes_selected_notes(&self, cmd: &EditorCommand) -> bool {
+        let applies = matches!(
+            cmd,
+            EditorCommand::Transpose { .. }
+                | EditorCommand::SetDurationBase { .. }
+                | EditorCommand::ToggleShortest
+                | EditorCommand::ToggleDot
+                | EditorCommand::ToggleDoubleDot
+                | EditorCommand::ToggleTriplet
+                | EditorCommand::ToggleStaccato
+                | EditorCommand::ToggleAccent
+                | EditorCommand::ToggleTenuto
+        );
+        applies && self.selection.as_ref().is_some_and(|s| !s.is_empty())
+    }
+
+    /// Runs a command for which `changes_selected_notes` holds. Items only change in place, so
+    /// the selection stays, ready for the next change.
+    pub(crate) fn change_selected_notes(&mut self, cmd: &EditorCommand) {
+        let Some(selection) = &self.selection else { return };
+        let staves = 0..self.score.staves.len();
+        let ranges: Ranges = staves.filter_map(|s| Some((s, selection.on_staff(s)?))).collect();
+        let mut score = self.score.clone();
+        let done = match *cmd {
+            EditorCommand::Transpose { by } => transpose(&mut score, &ranges, by),
+            EditorCommand::ToggleStaccato => toggle_mark(&mut score, &ranges, |a| &mut a.staccato),
+            EditorCommand::ToggleAccent => toggle_mark(&mut score, &ranges, |a| &mut a.accent),
+            EditorCommand::ToggleTenuto => toggle_mark(&mut score, &ranges, |a| &mut a.tenuto),
+            _ => set_durations(&mut score, &ranges, cmd),
+        };
+        match done {
+            Err(why) => self.notice = Some(why.into()),
+            Ok(()) if score != self.score => {
+                self.push_undo();
+                self.score = score;
+                self.dirty = true;
+            }
+            Ok(()) => {}
+        }
+    }
+}
+
+fn selected<'a>(score: &'a mut Score, ranges: &'a Ranges) -> impl Iterator<Item = &'a mut StaffItem> {
+    let staves = score.staves.iter_mut().enumerate();
+    staves.flat_map(move |(index, staff)| {
+        let range = ranges.iter().find(|(s, _)| *s == index).map_or(0..0, |(_, r)| r.clone());
+        staff.items[range].iter_mut()
+    })
+}
+
+fn notes_mut(item: &mut StaffItem) -> &mut [NoteEvent] {
+    match item {
+        StaffItem::Note(note) => std::slice::from_mut(note),
+        StaffItem::Chord(notes) => notes,
+        _ => &mut [],
+    }
+}
+
+/// Adds an articulation to every note, or takes it away when they all have it.
+fn toggle_mark(
+    score: &mut Score,
+    ranges: &Ranges,
+    mark: fn(&mut Articulations) -> &mut bool,
+) -> Result<(), &'static str> {
+    let mut marks: Vec<&mut bool> = selected(score, ranges)
+        .flat_map(notes_mut)
+        .map(|note| mark(&mut note.articulations))
+        .collect();
+    if marks.is_empty() {
+        return Err("There are no notes in the selection");
+    }
+    let on = !marks.iter().all(|m| **m);
+    marks.iter_mut().for_each(|m| **m = on);
+    Ok(())
+}
+
+/// Changes the duration of notes and rests. Grace notes have their own, so they only change when
+/// nothing else is selected.
+fn set_durations(score: &mut Score, ranges: &Ranges, cmd: &EditorCommand) -> Result<(), &'static str> {
+    let mut graces = Vec::new();
+    let mut others = Vec::new();
+    for item in selected(score, ranges) {
+        let list = if item.is_grace() { &mut graces } else { &mut others };
+        match item {
+            StaffItem::Rest(duration) => list.push(duration),
+            item => list.extend(notes_mut(item).iter_mut().map(|n| &mut n.duration)),
+        }
+    }
+    let mut durations: Vec<&mut Duration> = if others.is_empty() { graces } else { others };
+    if durations.is_empty() {
+        return Err("There are no notes or rests in the selection");
+    }
+    let all = |test: fn(&Duration) -> bool| durations.iter().all(|d| test(d));
+    let change: Box<dyn Fn(&mut Duration)> = match *cmd {
+        EditorCommand::SetDurationBase { base } => Box::new(move |d| (d.base, d.dots) = (base, 0)),
+        EditorCommand::ToggleShortest => {
+            let shortest = all(|d| d.base == DurationBase::ThirtySecond);
+            let base = if shortest { DurationBase::SixtyFourth } else { DurationBase::ThirtySecond };
+            Box::new(move |d| (d.base, d.dots) = (base, 0))
+        }
+        EditorCommand::ToggleDot => {
+            let dots = if all(|d| d.dots == 1) { 0 } else { 1 };
+            Box::new(move |d| d.dots = dots)
+        }
+        EditorCommand::ToggleDoubleDot => {
+            let dots = if all(|d| d.dots == 2) { 0 } else { 2 };
+            Box::new(move |d| d.dots = dots)
+        }
+        EditorCommand::ToggleTriplet => {
+            let triplet = !all(|d| d.triplet);
+            Box::new(move |d| d.triplet = triplet)
+        }
+        _ => return Ok(()),
+    };
+    durations.iter_mut().for_each(|d| change(d));
+    Ok(())
+}
+
+/// A pitch as written: a line or space (C0 = 0) and how far it is raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pitch {
+    step: i32,
+    alter: i8,
+}
+
+impl Pitch {
+    fn midi(self) -> i32 {
+        midi_for_step(self.step, self.alter)
+    }
+}
+
+/// Follows a staff the way a player reads it, to know what a note without a sign sounds like.
+/// The same rules as in `playback.rs`, but in written order.
+struct Reader {
+    clef: ClefType,
+    key: [i8; 7],
+    /// Signs in this bar, each for its own line or space.
+    bar: HashMap<i32, i8>,
+    /// Notes tied to the next: step -> (item, notehead, alteration).
+    ties: HashMap<i32, (usize, usize, i8)>,
+}
+
+impl Reader {
+    fn new() -> Self {
+        Self { clef: ClefType::Treble, key: [0; 7], bar: HashMap::new(), ties: HashMap::new() }
+    }
+
+    fn reach(&mut self, item: &StaffItem) {
+        match item {
+            StaffItem::Clef(clef) => self.clef = *clef,
+            StaffItem::KeySignature(fifths) => self.key = key_signature_accidentals(*fifths),
+            StaffItem::Barline(_) => self.bar.clear(),
+            StaffItem::Rest(_) => self.ties.clear(),
+            _ => {}
+        }
+    }
+
+    fn in_key(&self, step: i32) -> i8 {
+        self.key[step.rem_euclid(7) as usize]
+    }
+
+    /// What a note without a sign is altered by.
+    fn implied(&self, step: i32) -> i8 {
+        let tied = self.ties.get(&step).map(|(_, _, alter)| *alter);
+        tied.or(self.bar.get(&step).copied()).unwrap_or(self.in_key(step))
+    }
+
+    /// Goes on past the notes of an item with the given pitches.
+    fn pass(&mut self, item: &StaffItem, index: usize, pitches: &[Pitch]) {
+        let notes = item.notes();
+        if notes.is_empty() {
+            return;
+        }
+        if !item.is_grace() {
+            self.ties.clear();
+        }
+        for (head, (note, pitch)) in notes.iter().zip(pitches).enumerate() {
+            if note.accidental.is_some() {
+                self.bar.insert(pitch.step, pitch.alter);
+            }
+            if note.tie {
+                self.ties.insert(pitch.step, (index, head, pitch.alter));
+            }
+        }
+    }
+}
+
+/// Moves the selected notes. Every other note keeps its sound: where a sign that applied to it
+/// moved away or a new one gets in its way, it gets or loses a sign of its own.
+fn transpose(score: &mut Score, ranges: &Ranges, by: Interval) -> Result<(), &'static str> {
+    let by = match by {
+        Interval::Semitones(n) if n % 12 == 0 => Interval::Steps(n / 12 * 7),
+        by => by,
+    };
+    let (mut moved, mut drums) = (false, false);
+    for (index, range) in ranges {
+        let staff = &mut score.staves[*index];
+        if plays_drums(&staff.instrument) {
+            drums |= staff.items[range.clone()].iter().any(|i| !i.notes().is_empty());
+            continue;
+        }
+        moved |= transpose_staff(staff, range, by)?;
+    }
+    match (moved, drums) {
+        (true, _) => Ok(()),
+        (false, true) => Err("Drum notes can't be transposed"),
+        (false, false) => Err("There are no notes in the selection"),
+    }
+}
+
+/// Returns whether there were notes to move.
+fn transpose_staff(staff: &mut Staff, range: &Range<usize>, by: Interval) -> Result<bool, &'static str> {
+    let mut moved = false;
+    let mut reader = Reader::new();
+    let mut pitches: Vec<Vec<Pitch>> = Vec::with_capacity(staff.items.len());
+    // Signs that say what would be so without them. They were put there as a reminder.
+    let mut reminders: Vec<Vec<bool>> = Vec::with_capacity(staff.items.len());
+    let mut tied = Vec::new();
+    for (index, item) in staff.items.iter().enumerate() {
+        reader.reach(item);
+        let mut old = Vec::new();
+        let mut reminds = Vec::new();
+        for (head, note) in item.notes().iter().enumerate() {
+            let step = reader.clef.center_diatonic_step() + note.pos;
+            let implied = reader.implied(step);
+            let alter = note.accidental.map_or(implied, Accidental::semitones);
+            old.push(Pitch { step, alter });
+            reminds.push(note.accidental.is_some() && alter == implied);
+            if let Some(&(from, from_head, _)) = reader.ties.get(&step).filter(|t| t.2 == alter) {
+                tied.push(((from, from_head), (index, head)));
+            }
+        }
+        reader.pass(item, index, &old);
+        let moves = range.contains(&index) && reader.clef != ClefType::Percussion && !old.is_empty();
+        if moves {
+            moved = true;
+            old = match by {
+                Interval::Steps(steps) => old.iter().map(|p| along_key(&reader, *p, steps)).collect(),
+                Interval::Semitones(n) => {
+                    reminds.fill(false);
+                    spell(&reader, &old, n)
+                }
+            };
+            let sounds = |p: &Pitch| p.midi() + i32::from(staff.transposition);
+            if !old.iter().all(|p| (0..=127).contains(&p.midi()) && (0..=127).contains(&sounds(p))) {
+                return Err("Not transposed: some notes would be too high or too low to play");
+            }
+        }
+        pitches.push(old);
+        reminders.push(reminds);
+    }
+
+    // A tie between notes that are now different would look like a slur.
+    for ((from, from_head), (to, to_head)) in tied {
+        if pitches[from][from_head] != pitches[to][to_head] {
+            notes_mut(&mut staff.items[from])[from_head].tie = false;
+        }
+    }
+
+    let mut reader = Reader::new();
+    for (index, item) in staff.items.iter_mut().enumerate() {
+        reader.reach(item);
+        let center = reader.clef.center_diatonic_step();
+        for (head, note) in notes_mut(item).iter_mut().enumerate() {
+            let pitch = pitches[index][head];
+            note.pos = pitch.step - center;
+            let needed = reader.implied(pitch.step) != pitch.alter;
+            note.accidental = (needed || reminders[index][head]).then(|| sign(pitch.alter));
+        }
+        reader.pass(item, index, &pitches[index]);
+    }
+    Ok(moved)
+}
+
+fn sign(alter: i8) -> Accidental {
+    match alter {
+        i8::MIN..=-2 => Accidental::DoubleFlat,
+        -1 => Accidental::Flat,
+        0 => Accidental::Natural,
+        1 => Accidental::Sharp,
+        _ => Accidental::DoubleSharp,
+    }
+}
+
+/// Moves a pitch along the key. A note outside the key stays as far outside it.
+fn along_key(reader: &Reader, pitch: Pitch, steps: i32) -> Pitch {
+    let outside = pitch.alter - reader.in_key(pitch.step);
+    let step = pitch.step.saturating_add(steps.clamp(-100, 100));
+    // An octave is always exact; other steps can't go beyond double signs.
+    Pitch { step, alter: (reader.in_key(step) + outside).clamp(-2, 2) }
+}
+
+/// Lines and spaces that intervals of 0 to 11 semitones cover, such as 2 for a minor third.
+const INTERVAL_STEPS: [i32; 12] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+
+/// Moves a note or chord by `semitones` and picks how to write it. Notes of the key come first,
+/// then naturals, then what the interval asks for. A single semitone is a sharp upwards and a
+/// flat downwards. Notes of a chord never share a line or space.
+fn spell(reader: &Reader, pitches: &[Pitch], semitones: i32) -> Vec<Pitch> {
+    let semitones = semitones.clamp(-127, 127);
+    let (octaves, rest) = (semitones.abs() / 12, semitones.abs() % 12);
+    let interval = (octaves * 7 + INTERVAL_STEPS[rest as usize]) * semitones.signum();
+    let cost = |from: &Pitch, to: &Pitch| match to.alter {
+        alter if alter == reader.in_key(to.step) => 0,
+        0 => 1,
+        -2 | 2 => 20,
+        _ if semitones.abs() > 1 && to.step == from.step + interval => 2,
+        alter if i32::from(alter) == semitones.signum() => 3,
+        _ => 4,
+    };
+    // For each note, every way to write it with the cheapest way to write the notes below it.
+    let mut ways: Vec<(u32, Vec<Pitch>)> = vec![(0, Vec::new())];
+    for from in pitches {
+        let midi = from.midi() + semitones;
+        let near = from.step + interval;
+        let options = (near - 3..=near + 3).flat_map(|step| (-2..=2).map(move |alter| Pitch { step, alter }));
+        let next: Vec<_> = options
+            .filter(|to| to.midi() == midi)
+            .filter_map(|to| {
+                let below = ways.iter().filter(|(_, w)| w.last().map_or(true, |p| p.step < to.step));
+                let (total, written) = below.min_by_key(|(total, _)| *total)?;
+                let mut written = written.clone();
+                written.push(to);
+                Some((total + cost(from, &to), written))
+            })
+            .collect();
+        ways = next;
+    }
+    let best = ways.into_iter().min_by_key(|(total, _)| *total);
+    // Moving the chord as it is written is always possible, if need be with double signs.
+    best.map_or_else(|| shifted(pitches, semitones, interval), |(_, written)| written)
+}
+
+fn shifted(pitches: &[Pitch], semitones: i32, interval: i32) -> Vec<Pitch> {
+    let shift = |p: &Pitch| {
+        let step = p.step + interval;
+        let alter = p.midi() + semitones - midi_for_step(step, 0);
+        Pitch { step, alter: alter.clamp(-2, 2) as i8 }
+    };
+    pitches.iter().map(shift).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mixer::with_instrument;
+    use crate::model::{pitch_name, BarlineType};
+    use crate::playback::build_timeline;
+    use crate::selection::Extent;
+    use Interval::{Semitones, Steps};
+
+    const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
+
+    /// A quarter note written as in `F4`, `F#4`, `Fn4` or `Fb4`, on the treble staff.
+    fn n(name: &str) -> StaffItem {
+        StaffItem::Note(event(name))
+    }
+
+    fn event(name: &str) -> NoteEvent {
+        let (letter, rest) = name.split_at(1);
+        let (signs, octave) = rest.split_at(rest.len() - 1);
+        let accidental = match signs {
+            "" => None,
+            "#" => Some(Accidental::Sharp),
+            "b" => Some(Accidental::Flat),
+            "n" => Some(Accidental::Natural),
+            "x" => Some(Accidental::DoubleSharp),
+            _ => Some(Accidental::DoubleFlat),
+        };
+        let step = octave.parse::<i32>().unwrap() * 7 + "CDEFGAB".find(letter).unwrap() as i32;
+        NoteEvent { pos: step - ClefType::Treble.center_diatonic_step(), accidental, ..NoteEvent::default() }
+    }
+
+    fn chord(names: &str) -> StaffItem {
+        StaffItem::Chord(names.split(' ').map(event).collect())
+    }
+
+    fn tied(name: &str) -> StaffItem {
+        StaffItem::Note(NoteEvent { tie: true, ..event(name) })
+    }
+
+    fn editor(fifths: i8, items: Vec<StaffItem>) -> EditorState {
+        let mut score = Score::new_starter();
+        score.staves[0].items[1] = StaffItem::KeySignature(fifths);
+        score.staves[0].items.extend(items);
+        let mut ed = EditorState::new();
+        ed.load_score(score, None);
+        ed
+    }
+
+    /// Selects `count` items after passing `skip`.
+    fn select(ed: &mut EditorState, skip: usize, count: usize) {
+        ed.apply(EditorCommand::JumpStaffStart);
+        (0..skip).for_each(|_| ed.apply(EditorCommand::MoveRight));
+        (0..count).for_each(|_| ed.apply(EditorCommand::Extend { to: Extent::Right }));
+    }
+
+    fn written(ed: &EditorState) -> String {
+        let name = |note: &NoteEvent| {
+            let name = pitch_name(ClefType::Treble, note.pos, note.accidental);
+            let natural = note.accidental == Some(Accidental::Natural);
+            let name = if natural { format!("{}n{}", &name[..1], &name[1..]) } else { name };
+            if note.tie { name + "~" } else { name }
+        };
+        let item = |item: &StaffItem| match item {
+            StaffItem::Barline(_) => "|".to_string(),
+            item => item.notes().iter().map(name).collect::<Vec<_>>().join("+"),
+        };
+        ed.score.staves[0].items[3..].iter().map(item).collect::<Vec<_>>().join(" ")
+    }
+
+    fn moved(fifths: i8, items: Vec<StaffItem>, by: Interval) -> String {
+        let mut ed = editor(fifths, items);
+        ed.apply(EditorCommand::SelectAll);
+        ed.apply(EditorCommand::Transpose { by });
+        written(&ed)
+    }
+
+    fn keys(ed: &EditorState) -> Vec<u8> {
+        build_timeline(&ed.score).events.iter().filter(|e| e.velocity > 0).map(|e| e.key).collect()
+    }
+
+    #[test]
+    fn steps_stay_in_the_key() {
+        let tune = || vec![n("G4"), n("A4"), n("F4"), chord("G4 B4")];
+        assert_eq!(moved(1, tune(), Steps(1)), "A4 B4 G4 A4+C5");
+        assert_eq!(moved(1, tune(), Steps(-7)), "G3 A3 F3 G3+B3");
+        // A raised note stays raised, and one lowered from the key stays lowered.
+        assert_eq!(moved(1, vec![n("C#5"), n("C5"), n("Fn4")], Steps(1)), "D#5 D5 Gb4");
+    }
+
+    #[test]
+    fn semitones_are_exact_and_easy_to_read() {
+        let up = |items, by| moved(0, items, Semitones(by));
+        assert_eq!(up(vec![n("C4"), n("E4"), n("G4")], 1), "C#4 F4 G#4");
+        assert_eq!(up(vec![n("C4"), n("E4"), n("G4")], -1), "B3 Eb4 Gb4");
+        // Larger intervals are written as such: a minor third over C is E flat, not D sharp.
+        assert_eq!(up(vec![n("C4"), n("E4"), n("G4")], 3), "Eb4 G4 Bb4");
+        assert_eq!(up(vec![n("C4"), n("E4"), n("G4")], 4), "E4 G#4 B4");
+        assert_eq!(up(vec![n("C#4"), n("Eb4")], 12), "C#5 Eb5");
+        // Neighbours in a chord keep lines of their own.
+        assert_eq!(up(vec![chord("E4 F4")], 1), "F4+Gb4");
+        assert_eq!(up(vec![chord("E4 F4")], -1), "D#4+E4");
+        // Signs that come from the key are taken into account.
+        assert_eq!(moved(2, vec![n("F4"), n("C5")], Semitones(1)), "G4 D5");
+        assert_eq!(moved(-3, vec![n("D4"), n("E4")], Semitones(1)), "E4 En4");
+    }
+
+    #[test]
+    fn every_pitch_moves_by_the_same_amount_in_every_key() {
+        for fifths in -7..=7 {
+            for by in (-14..=14).filter(|by| *by != 0) {
+                let mut items: Vec<_> =
+                    ["C#4", "C4", "Eb4", "Fn4", "F4", "Gx4", "Bbb4", "B4"].map(n).to_vec();
+                items.extend([BAR, n("C4"), chord("E4 F#4 G4 Ab4"), n("F4"), n("E4")]);
+                let mut ed = editor(fifths, items);
+                // Only up to the last two notes, which must not change.
+                select(&mut ed, 0, 11);
+                let before = keys(&ed);
+                ed.apply(EditorCommand::Transpose { by: Semitones(by) });
+                let after = keys(&ed);
+                let kept = before.len() - 2;
+                let mut wanted: Vec<_> = before[..kept].iter().map(|k| (*k as i32 + by) as u8).collect();
+                wanted.extend(&before[kept..]);
+                assert_eq!(after, wanted, "{by} semitones in key {fifths}: {}", written(&ed));
+            }
+        }
+    }
+
+    #[test]
+    fn other_notes_keep_their_sound() {
+        let mut ed = editor(0, vec![n("F4"), n("F4"), n("F4"), BAR, n("F4")]);
+        select(&mut ed, 1, 1);
+        ed.apply(EditorCommand::Transpose { by: Semitones(1) });
+        assert_eq!(written(&ed), "F4 F#4 Fn4 | F4");
+        // The natural goes again when nothing needs it.
+        ed.apply(EditorCommand::Transpose { by: Semitones(1) });
+        assert_eq!(written(&ed), "F4 G4 F4 | F4");
+
+        // A sign that moves away is written at the note that relied on it. Reminders stay.
+        let mut ed = editor(0, vec![n("F#4"), n("F4"), BAR, n("Fn4")]);
+        select(&mut ed, 0, 1);
+        ed.apply(EditorCommand::Transpose { by: Steps(1) });
+        assert_eq!(written(&ed), "G#4 F#4 | Fn4");
+    }
+
+    #[test]
+    fn ties_move_together_or_go() {
+        let items = || vec![tied("F#4"), BAR, n("F4"), n("F4")];
+        assert_eq!(moved(0, items(), Steps(1)), "G#4~ | G4 G4");
+        let mut ed = editor(0, items());
+        select(&mut ed, 0, 1);
+        ed.apply(EditorCommand::Transpose { by: Steps(1) });
+        assert_eq!(written(&ed), "G#4 | F#4 Fn4");
+    }
+
+    #[test]
+    fn transposing_undoes_at_once_and_keeps_the_selection() {
+        let mut ed = editor(0, vec![n("C4"), n("D4")]);
+        let original = ed.score.clone();
+        ed.apply(EditorCommand::Transpose { by: Steps(1) });
+        assert!(ed.status().notice.is_some() && !ed.dirty);
+        ed.apply(EditorCommand::SelectAll);
+        ed.apply(EditorCommand::Transpose { by: Semitones(99) });
+        assert!(ed.status().notice.is_some() && !ed.dirty);
+        ed.apply(EditorCommand::Transpose { by: Steps(1) });
+        ed.apply(EditorCommand::Transpose { by: Steps(1) });
+        assert_eq!(written(&ed), "E4 F4");
+        assert!(ed.status().has_selection);
+        ed.apply(EditorCommand::Undo);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(ed.score, original);
+        assert!(!ed.status().can_undo);
+    }
+
+    #[test]
+    fn drums_stay_where_they_are() {
+        let mut ed = editor(0, vec![n("C4")]);
+        let staff = &mut ed.score.staves[0];
+        staff.instrument = with_instrument(&staff.instrument, 0, 0, true);
+        ed.apply(EditorCommand::SelectAll);
+        ed.apply(EditorCommand::Transpose { by: Steps(1) });
+        assert_eq!(written(&ed), "C4");
+        assert!(ed.status().notice.unwrap().contains("Drum"));
+    }
+
+    #[test]
+    fn durations_change_together() {
+        let grace = StaffItem::Note(NoteEvent { grace: true, ..event("C4") });
+        let rest = StaffItem::Rest(Duration { dots: 1, ..Duration::default() });
+        let mut ed = editor(0, vec![n("C4"), grace, chord("C4 E4"), rest, BAR, n("D4")]);
+        let entry = ed.entry;
+        select(&mut ed, 0, 5);
+        let lengths = |ed: &EditorState| -> Vec<(DurationBase, u8, bool)> {
+            let items = ed.score.staves[0].items[3..].iter();
+            let durations = items.filter_map(|i| match i {
+                StaffItem::Rest(d) => Some(*d),
+                item => item.notes().last().map(|n| n.duration),
+            });
+            durations.map(|d| (d.base, d.dots, d.triplet)).collect()
+        };
+        use DurationBase::*;
+        let quarter = (Quarter, 0, false);
+        let expect = |d| vec![d, quarter, d, d, quarter]; // not the grace note or the last one
+        ed.apply(EditorCommand::ToggleDot); // the rest has one already
+        assert_eq!(lengths(&ed), expect((Quarter, 1, false)));
+        ed.apply(EditorCommand::ToggleDot);
+        assert_eq!(lengths(&ed), expect(quarter));
+        ed.apply(EditorCommand::ToggleTriplet);
+        ed.apply(EditorCommand::SetDurationBase { base: Eighth });
+        assert_eq!(lengths(&ed), expect((Eighth, 0, true)));
+        ed.apply(EditorCommand::ToggleShortest);
+        ed.apply(EditorCommand::ToggleShortest);
+        assert_eq!(lengths(&ed), expect((SixtyFourth, 0, true)));
+        assert_eq!(ed.entry, entry);
+
+        select(&mut ed, 1, 1);
+        ed.apply(EditorCommand::SetDurationBase { base: Sixteenth });
+        assert_eq!(lengths(&ed)[1], (Sixteenth, 0, false));
+        // Without a selection the keys are for the next note again.
+        ed.apply(EditorCommand::ClearSelection);
+        ed.apply(EditorCommand::SetDurationBase { base: Half });
+        assert_eq!(ed.entry.duration.base, Half);
+    }
+
+    #[test]
+    fn articulations_are_added_to_all_and_then_removed() {
+        let accented = |on| Articulations { accent: on, ..Articulations::default() };
+        let first = StaffItem::Note(NoteEvent { articulations: accented(true), ..event("C4") });
+        let mut ed = editor(0, vec![first, chord("C4 E4"), BAR]);
+        ed.apply(EditorCommand::SelectAll);
+        for on in [true, false] {
+            ed.apply(EditorCommand::ToggleAccent);
+            let notes = ed.score.staves[0].items.iter().flat_map(|i| i.notes());
+            assert!(notes.clone().count() == 3 && notes.clone().all(|n| n.articulations == accented(on)));
+        }
+        select(&mut ed, 2, 1);
+        ed.apply(EditorCommand::ToggleAccent);
+        assert!(ed.status().notice.is_some());
+    }
+}
