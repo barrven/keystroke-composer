@@ -68,6 +68,7 @@ keystroke-composer/
         ├── score_setup.rs       # Title, composer, and adding, removing and moving staves
         ├── selection.rs         # Selecting, copying, cutting and pasting
         ├── selected_notes.rs    # Transposing selected notes, and their durations and articulations
+        ├── voices.rs            # Up to three voices on one staff: adding them, what they share, stems
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
@@ -115,6 +116,7 @@ npm run tauri build
 | `Left` / `Right` | Step cursor horizontally (`Ctrl+Left/Right` jumps by barline) |
 | `Home` / `End` | Start / end of the staff |
 | `PageUp` / `PageDown` | Switch active staff |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Top / middle / bottom voice of the staff, each with its own rhythm |
 | `Shift` + any of these | Select while moving; `Shift+Up/Down` also takes in the next staff |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
@@ -124,7 +126,7 @@ npm run tauri build
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration |
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
 | `Space` | Insert rest of selected duration |
-| `Tab` | Insert barline |
+| `Tab` | Insert barline; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
 | `Backspace` / `Delete` | Delete item before / at cursor, or the selection |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |

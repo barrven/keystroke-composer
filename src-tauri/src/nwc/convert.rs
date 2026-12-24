@@ -1,13 +1,16 @@
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::editor::Cursor;
 use crate::endings::EndingPasses;
 use crate::fermatas::{extra_sixteenths, fermata_on};
+use crate::jumps::remove_known;
 use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem, Voice,
 };
 use crate::playback::length;
+use crate::voices;
 
 use super::records::Record;
 use super::{NwcImport, FLOW_STYLES};
@@ -40,6 +43,7 @@ enum Loss {
     MutedNotes,
     HiddenStaves,
     LayeredStaves,
+    LayeredInstruments,
     HiddenText,
     HiddenItems,
     Noteheads,
@@ -76,7 +80,8 @@ impl Loss {
             Loss::MutedStaves => "muted staves, no longer muted",
             Loss::MutedNotes => "muted notes, no longer muted",
             Loss::HiddenStaves => "hidden staves, now visible",
-            Loss::LayeredStaves => "layered staves, now separate",
+            Loss::LayeredStaves => "layered staves that can't share one here, now separate",
+            Loss::LayeredInstruments => "layered staves with another instrument, now the first one's",
             Loss::HiddenText => "hidden text",
             Loss::HiddenItems => "hidden notes and signs, now visible",
             Loss::Noteheads => "special noteheads",
@@ -132,6 +137,7 @@ pub fn to_score(records: &[Record]) -> Result<NwcImport, String> {
     let mut losses = Losses::default();
     let mut score = Score::new_starter();
     score.staves.clear();
+    let mut staves: Vec<LayeredStaff> = Vec::new();
     let mut current: Option<StaffBuilder> = None;
 
     for record in records {
@@ -153,7 +159,7 @@ pub fn to_score(records: &[Record]) -> Result<NwcImport, String> {
             "Editor" | "PgSetup" | "PgMargins" | "Font" => {}
             "AddStaff" => {
                 if let Some(done) = current.take() {
-                    score.staves.push(done.finish(&mut losses));
+                    staves.push(done.finish(&mut losses));
                 }
                 current = Some(StaffBuilder::new(record));
             }
@@ -164,8 +170,10 @@ pub fn to_score(records: &[Record]) -> Result<NwcImport, String> {
         }
     }
     if let Some(done) = current {
-        score.staves.push(done.finish(&mut losses));
+        staves.push(done.finish(&mut losses));
     }
+    score.staves = join_layers(staves, &mut losses);
+    voices::sync(&mut score, &mut Cursor::default());
     if score.staves.is_empty() {
         return Err("This NoteWorthy file has no staves.".to_string());
     }
@@ -175,6 +183,79 @@ pub fn to_score(records: &[Record]) -> Result<NwcImport, String> {
         score,
         unsupported: losses.phrases(),
     })
+}
+
+/// A staff, and what NoteWorthy says about drawing it on the lines of the next one.
+struct LayeredStaff {
+    staff: Staff,
+    with_next: bool,
+    /// How many more of its stems are forced up than down.
+    stems_up: i32,
+}
+
+/// Turns layered staves into voices of one staff, as long as that keeps their pitches right.
+fn join_layers(staves: Vec<LayeredStaff>, losses: &mut Losses) -> Vec<Staff> {
+    // The key signature that each note is under
+    let keys = |items: &[StaffItem]| -> Vec<i8> {
+        let mut key = 0;
+        let mut keys = Vec::new();
+        for item in items {
+            match item {
+                StaffItem::KeySignature(fifths) => key = *fifths,
+                _ if !item.notes().is_empty() => keys.push(key),
+                _ => {}
+            }
+        }
+        keys
+    };
+    let mut groups: Vec<Vec<LayeredStaff>> = Vec::new();
+    for staff in staves {
+        match groups.last_mut() {
+            Some(group) if group.last().is_some_and(|above| above.with_next) => {
+                let first = &group[0].staff;
+                let mut items = staff.staff.items.clone();
+                voices::sync_signs(&first.items, &mut items, None);
+                let fits = group.len() < 3
+                    && first.transposition == staff.staff.transposition
+                    && keys(&items) == keys(&staff.staff.items);
+                if fits {
+                    group.push(staff);
+                } else {
+                    losses.add(Loss::LayeredStaves);
+                    groups.push(vec![staff]);
+                }
+            }
+            _ => groups.push(vec![staff]),
+        }
+    }
+
+    let mut joined = Vec::new();
+    for mut group in groups {
+        let first = Staff { items: Vec::new(), ..group[0].staff.clone() };
+        for layer in &group[1..] {
+            let sound = |s: &Staff| (s.instrument.bank, s.instrument.program);
+            losses.add_if(sound(&layer.staff) != sound(&first), Loss::LayeredInstruments);
+        }
+        // Stems of the first voice point up, whichever staff that was.
+        if let [a, b] = &mut group[..] {
+            if a.stems_up < 0 && b.stems_up > 0 {
+                std::mem::swap(a, b);
+            }
+        }
+        // NoteWorthy needs these on every staff.
+        let (top, others) = group.split_at_mut(1);
+        others.iter_mut().for_each(|o| remove_known(&mut o.staff.items, &top[0].staff));
+        let count = group.len();
+        for (i, layer) in group.into_iter().enumerate() {
+            let voice = match i {
+                0 => Voice::Top,
+                _ if i + 1 == count => Voice::Bottom,
+                _ => Voice::Middle,
+            };
+            joined.push(Staff { voice, items: layer.staff.items, ..first.clone() });
+        }
+    }
+    joined
 }
 
 /// The first tempo mark standing before any note or rest of its staff.
@@ -206,6 +287,8 @@ enum Hairpin {
 
 struct StaffBuilder {
     staff: Staff,
+    with_next: bool,
+    stems_up: i32,
     ending_bar: Option<BarlineType>,
     /// Octave shift (-1, 0, 1) of the current clef and of every clef that had notes under it.
     octave: i8,
@@ -234,6 +317,8 @@ impl StaffBuilder {
                 voice: Voice::Top,
                 items: Vec::new(),
             },
+            with_next: false,
+            stems_up: 0,
             ending_bar: Some(BarlineType::Final),
             octave: 0,
             octaves_used: Vec::new(),
@@ -322,8 +407,8 @@ impl StaffBuilder {
         }
         losses.add_if(record.get("Muted") == Some("Y"), Loss::MutedStaves);
         losses.add_if(record.get("Visible") == Some("N"), Loss::HiddenStaves);
-        let layered = record.get("Layer") == Some("Y") || record.has("WithNextStaff", "Layer");
-        losses.add_if(layered, Loss::LayeredStaves);
+        self.with_next |=
+            record.get("Layer") == Some("Y") || record.has("WithNextStaff", "Layer");
         let lines = record.number::<u8>("Lines").unwrap_or(5);
         losses.add_if(lines != 5, Loss::StaffLines);
     }
@@ -519,6 +604,11 @@ impl StaffBuilder {
         });
 
         self.common_losses(record, losses);
+        self.stems_up += match record.list("Opts").find_map(|o| o.strip_prefix("Stem=")) {
+            Some("Up") => 1,
+            Some("Down") => -1,
+            _ => 0,
+        };
         losses.add_if(has_rest, Loss::RestWithNote);
         losses.add_if(special_heads, Loss::Noteheads);
         losses.add_if(record.has("Opts", "Muted"), Loss::MutedNotes);
@@ -735,7 +825,7 @@ impl StaffBuilder {
         Some(())
     }
 
-    fn finish(mut self, losses: &mut Losses) -> Staff {
+    fn finish(mut self, losses: &mut Losses) -> LayeredStaff {
         for _ in self.lyrics.iter().flatten().flatten() {
             losses.add(Loss::Lyrics);
         }
@@ -777,7 +867,7 @@ impl StaffBuilder {
         if first_clef.is_none() || first_note < first_clef && first_note.is_some() {
             self.staff.items.insert(0, StaffItem::Clef(ClefType::Treble));
         }
-        self.staff
+        LayeredStaff { staff: self.staff, with_next: self.with_next, stems_up: self.stems_up }
     }
 }
 

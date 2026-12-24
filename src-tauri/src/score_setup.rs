@@ -102,7 +102,7 @@ pub fn apply(
         SetupChange::Composer(composer) => score.metadata.composer = composer.trim().to_string(),
         SetupChange::RenameStaff { staff, name } => {
             score.staves[groups.get(staff)?.start].name = name.trim().to_string();
-            voices::sync(score);
+            voices::sync(score, cursor);
         }
         SetupChange::AddStaff(clef) => {
             let beside = voices::group(&score.staves, cursor.staff_index);

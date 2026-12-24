@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editor::Cursor;
 use crate::jumps::{jumps_to_follow, Follower, Go, Jumps};
+use crate::voices::group;
 use crate::model::{BarlineType, Score, Staff, StaffItem};
 use crate::signatures::{bar_start, markings_end, Lane};
 
@@ -124,22 +125,32 @@ pub fn endings_to_follow(staves: &[Staff]) -> Vec<BTreeMap<usize, EndingPasses>>
             && bars[a].iter().zip(&bars[b]).all(|(x, y)| (x.1, x.2) == (y.1, y.2))
     };
 
-    (0..staves.len())
-        .map(|staff| {
-            let lender = (0..staves.len()).find(|&i| !own[i].is_empty() && same_repeats(i, staff));
-            match lender {
-                Some(lender) if own[staff].is_empty() => own[lender]
-                    .iter()
-                    .map(|(&at, &passes)| {
-                        let bar = bars[lender].iter().take_while(|b| b.0 < at).count();
-                        let start = bar.checked_sub(1).map_or(0, |b| bars[staff][b].0 + 1);
-                        (start, passes)
-                    })
-                    .collect(),
-                _ => own[staff].clone(),
-            }
-        })
-        .collect()
+    // Moves endings to the same bars of another staff.
+    let on_staff = |endings: &BTreeMap<usize, EndingPasses>, from: usize, to: usize| {
+        let moved = endings.iter().filter_map(|(&at, &passes)| {
+            let bar = bars[from].iter().take_while(|b| b.0 < at).count();
+            let start = match bar.checked_sub(1) {
+                None => 0,
+                Some(barline) => bars[to].get(barline)?.0 + 1,
+            };
+            Some((start, passes))
+        });
+        moved.collect::<BTreeMap<_, _>>()
+    };
+
+    let mut followed: Vec<BTreeMap<usize, EndingPasses>> = Vec::with_capacity(staves.len());
+    for staff in 0..staves.len() {
+        let first = group(staves, staff).start;
+        let lender = (0..staves.len()).find(|&i| !own[i].is_empty() && same_repeats(i, staff));
+        followed.push(match lender {
+            _ if !own[staff].is_empty() => own[staff].clone(),
+            // The other voices of a staff go where the first one does.
+            _ if first < staff => on_staff(&followed[first], first, staff),
+            Some(lender) => on_staff(&own[lender], lender, staff),
+            None => BTreeMap::new(),
+        });
+    }
+    followed
 }
 
 /// Index of each barline, and whether it opens or closes a repeat.

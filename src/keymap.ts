@@ -68,6 +68,12 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return transpose({ Steps: e.shiftKey ? 7 : 1 });
       case "arrowdown":
         return transpose({ Steps: e.shiftKey ? -7 : -1 });
+      case "1":
+        return { kind: "editor", cmd: { action: "SelectVoice", voice: "Top" } };
+      case "2":
+        return { kind: "editor", cmd: { action: "SelectVoice", voice: "Middle" } };
+      case "3":
+        return { kind: "editor", cmd: { action: "SelectVoice", voice: "Bottom" } };
       case "t":
         return { kind: "transpose" };
       case "a":

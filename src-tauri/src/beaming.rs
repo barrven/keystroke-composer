@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use crate::layout::{STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{BeamMode, Duration, DurationBase, NoteEvent, Staff, StaffItem};
+use crate::voices::Placement;
 
 /// Ticks per quarter note. The smallest value that keeps every supported duration
 /// (down to a double-dotted triplet 64th) a whole number.
@@ -263,11 +264,12 @@ pub struct StaffBeams {
 }
 
 /// Lays out the beams that start within `items` on one staff. `notehead_xs` holds the notehead
-/// origin of every item.
+/// origin of every item, and `placements` how it keeps clear of other voices.
 pub fn layout_beams(
     staff: &Staff,
     items: Range<usize>,
     notehead_xs: &[f32],
+    placements: &[Placement],
     center_y: f32,
 ) -> StaffBeams {
     let mut out = StaffBeams::default();
@@ -275,7 +277,7 @@ pub fn layout_beams(
         if !items.contains(&group[0].item_index) {
             continue;
         }
-        layout_group(&mut out, staff, &group, notehead_xs, center_y);
+        layout_group(&mut out, staff, &group, notehead_xs, placements, center_y);
     }
     out
 }
@@ -291,6 +293,7 @@ fn layout_group(
     staff: &Staff,
     group: &[Member],
     notehead_xs: &[f32],
+    placements: &[Placement],
     center_y: f32,
 ) {
     let item = |m: &Member| &staff.items[m.item_index];
@@ -304,7 +307,7 @@ fn layout_group(
     // Grace notes always point up, so they read apart from the notes they lead into.
     let grace = item(first).is_grace();
     let scale = if grace { GRACE_SCALE } else { 1.0 };
-    let up = grace || lowest + highest < 0;
+    let up = grace || placements[first.item_index].stem_up.unwrap_or(lowest + highest < 0);
     // Direction from noteheads to beam, in canvas y.
     let dir = if up { -1.0 } else { 1.0 };
 
@@ -337,7 +340,10 @@ fn layout_group(
         .map(|(m, &y)| (x_of(m), y + dir * stem_length));
     let rest_limits = (first.item_index..last.item_index)
         .filter(|&i| matches!(staff.items[i], StaffItem::Rest(_)))
-        .map(|i| (notehead_xs[i], center_y + dir * (REST_HALF_HEIGHT + stack_depth)));
+        .map(|i| {
+            let rest_y = center_y - placements[i].rest_steps as f32 * STEP_Y;
+            (notehead_xs[i], rest_y + dir * (REST_HALF_HEIGHT + stack_depth))
+        });
     let y_at_start = note_limits
         .chain(rest_limits)
         .map(|(x, y)| y - slope * (x - x0))
@@ -448,7 +454,7 @@ mod tests {
             note(DurationBase::Eighth, 4),
         ];
         assert_eq!(beamed_items(&staff), vec![vec![0, 3], vec![1, 2]]);
-        let beams = layout_beams(&staff, 0..4, &[0.0, 40.0, 55.0, 80.0], 100.0);
+        let beams = layout_beams(&staff, 0..4, &[0.0, 40.0, 55.0, 80.0], &[Placement::default(); 4], 100.0);
         assert!(beams.stems[&1].up && !beams.stems[&0].up);
     }
 
@@ -523,7 +529,7 @@ mod tests {
     fn layout(items: Vec<StaffItem>) -> StaffBeams {
         let staff = staff(4, 4, items);
         let xs: Vec<f32> = (0..staff.items.len()).map(|i| i as f32 * 40.0).collect();
-        layout_beams(&staff, 0..staff.items.len(), &xs, 100.0)
+        layout_beams(&staff, 0..staff.items.len(), &xs, &vec![Placement::default(); xs.len()], 100.0)
     }
 
     #[test]

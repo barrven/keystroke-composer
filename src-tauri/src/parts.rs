@@ -40,7 +40,8 @@ pub fn list_parts(score: &Score) -> Vec<Part> {
     // Names have to tell the parts apart.
     let names: Vec<String> = parts.iter().map(|p| p.name.clone()).collect();
     for part in &mut parts {
-        let number = part.staves[0] + 1;
+        let before = 0..part.staves[0];
+        let number = before.filter(|&i| !shares_staff(&score.staves, i)).count() + 1;
         if is_unnamed(&part.name) {
             part.name = format!("Staff {number}");
         } else if names.iter().filter(|n| **n == part.name).count() > 1 {

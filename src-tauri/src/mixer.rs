@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::model::{MidiPatch, Score, Staff};
 use crate::soundfont::{Sound, DRUM_BANK};
+use crate::voices::{group, groups};
 
 /// The MIDI channel (counted from 0) whose staves play the drum kit.
 pub const DRUM_CHANNEL: u8 = 9;
@@ -115,6 +116,8 @@ pub struct Mixer {
 /// One staff as the mixer panel shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MixerStaff {
+    /// Index of its first voice in the score, to change it by.
+    pub staff_index: usize,
     pub name: String,
     pub program: u8,
     pub drums: bool,
@@ -150,9 +153,11 @@ impl Mixer {
         *self = Self::default();
     }
 
-    /// Staves that should not be heard. Mute wins over solo.
-    pub fn silent_staves(&self, staff_count: usize) -> Vec<bool> {
-        (0..staff_count)
+    /// Which entries of the score should not be heard. The buttons are set for the first voice of
+    /// a staff and hold for all of them. Mute wins over solo.
+    pub fn silent_staves(&self, staves: &[Staff]) -> Vec<bool> {
+        (0..staves.len())
+            .map(|i| group(staves, i).start)
             .map(|i| {
                 self.muted.contains(&i) || (!self.solo.is_empty() && !self.solo.contains(&i))
             })
@@ -160,10 +165,9 @@ impl Mixer {
     }
 
     pub fn staves(&self, staves: &[Staff]) -> Vec<MixerStaff> {
-        staves
-            .iter()
-            .enumerate()
-            .map(|(i, staff)| MixerStaff {
+        let rows = groups(staves).into_iter().map(|voices| (voices.start, &staves[voices.start]));
+        rows.map(|(i, staff)| MixerStaff {
+                staff_index: i,
                 name: staff.name.clone(),
                 program: staff.instrument.program.min(127),
                 drums: plays_drums(&staff.instrument),
@@ -177,6 +181,7 @@ impl Mixer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Voice;
 
     fn score(patches: &[(u8, u8)]) -> Score {
         let mut score = Score::new_starter();
@@ -229,22 +234,37 @@ mod tests {
         assert!(!plays_drums(&horn) && horn.program == 60);
     }
 
+    fn staves(count: usize) -> Vec<Staff> {
+        score(&vec![(0, 0); count]).staves
+    }
+
+    #[test]
+    fn voices_of_a_staff_share_a_row() {
+        let mut staves = staves(3);
+        staves[1].voice = Voice::Bottom;
+        let mut mixer = Mixer::default();
+        mixer.toggle_mute(0);
+        assert_eq!(mixer.silent_staves(&staves), vec![true, true, false]);
+        let rows: Vec<_> = mixer.staves(&staves).iter().map(|r| (r.staff_index, r.muted)).collect();
+        assert_eq!(rows, [(0, true), (2, false)]);
+    }
+
     #[test]
     fn mute_and_solo_decide_what_is_heard() {
         let mut mixer = Mixer::default();
-        assert_eq!(mixer.silent_staves(3), vec![false; 3]);
+        assert_eq!(mixer.silent_staves(&staves(3)), vec![false; 3]);
         mixer.toggle_mute(0);
-        assert_eq!(mixer.silent_staves(3), vec![true, false, false]);
+        assert_eq!(mixer.silent_staves(&staves(3)), vec![true, false, false]);
         mixer.toggle_solo(0);
         mixer.toggle_solo(1);
-        assert_eq!(mixer.silent_staves(3), vec![true, false, true]);
+        assert_eq!(mixer.silent_staves(&staves(3)), vec![true, false, true]);
         mixer.toggle_mute(0);
-        assert_eq!(mixer.silent_staves(3), vec![false, false, true]);
+        assert_eq!(mixer.silent_staves(&staves(3)), vec![false, false, true]);
         mixer.follow(&[7, 8, 9], &[9, 5, 8, 7]);
-        assert_eq!(mixer.silent_staves(4), vec![true, true, false, false]);
+        assert_eq!(mixer.silent_staves(&staves(4)), vec![true, true, false, false]);
         mixer.follow(&[9, 5, 8, 7], &[9, 5]);
-        assert_eq!(mixer.silent_staves(2), vec![false; 2]);
+        assert_eq!(mixer.silent_staves(&staves(2)), vec![false; 2]);
         mixer.reset();
-        assert_eq!(mixer.silent_staves(3), vec![false; 3]);
+        assert_eq!(mixer.silent_staves(&staves(3)), vec![false; 3]);
     }
 }

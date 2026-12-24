@@ -18,6 +18,7 @@ use crate::lyrics::StaffRows;
 use crate::model::{BarlineType, Score, Staff, StaffItem};
 use crate::parts::{extract, list_parts};
 use crate::spacing::system_item_xs;
+use crate::voices::shares_staff;
 
 /// Staff heights that can be asked for, in millimeters.
 const STAFF_HEIGHTS: RangeInclusive<f32> = 3.0..=15.0;
@@ -715,6 +716,7 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
                 rows: &rows,
                 left: 0.0,
                 right: line.right,
+                fillers_of: None,
             },
         )
     };
@@ -745,8 +747,10 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
             .staves
             .iter()
             .zip(&line.ranges)
-            .map(|(staff, range)| match staff.items[range.clone()].last() {
+            .enumerate()
+            .map(|(i, (staff, range))| match staff.items[range.clone()].last() {
                 Some(StaffItem::Barline(_)) => Vec::new(),
+                _ if shares_staff(&score.staves, i) => Vec::new(),
                 _ => vec![StaffItem::Barline(BarlineType::Single)],
             })
             .collect();
@@ -774,7 +778,10 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
 
 fn draw_staff_names(out: &mut Vec<DrawPrimitive>, staves: &[Staff], indent: f32) {
     let rows = StaffRows::new(staves);
-    for (staff, top) in staves.iter().zip(rows.tops) {
+    for (i, (staff, top)) in staves.iter().zip(rows.tops).enumerate() {
+        if shares_staff(staves, i) {
+            continue;
+        }
         let name = staff.name.trim();
         if !name.is_empty() {
             let size = fitting_size(name, STAFF_NAME_SIZE, indent - 14.0);

@@ -17,6 +17,7 @@ use crate::model::{
     NoteEvent, Score, Staff, StaffItem,
 };
 use crate::playback::{duration_ticks, length, DYNAMIC_VELOCITIES};
+use crate::voices::{placements, shares_staff, Placement};
 
 use super::FLOW_STYLES;
 
@@ -55,11 +56,12 @@ pub fn export_nwctxt(score: &Score) -> NwcExport {
     ));
 
     let channels = channels(&score.staves);
+    let placements = placements(&score.staves);
     let mut longer_repeats = 0;
     for (index, endings) in endings_to_follow(&score.staves).iter().enumerate() {
         let staff = &score.staves[index];
-        out.staff_header(staff, channels[index]);
-        out.items(score, index, endings);
+        out.staff_header(staff, channels[index], shares_staff(&score.staves, index + 1));
+        out.items(score, index, endings, &placements[index]);
         longer_repeats = longer_repeats.max(repeats_from_further_back(&staff.items));
     }
     out.line(FOOTER);
@@ -142,6 +144,9 @@ struct Context {
     stem: Option<&'static str>,
     hairpin: Option<&'static str>,
     lyric: Option<&'static str>,
+    /// How far a rest makes way for another voice.
+    rest_steps: i32,
+    hidden: bool,
 }
 
 impl Writer {
@@ -150,7 +155,8 @@ impl Writer {
         self.text.push_str("\r\n");
     }
 
-    fn staff_header(&mut self, staff: &Staff, channel: u8) {
+    /// `layered` staves share their lines with the next one.
+    fn staff_header(&mut self, staff: &Staff, channel: u8, layered: bool) {
         let name = quote(if staff.name.trim().is_empty() { "Staff" } else { &staff.name });
         self.line(&format!("|AddStaff|Name:{name}|Label:{name}|Group:\"Standard\""));
 
@@ -167,7 +173,8 @@ impl Writer {
         };
         self.line(&format!(
             "|StaffProperties|EndingBar:{ending_bar}|Visible:Y|BoundaryTop:{above}\
-             |BoundaryBottom:{below}|Lines:5|Color:Default"
+             |BoundaryBottom:{below}|Lines:5{}|Color:Default",
+            if layered { "|WithNextStaff:Layer" } else { "" },
         ));
         let patch = &staff.instrument;
         self.line(&format!(
@@ -204,9 +211,15 @@ impl Writer {
         }
     }
 
-    fn items(&mut self, score: &Score, index: usize, endings: &BTreeMap<usize, EndingPasses>) {
+    fn items(
+        &mut self,
+        score: &Score,
+        index: usize,
+        endings: &BTreeMap<usize, EndingPasses>,
+        placements: &[Placement],
+    ) {
         let staff = &score.staves[index];
-        let contexts = contexts(staff);
+        let contexts = contexts(staff, placements);
         let groups = ending_groups(&staff.items, endings);
         let mut all_items = score.staves.iter().flat_map(|s| &s.items);
         let jumps = all_items.any(|i| matches!(i, StaffItem::Flow(mark) if mark.is_jump()));
@@ -320,7 +333,16 @@ impl Writer {
             StaffItem::Note(_) | StaffItem::Chord(_) => self.notes(item.notes(), context),
             StaffItem::Rest(duration) => {
                 let dur = duration_text(*duration, context);
-                self.line(&format!("|Rest|Dur:{dur}{}", options(context)));
+                let mut options: Vec<String> = context.hairpin.iter().map(|h| h.to_string()).collect();
+                if context.rest_steps != 0 {
+                    options.push(format!("VertOffset={}", context.rest_steps));
+                }
+                let options = match options.is_empty() {
+                    true => String::new(),
+                    false => format!("|Opts:{}", options.join(",")),
+                };
+                let hidden = if context.hidden { "|Visibility:Never" } else { "" };
+                self.line(&format!("|Rest|Dur:{dur}{options}{hidden}"));
             }
             StaffItem::Dynamic(marking) => {
                 // Hairpins are a flag on each note under them
@@ -470,12 +492,12 @@ fn options(context: &Context) -> String {
     }
 }
 
-fn contexts(staff: &Staff) -> Vec<Context> {
+fn contexts(staff: &Staff, placements: &[Placement]) -> Vec<Context> {
     let items = &staff.items;
     let mut out = vec![Context::default(); items.len()];
 
     // Only the stem directions are used, and they don't depend on where the notes stand.
-    let stems = layout_beams(staff, 0..items.len(), &vec![0.0; items.len()], 0.0).stems;
+    let stems = layout_beams(staff, 0..items.len(), &vec![0.0; items.len()], placements, 0.0).stems;
     for group in beamed_items(staff) {
         for (n, &i) in group.iter().enumerate() {
             out[i].beam = Some(match n {
@@ -485,6 +507,14 @@ fn contexts(staff: &Staff) -> Vec<Context> {
             });
             out[i].stem = stems.get(&i).map(|s| if s.up { "Stem=Up" } else { "Stem=Down" });
         }
+    }
+
+    for (context, placement) in out.iter_mut().zip(placements) {
+        if let (None, Some(up)) = (context.stem, placement.stem_up) {
+            context.stem = Some(if up { "Stem=Up" } else { "Stem=Down" });
+        }
+        context.rest_steps = placement.rest_steps;
+        context.hidden = placement.filler;
     }
 
     mark_triplets(items, &mut out);
@@ -685,12 +715,14 @@ fn quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::endings::routes;
     use crate::hairpins::is_hairpin_mark;
     use super::*;
     use crate::model::{Articulations, BeamMode, DynamicMarking};
     use crate::musicxml::tests::Rng;
     use crate::nwc::import_nwc;
     use crate::playback::build_timeline;
+    use crate::voices::group;
 
     fn reopen(score: &Score) -> Score {
         let export = export_nwctxt(score);
@@ -789,7 +821,7 @@ mod tests {
     #[test]
     fn random_scores_come_back_the_same() {
         let (mut compared, mut with_wedges) = (0, 0);
-        for seed in 0..3000 {
+        for seed in 0..3200 {
             let mut score = Rng(seed).score();
             score.tempo_map.changes.clear();
             // Given as a mark here, because NoteWorthy has no other place for the first tempo. It is
@@ -821,6 +853,7 @@ mod tests {
                     }
                 }
             }
+            crate::voices::sync(&mut score, &mut Default::default());
             // Where the app itself puts them. Anywhere else, these staves have no beat in common.
             let mut cursor = crate::editor::Cursor { staff_index: 0, item_index: 0, pos: 0 };
             for staff in 0..score.staves.len() {
@@ -832,6 +865,7 @@ mod tests {
                     }
                 }
             }
+            crate::voices::sync(&mut score, &mut Default::default());
             let back = reopen(&score);
             let context = || format!("seed {seed}\n{}", export_nwctxt(&score).text);
             assert_eq!(back.staves.len(), score.staves.len());
@@ -872,7 +906,14 @@ mod tests {
             let borrowed_empty = score.staves.iter().zip(endings_to_follow(&score.staves)).any(|(s, e)| {
                 e.keys().any(|&i| matches!(s.items.get(i), Some(StaffItem::Barline(_))))
             });
-            if borrowed_empty {
+            // Bars without anything in them can split up the endings of one voice and not another.
+            let routes = routes(&score.staves);
+            let endings_of = |i: usize| -> Vec<_> {
+                ending_groups(&score.staves[i].items, &routes[i].endings).into_values().collect()
+            };
+            let split_up = (0..score.staves.len())
+                .any(|i| endings_of(i) != endings_of(group(&score.staves, i).start));
+            if borrowed_empty || split_up {
                 continue;
             }
             compared += 1;

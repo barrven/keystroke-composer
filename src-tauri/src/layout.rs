@@ -15,9 +15,10 @@ use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
     StaffItem,
 };
-use crate::playback::Timeline;
+use crate::playback::{Timeline, TrackStep};
 use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
+use crate::voices::{group, groups, placements, shares_staff, Placement};
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
 pub const STEP_Y: f32 = STAFF_LINE_SPACING / 2.0; // One diatonic step (line or space)
@@ -204,26 +205,28 @@ pub(crate) fn first_staff_top(score: &Score) -> f32 {
 }
 
 /// Pairs a compiled timeline with positions on the page. Staves can be at different places in a
-/// repeat, so each has its own playhead.
+/// repeat, so each has its own playhead, which its voices share.
 pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> {
     let rows = StaffRows::new(&score.staves);
-    system_item_xs(&score.staves, first_item_x(score))
-        .iter()
-        .zip(&timeline.tracks)
-        .enumerate()
-        .map(|(i, (xs, track))| {
+    let xs = system_item_xs(&score.staves, first_item_x(score));
+    let step = |staff: usize, s: &TrackStep| PlayheadStep {
+        seconds: s.seconds,
+        x: head_center(score.staves[staff].items.get(s.item_index), xs[staff][s.item_index]),
+    };
+    let voices = groups(&score.staves).into_iter();
+    voices
+        .map(|voices| {
+            // One playhead goes along with whichever voice moves on.
+            let tracks = || voices.clone().filter_map(|i| Some((i, timeline.tracks.get(i)?)));
+            let mut steps: Vec<PlayheadStep> =
+                tracks().flat_map(|(i, track)| track.steps.iter().map(move |s| (i, s))).map(|(i, s)| step(i, s)).collect();
+            steps.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+            steps.dedup_by(|b, a| (b.seconds - a.seconds).abs() < 1e-6);
             PlayheadTrack {
-                y: first_staff_top(score) + rows.tops[i] - 12.0,
+                y: first_staff_top(score) + rows.tops[voices.start] - 12.0,
                 height: 4.0 * STAFF_LINE_SPACING + 24.0,
-                steps: track
-                    .steps
-                    .iter()
-                    .map(|s| PlayheadStep {
-                        seconds: s.seconds,
-                        x: head_center(score.staves[i].items.get(s.item_index), xs[s.item_index]),
-                    })
-                    .collect(),
-                end_seconds: track.end_seconds,
+                steps,
+                end_seconds: tracks().map(|(_, t)| t.end_seconds).fold(0.0, f64::max),
             }
         })
         .collect()
@@ -329,20 +332,23 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let rows = StaffRows::new(&score.staves);
     let height = (top_y + rows.end + 64.0).max(460.0);
 
-    // Behind the music
-    for (staff_idx, xs) in staff_xs.iter().enumerate() {
-        let Some(range) = editor.selection.as_ref().and_then(|s| s.on_staff(staff_idx)) else {
+    // Behind the music. Voices on one staff share a frame, or their colors would add up.
+    for voices in groups(&score.staves) {
+        let spans = voices.clone().filter_map(|staff_idx| {
+            let range = editor.selection.as_ref()?.on_staff(staff_idx)?;
+            let items = &score.staves[staff_idx].items;
+            let span = |i: usize| item_span(items.get(i), staff_xs[staff_idx][i]);
+            // Wedge marks have no place of their own.
+            let last = hairpins::item_before(items, range.end).unwrap_or(range.start);
+            Some((span(hairpins::skip_marks(items, range.start)).0 - 5.0, span(last).1 + 5.0))
+        });
+        let Some((left, right)) = spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
             continue;
         };
-        let items = &score.staves[staff_idx].items;
-        let span = |i: usize| item_span(items.get(i), xs[i]);
-        // Wedge marks have no place of their own.
-        let last = hairpins::item_before(items, range.end).unwrap_or(range.start);
-        let left = span(hairpins::skip_marks(items, range.start)).0 - 5.0;
         primitives.push(DrawPrimitive::Rect {
             x: left,
-            y: top_y + rows.tops[staff_idx] - 18.0,
-            w: span(last).1 + 5.0 - left,
+            y: top_y + rows.tops[voices.start] - 18.0,
+            w: right - left,
             h: 4.0 * STAFF_LINE_SPACING + 36.0,
             radius: 4.0,
             fill: Some("selection".to_string()),
@@ -360,6 +366,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             rows: &rows,
             left: margin_left,
             right: line_end_x,
+            fillers_of: Some(editor.cursor.staff_index),
         },
     ));
 
@@ -370,15 +377,17 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
 
         // Staff name label
-        primitives.push(DrawPrimitive::Text {
-            x: margin_left,
-            y: staff_top - 16.0,
-            text: staff.name.to_uppercase(),
-            size: 10.5,
-            color: "muted".to_string(),
-            font: "ui".to_string(),
-            align: "left".to_string(),
-        });
+        if !shares_staff(&score.staves, staff_idx) {
+            primitives.push(DrawPrimitive::Text {
+                x: margin_left,
+                y: staff_top - 16.0,
+                text: staff.name.to_uppercase(),
+                size: 10.5,
+                color: "muted".to_string(),
+                font: "ui".to_string(),
+                align: "left".to_string(),
+            });
+        }
 
         let xs = &staff_xs[staff_idx];
         for opened_by in miscounted_bars(staff) {
@@ -390,7 +399,11 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                 }
                 Some(i) => xs[i] + 15.0,
             };
-            draw_bar_warning(&mut bar_warnings, x, staff_top);
+            let mut warning = Vec::new();
+            draw_bar_warning(&mut warning, x, staff_top);
+            if !bar_warnings.contains(&warning[0]) {
+                bar_warnings.extend(warning); // unless another voice has it already
+            }
         }
 
         // Persistent cursor indicator on active staff
@@ -468,6 +481,8 @@ pub(crate) struct SystemSlice<'a> {
     pub rows: &'a StaffRows,
     pub left: f32,
     pub right: f32,
+    /// The entry whose filler rests to show; see `Placement::filler`.
+    pub fillers_of: Option<usize>,
 }
 
 /// Draws the staff lines and music of one system, without anything that only the editor shows.
@@ -479,6 +494,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
         rows,
         left,
         right,
+        fillers_of,
     } = *slice;
     let mut primitives = Vec::new();
 
@@ -496,44 +512,61 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
         });
     }
 
+    let placements = placements(&score.staves);
+    // Where drawing the current staff began, and the barlines it has so far
+    let mut drawn = 0;
+    let mut bar_xs: Vec<f32> = Vec::new();
     for (staff_idx, staff) in score.staves.iter().enumerate() {
-        let drawn = primitives.len();
+        let shares_lines = shares_staff(&score.staves, staff_idx);
+        if !shares_lines {
+            drawn = primitives.len();
+            bar_xs.clear();
+        }
         let staff_top = top_y + rows.tops[staff_idx];
         let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
         let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
 
-        // 5 crisp staff lines
-        for line in 0..5 {
-            let ly = staff_top + (line as f32) * STAFF_LINE_SPACING;
+        if !shares_lines {
+            // 5 crisp staff lines
+            for line in 0..5 {
+                let ly = staff_top + (line as f32) * STAFF_LINE_SPACING;
+                primitives.push(DrawPrimitive::Line {
+                    x1: left,
+                    y1: ly,
+                    x2: right,
+                    y2: ly,
+                    color: "staff".to_string(),
+                    width: 1.0,
+                });
+            }
+
+            // Opening barline
             primitives.push(DrawPrimitive::Line {
                 x1: left,
-                y1: ly,
-                x2: right,
-                y2: ly,
-                color: "staff".to_string(),
-                width: 1.0,
+                y1: staff_top,
+                x2: left,
+                y2: staff_bottom,
+                color: "ink".to_string(),
+                width: 1.6,
             });
         }
 
-        // Opening barline
-        primitives.push(DrawPrimitive::Line {
-            x1: left,
-            y1: staff_top,
-            x2: left,
-            y2: staff_bottom,
-            color: "ink".to_string(),
-            width: 1.6,
-        });
-
         let xs = &item_xs[staff_idx];
-        let notehead_xs: Vec<f32> = staff.items.iter().zip(xs).map(|(item, x)| head_left(item, *x)).collect();
+        let placed = &placements[staff_idx];
+        let notehead_xs: Vec<f32> = (staff.items.iter().zip(xs).zip(placed))
+            .map(|((item, x), placement)| head_left(item, *x) + placement.head_dx)
+            .collect();
         let range = item_ranges[staff_idx].clone();
-        let beams = layout_beams(staff, range.clone(), &notehead_xs, center_y);
+        let beams = layout_beams(staff, range.clone(), &notehead_xs, placed, center_y);
 
         // Draw staff items
         for (item_idx, item) in staff.items.iter().enumerate().take(range.end).skip(range.start) {
             let x = xs[item_idx];
             match item {
+                // The first voice shows these for all.
+                StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. }
+                    if shares_lines => {}
+                StaffItem::Barline(_) if bar_xs.iter().any(|bar| (bar - x).abs() < 0.5) => {}
                 StaffItem::Clef(clef) => {
                     // Exact SMuFL baseline alignment:
                     // G clef -> line 2 (staff_top + 3*SP)
@@ -597,13 +630,19 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 }
                 StaffItem::Barline(kind) => {
                     draw_barline(&mut primitives, x + 8.0, staff_top, staff_bottom, *kind);
+                    bar_xs.push(x);
                 }
                 StaffItem::Note(_) | StaffItem::Chord(_) => {
                     let stem = beams.stems.get(&item_idx).copied();
-                    draw_note_stack(&mut primitives, head_center(Some(item), x), center_y, item.notes(), stem);
+                    let center = head_center(Some(item), x);
+                    draw_note_stack(&mut primitives, center, center_y, item.notes(), stem, placed[item_idx]);
                 }
                 StaffItem::Rest(dur) => {
-                    draw_rest(&mut primitives, x + 16.0, staff_top, center_y, *dur);
+                    let Placement { filler, rest_steps, head_dx, .. } = placed[item_idx];
+                    if !filler || fillers_of == Some(staff_idx) {
+                        let color = if filler { "accent-ghost" } else { "ink" };
+                        draw_rest(&mut primitives, x + 16.0 + head_dx, center_y, *dur, rest_steps, color);
+                    }
                 }
                 StaffItem::Dynamic(_) => {} // drawn once the notes are
                 StaffItem::Tempo(bpm) => {
@@ -651,7 +690,12 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                     _ => xs[span.start],
                 };
                 let x2 = if span.end < range.end { xs[span.end] + 8.0 } else { xs[range.end].min(right) };
-                let highest = staff.items[start..end].iter().flat_map(|i| i.notes()).map(|n| n.pos).max();
+                // Over all voices: the others may have other indices, so look at the whole system
+                let voices = group(&score.staves, staff_idx);
+                let own = &staff.items[start..end];
+                let others = voices.filter(|&v| v != staff_idx).map(|v| &score.staves[v].items[item_ranges[v].clone()]);
+                let items = std::iter::once(own).chain(others).flatten();
+                let highest = items.flat_map(|i| i.notes()).map(|n| n.pos).max();
                 let y = (staff_top - 30.0).min(center_y - highest.unwrap_or(0) as f32 * STEP_Y - 34.0);
                 draw_ending(&mut primitives, &span, x1, x2, y, &range);
             }
@@ -675,9 +719,17 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
             let y = label.y + if label.up { -5.0 } else { 13.0 };
             draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
         }
-        draw_dynamics(&mut primitives, drawn, &staff.items, range.clone(), xs, staff_bottom);
-        draw_fermatas(&mut primitives, drawn, &staff.items, range.clone(), xs, staff_top);
-        draw_marks(&mut primitives, drawn, &staff.items, range, xs, staff_top);
+        // Clear of the notes of every voice, so not before all are drawn
+        if !shares_staff(&score.staves, staff_idx + 1) {
+            for voice in group(&score.staves, staff_idx) {
+                let range = item_ranges[voice].clone();
+                let items = &score.staves[voice].items;
+                let xs = &item_xs[voice];
+                draw_dynamics(&mut primitives, drawn, items, range.clone(), xs, staff_bottom);
+                draw_fermatas(&mut primitives, drawn, items, range.clone(), xs, staff_top);
+                draw_marks(&mut primitives, drawn, items, range, xs, staff_top);
+            }
+        }
     }
     primitives
 }
@@ -867,14 +919,17 @@ fn draw_triplet_numeral(out: &mut Vec<DrawPrimitive>, x: f32, y: f32) {
     });
 }
 
-/// Draws a note or chord. `beamed` replaces its own stem, flag and triplet numeral.
+/// Draws a note or chord. `beamed` replaces its own stem, flag and triplet numeral, and
+/// `placement` keeps it clear of other voices.
 fn draw_note_stack(
     out: &mut Vec<DrawPrimitive>,
     cx: f32,
     center_y: f32,
     notes: &[NoteEvent],
     beamed: Option<BeamedStem>,
+    placement: Placement,
 ) {
+    let cx = cx + placement.head_dx;
     if notes.is_empty() {
         return;
     }
@@ -897,7 +952,18 @@ fn draw_note_stack(
 
     let min_pos = notes.iter().map(|n| n.pos).min().unwrap_or(0);
     let max_pos = notes.iter().map(|n| n.pos).max().unwrap_or(0);
-    let stem_up = beamed.map_or(grace || (min_pos + max_pos) < 0, |stem| stem.up);
+    let by_pitch = min_pos + max_pos < 0;
+    let stem_up = beamed.map_or(grace || placement.stem_up.unwrap_or(by_pitch), |stem| stem.up);
+    let stem_len = 3.5 * STAFF_LINE_SPACING * scale; // Standard 3.5 staff spaces
+    let stem_end = beamed.map_or_else(
+        || {
+            let (pos, length) = if stem_up { (max_pos, -stem_len) } else { (min_pos, stem_len) };
+            center_y - pos as f32 * STEP_Y + length
+        },
+        |stem| stem.y_end,
+    );
+    // Marks go opposite the stem, but away from the other voices when there are any.
+    let marks_below = if placement.stem_up.is_some() { !stem_up } else { stem_up };
 
     for note in notes {
         let cy = center_y - (note.pos as f32) * STEP_Y;
@@ -906,7 +972,7 @@ fn draw_note_stack(
         // Accidental
         if let Some(acc) = note.accidental {
             out.push(DrawPrimitive::Text {
-                x: notehead_x - 14.0 * scale,
+                x: notehead_x - 14.0 * scale + placement.accidental_dx,
                 y: cy,
                 text: accidental_glyph(acc).to_string(),
                 size: em,
@@ -935,7 +1001,7 @@ fn draw_note_stack(
         };
         for d in 0..note.duration.dots {
             out.push(DrawPrimitive::Text {
-                x: notehead_x + (19.0 + (d as f32) * 6.5) * scale,
+                x: notehead_x + (19.0 + (d as f32) * 6.5) * scale + placement.dots_dx,
                 y: dot_y,
                 text: AUG_DOT.to_string(),
                 size: em,
@@ -947,7 +1013,7 @@ fn draw_note_stack(
 
         // Tie / slur curve
         if note.tie || note.slur {
-            let dir = if stem_up { 1.0 } else { -1.0 };
+            let dir = if marks_below { 1.0 } else { -1.0 };
             out.push(DrawPrimitive::ArcCurve {
                 x1: cx + 5.0 * scale,
                 y1: cy + dir * 7.0 * scale,
@@ -961,13 +1027,16 @@ fn draw_note_stack(
         }
 
         // Articulations (real SMuFL glyphs)
-        let art_dir = if stem_up { 1.0 } else { -1.0 };
-        let mut ay = cy + art_dir * 16.0 * scale;
+        let art_dir = if marks_below { 1.0 } else { -1.0 };
+        let mut ay = match placement.stem_up {
+            Some(_) if has_stem => stem_end + art_dir * 9.0 * scale,
+            _ => cy + art_dir * 16.0 * scale,
+        };
         if note.articulations.staccato {
             out.push(DrawPrimitive::Text {
                 x: cx,
                 y: ay,
-                text: if stem_up {
+                text: if marks_below {
                     ART_STACCATO_BELOW
                 } else {
                     ART_STACCATO_ABOVE
@@ -984,7 +1053,7 @@ fn draw_note_stack(
             out.push(DrawPrimitive::Text {
                 x: cx,
                 y: ay,
-                text: if stem_up {
+                text: if marks_below {
                     ART_TENUTO_BELOW
                 } else {
                     ART_TENUTO_ABOVE
@@ -1001,7 +1070,7 @@ fn draw_note_stack(
             out.push(DrawPrimitive::Text {
                 x: cx,
                 y: ay,
-                text: if stem_up {
+                text: if marks_below {
                     ART_ACCENT_BELOW
                 } else {
                     ART_ACCENT_ABOVE
@@ -1019,13 +1088,8 @@ fn draw_note_stack(
     if has_stem {
         let top_y = center_y - (max_pos as f32) * STEP_Y;
         let bot_y = center_y - (min_pos as f32) * STEP_Y;
-        let stem_len = 3.5 * STAFF_LINE_SPACING * scale; // Standard 3.5 staff spaces
-        let (y_start, y_end) = if stem_up {
-            (bot_y - 2.0, top_y - stem_len)
-        } else {
-            (top_y + 2.0, bot_y + stem_len)
-        };
-        let y_end = beamed.map_or(y_end, |stem| stem.y_end);
+        let y_start = if stem_up { bot_y - 2.0 } else { top_y + 2.0 };
+        let y_end = stem_end;
         out.push(DrawPrimitive::NoteStem {
             notehead_x,
             y_start,
@@ -1044,29 +1108,34 @@ fn draw_note_stack(
     }
 }
 
+/// Draws a rest, moved up by `steps` lines and spaces to make way for another voice.
 fn draw_rest(
     out: &mut Vec<DrawPrimitive>,
     cx: f32,
-    staff_top: f32,
     center_y: f32,
     dur: Duration,
+    steps: i32,
+    color: &str,
 ) {
-    // SMuFL baseline rules: whole rest hangs from line 4; half & others sit on line 3.
-    let (glyph, gy) = match dur.base {
-        DurationBase::Whole => (REST_WHOLE, staff_top + 1.0 * STAFF_LINE_SPACING),
-        DurationBase::Half => (REST_HALF, center_y),
-        DurationBase::Quarter => (REST_QUARTER, center_y),
-        DurationBase::Eighth => (REST_8TH, center_y),
-        DurationBase::Sixteenth => (REST_16TH, center_y),
-        DurationBase::ThirtySecond => (REST_32ND, center_y),
-        DurationBase::SixtyFourth => (REST_64TH, center_y),
+    // SMuFL baseline rules: whole rest hangs from line 4; half & others sit on line 3. These two
+    // must stay on a line of the staff.
+    let (glyph, line, highest) = match dur.base {
+        DurationBase::Whole => (REST_WHOLE, 2, 4),
+        DurationBase::Half => (REST_HALF, 0, 2),
+        DurationBase::Quarter => (REST_QUARTER, 0, i32::MAX),
+        DurationBase::Eighth => (REST_8TH, 0, i32::MAX),
+        DurationBase::Sixteenth => (REST_16TH, 0, i32::MAX),
+        DurationBase::ThirtySecond => (REST_32ND, 0, i32::MAX),
+        DurationBase::SixtyFourth => (REST_64TH, 0, i32::MAX),
     };
+    let gy = center_y - (line + steps).min(highest) as f32 * STEP_Y;
+    let shift = gy + line as f32 * STEP_Y - center_y;
     out.push(DrawPrimitive::Text {
         x: cx - 7.0,
         y: gy,
         text: glyph.to_string(),
         size: SMUF_EM,
-        color: "ink".to_string(),
+        color: color.to_string(),
         font: "smufl".to_string(),
         align: "left".to_string(),
     });
@@ -1074,10 +1143,10 @@ fn draw_rest(
     for d in 0..dur.dots {
         out.push(DrawPrimitive::Text {
             x: cx + 11.0 + (d as f32) * 6.5,
-            y: center_y - STEP_Y,
+            y: center_y + shift - STEP_Y,
             text: AUG_DOT.to_string(),
             size: SMUF_EM,
-            color: "ink".to_string(),
+            color: color.to_string(),
             font: "smufl".to_string(),
             align: "left".to_string(),
         });

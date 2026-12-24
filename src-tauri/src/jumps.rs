@@ -208,6 +208,18 @@ pub(crate) fn marks_missing(
     missing
 }
 
+/// Takes out the marks that another staff has at the same places.
+pub(crate) fn remove_known(items: &mut Vec<StaffItem>, known: &Staff) {
+    let known: Vec<(Place, FlowMark)> = placed(&known.items).collect();
+    let repeated = |&(i, mark): &(usize, FlowMark)| {
+        known.contains(&(Place::of(items, i, mark.is_target()), mark))
+    };
+    let repeated: Vec<usize> = marks(items).filter(repeated).map(|(i, _)| i).collect();
+    repeated.into_iter().rev().for_each(|i| {
+        items.remove(i);
+    });
+}
+
 /// Keeps the marks of a staff that was taken out, on the highest staff that has their bar.
 pub(crate) fn adopt(score: &mut Score, cursor: &mut Cursor, removed: &Staff) {
     for found in placed(&removed.items) {

@@ -16,6 +16,9 @@ export type Accidental =
 
 export type BeamMode = "Auto" | "Join" | "Break" | "Flag";
 
+/** One of up to three voices on a staff; see `voices.rs`. */
+export type Voice = "Top" | "Middle" | "Bottom";
+
 export type ClefType = "Treble" | "Bass" | "Alto" | "Tenor" | "Percussion";
 
 export type MusicFontId = "Leland" | "Bravura" | "Petaluma";
@@ -85,6 +88,7 @@ export type EditorCommand =
   | { action: "JumpStaffEnd" }
   | { action: "StaffUp" }
   | { action: "StaffDown" }
+  | { action: "SelectVoice"; voice: Voice }
   | { action: "Extend"; to: Extent }
   | { action: "SelectAll" }
   | { action: "ClearSelection" }
@@ -259,6 +263,9 @@ export interface Part {
 export interface StatusSnapshot {
   staff_index: number;
   staff_name: string;
+  /** The voice with the cursor, and those the staff has. */
+  voice: Voice;
+  voices: Voice[];
   clef: ClefType;
   bar_number: number;
   item_index: number;
@@ -319,6 +326,8 @@ export interface EditorFrame {
 
 /** One staff in the mixer panel. */
 export interface MixerStaff {
+  /** Index of its first voice in the score. */
+  staff_index: number;
   name: string;
   program: number;
   drums: boolean;

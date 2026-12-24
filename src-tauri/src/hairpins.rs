@@ -132,6 +132,13 @@ fn wedges(items: &[StaffItem]) -> Vec<Wedge> {
         .collect()
 }
 
+/// Ends a wedge that runs to the end of a staff, before more rests are added there.
+pub(crate) fn close_last(items: &mut Vec<StaffItem>) {
+    if let Some(wedge) = wedges(items).last().filter(|w| !w.closed && w.end == items.len()) {
+        items.push(wedge.kind.end_mark());
+    }
+}
+
 /// Moves a place where a selection starts or ends to before the wedges starting there, so that a
 /// wedge goes with its notes.
 pub(crate) fn before_starts(items: &[StaffItem], index: usize) -> usize {
@@ -596,6 +603,7 @@ mod tests {
             rows: &StaffRows::new(&score.staves),
             left: 0.0,
             right: 1000.0,
+            fillers_of: None,
         };
         let lines: Vec<_> = draw_system(&score, &slice)
             .into_iter()

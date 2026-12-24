@@ -96,6 +96,14 @@ pub(crate) fn draw_fermatas(
             StaffItem::Barline(_) => xs[i] + 8.0,
             item => head_center(Some(item), xs[i]),
         };
+        // One is enough for several voices.
+        let is_there = |p: &DrawPrimitive| match p {
+            DrawPrimitive::Text { x: other, text, .. } => text == FERMATA && (x - other).abs() < HALF_WIDTH,
+            _ => false,
+        };
+        if out[drawn..].iter().any(is_there) {
+            continue;
+        }
         let top = ink_top(&out[drawn..], x - HALF_WIDTH, x + HALF_WIDTH).unwrap_or(staff_top);
         out.push(DrawPrimitive::Text {
             x,

@@ -33,6 +33,7 @@ import type {
   MusicFontId,
   PlayheadTrack,
   ThemeMode,
+  Voice,
 } from "./types";
 import { createTransposeDialog } from "./transpose";
 import { createCursorView } from "./viewport";
@@ -90,6 +91,10 @@ const fontButtons = Array.from(
 const beamControl = document.getElementById("beam-control")!;
 const beamButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-beam]"),
+);
+
+const voiceButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-voice]"),
 );
 
 const cursorView = createCursorView(stage, canvas);
@@ -215,6 +220,13 @@ function updateUI(frame: EditorFrame): void {
     btn.disabled = s.beam_mode === null;
     btn.setAttribute("aria-pressed", String(btn.dataset.beam === s.beam_mode));
   }
+  voiceButtons.forEach((btn, i) => {
+    const voice = btn.dataset.voice as Voice;
+    const used = s.voices.includes(voice);
+    btn.setAttribute("aria-pressed", String(voice === s.voice));
+    btn.classList.toggle("unused", !used);
+    btn.title = `${used ? "Go to" : "Add"} the ${voice.toLowerCase()} voice of this staff (Ctrl+${i + 1})`;
+  });
   signatures.show(frame);
   endings.show(frame);
   jumps.show(frame);
@@ -481,6 +493,17 @@ elPlay.addEventListener("click", () => {
 for (const btn of beamButtons) {
   btn.addEventListener("click", () => {
     void applyCommand({ action: "SetBeamMode", mode: btn.dataset.beam as BeamMode })
+      .then(updateUI)
+      .catch((err) => showToast(String(err)));
+    canvas.focus();
+  });
+}
+
+for (const btn of voiceButtons) {
+  btn.addEventListener("click", () => {
+    void lyrics
+      .finish()
+      .then(() => applyCommand({ action: "SelectVoice", voice: btn.dataset.voice as Voice }))
       .then(updateUI)
       .catch((err) => showToast(String(err)));
     canvas.focus();

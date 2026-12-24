@@ -6,13 +6,15 @@ use std::collections::HashMap;
 
 use crate::endings::{performance_order, routes, Route};
 use crate::fermatas::{fermata_on, hold, Hold};
-use crate::hairpins::Loudness;
+use crate::hairpins::{close_last, hairpins, is_level, Loudness};
 use crate::mixer::{channel_setups, ChannelSetup};
 use crate::model::{
     active_clef_at, key_signature_accidentals, midi_for_step, ClefType, Duration, DurationBase,
     DynamicMarking, NoteEvent, Score, Staff, StaffItem,
 };
+use crate::selection::fill_up;
 use crate::soundfont::Sound;
+use crate::voices::{group, groups};
 
 /// Ticks per quarter note. Divisible enough that every dotted/triplet 64th is a whole tick count.
 pub const TICKS_PER_QUARTER: u64 = 960;
@@ -163,6 +165,8 @@ struct StaffPerformance {
     /// (tick, item index) of every note, chord, and rest.
     steps: Vec<(u64, usize)>,
     tempos: Vec<(u64, u16)>,
+    /// Velocity from each tick on.
+    levels: Vec<(u64, u8)>,
     /// (tick, item index) of every arrival after a D.C., D.S. or To Coda.
     jumps: Vec<(u64, usize)>,
     holds: Vec<Hold>,
@@ -223,11 +227,13 @@ fn release_tick(note: &NoteEvent, start: u64, end: u64) -> u64 {
     start + sounding.max(1)
 }
 
+/// `levels` replace the staff's own dynamics.
 fn perform_staff(
     staff_index: usize,
     staff: &Staff,
     score: &Score,
     route: &Route,
+    levels: Option<&[(u64, u8)]>,
 ) -> StaffPerformance {
     // Clef and key depend on position in the staff, not on how a repeat got us there.
     let mut clef = ClefType::Treble;
@@ -275,7 +281,12 @@ fn perform_staff(
         if ticks > 0 && fermata_on(&staff.items, index).is_some() {
             out.holds.extend(hold(tick, tick + ticks));
         }
-        let level = loudness.reach(index, &staff.items[index]);
+        let mut level = loudness.reach(index, &staff.items[index]);
+        if let Some(levels) = levels {
+            let next = levels.partition_point(|l| l.0 <= tick);
+            level = next.checked_sub(1).map_or(level, |i| levels[i].1);
+        }
+        out.levels.push((tick, level));
         let (clef, key) = context[index];
         let notes: &[NoteEvent] = match &staff.items[index] {
             StaffItem::Barline(_) => {
@@ -373,6 +384,9 @@ fn perform_staff(
             tick = end;
         }
     }
+    // Where a wedge at the very end leads to, for voices that go on longer
+    let end = StaffItem::Barline(crate::model::BarlineType::Single);
+    out.levels.push((tick, loudness.reach(staff.items.len(), &end)));
     graces.place_before(&mut out, tick, previous);
     // Nothing on either side to take time from
     let left = graces.items.len() as u64 * GRACE_TICKS;
@@ -433,6 +447,20 @@ impl TempoCurve {
     }
 }
 
+/// Fills up voices that end before the first voice of their staff, so that they are at the right
+/// place again when something repeats.
+fn with_full_voices(score: &Score) -> Score {
+    let mut score = score.clone();
+    for voices in groups(&score.staves) {
+        let first = score.staves[voices.start].clone();
+        for voice in voices.skip(1) {
+            close_last(&mut score.staves[voice].items);
+            fill_up(&mut score.staves[voice], &first, first.items.len());
+        }
+    }
+    score
+}
+
 /// A jump goes back to the tempo written at the place it leads to, on whichever staff that is.
 fn tempos_after_jumps(score: &Score, staves: &[StaffPerformance]) -> Vec<(u64, u16)> {
     let Some(index) = staves.iter().position(|s| !s.jumps.is_empty()) else {
@@ -467,14 +495,16 @@ fn tempos_after_jumps(score: &Score, staves: &[StaffPerformance]) -> Vec<(u64, u
         .collect()
 }
 
-pub fn build_timeline(score: &Score) -> Timeline {
-    let staves: Vec<StaffPerformance> = score
-        .staves
-        .iter()
-        .zip(routes(&score.staves))
-        .enumerate()
-        .map(|(i, (staff, route))| perform_staff(i, staff, score, &route))
-        .collect();
+pub fn build_timeline(written: &Score) -> Timeline {
+    let score = &with_full_voices(written);
+    let mut staves: Vec<StaffPerformance> = Vec::with_capacity(score.staves.len());
+    for (i, (staff, route)) in score.staves.iter().zip(routes(&score.staves)).enumerate() {
+        // A voice without dynamics of its own goes by those of the first one.
+        let has_own = staff.items.iter().any(is_level) || !hairpins(&staff.items).is_empty();
+        let first = group(&score.staves, i).start;
+        let levels = (first < i && !has_own).then(|| staves[first].levels.clone());
+        staves.push(perform_staff(i, staff, score, &route, levels.as_deref()));
+    }
     let mut tempos = tempos_after_jumps(score, &staves);
     tempos.extend(staves.iter().flat_map(|s| s.tempos.iter().copied()));
     let holds: Vec<Hold> = staves.iter().flat_map(|s| s.holds.iter().cloned()).collect();
@@ -500,6 +530,7 @@ pub fn build_timeline(score: &Score) -> Timeline {
             steps: performance
                 .steps
                 .iter()
+                .filter(|(_, item)| *item < written.staves[staff].items.len())
                 .map(|&(tick, item_index)| TrackStep {
                     seconds: tempo.seconds(tick),
                     item_index,
@@ -527,7 +558,7 @@ pub fn build_timeline(score: &Score) -> Timeline {
 pub fn audition(score: &Score, staff_index: usize, item_index: usize) -> Option<Audition> {
     let staff = score.staves.get(staff_index)?;
     // Without endings and jumps to follow, every note is reached.
-    let performance = perform_staff(staff_index, staff, score, &Route::default());
+    let performance = perform_staff(staff_index, staff, score, &Route::default(), None);
     let (keys, velocity) = performance.pitches.get(&item_index)?;
     Some(Audition::new(channel_setups(score)[staff_index], *velocity, keys))
 }
