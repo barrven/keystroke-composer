@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::editor::Cursor;
 use crate::endings;
 use crate::mixer::{with_instrument, DRUM_CHANNEL};
-use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem};
+use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, Voice};
 use crate::selection::opening_end;
 use crate::signatures::{self, last_key, last_time, transposed_key};
 
@@ -177,6 +177,7 @@ fn new_staff(score: &Score, beside: usize, clef: ClefType) -> Staff {
         name: unused_name(score, clef),
         instrument: with_instrument(&piano, beside + 1, 0, drums),
         transposition: 0,
+        voice: Voice::Top,
         items: vec![
             StaffItem::Clef(clef),
             StaffItem::KeySignature(transposed_key(key, neighbor.transposition, 0)),
