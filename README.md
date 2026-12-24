@@ -40,6 +40,7 @@ keystroke-composer/
 │   ├── endings.ts               # Ending panel
 │   ├── file-menu.ts             # File menu
 │   ├── export.ts                # Export panel, opened from the File menu
+│   ├── score-setup.ts           # Title, composer and staves panel
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── viewport.ts              # Keeps the cursor in view
@@ -58,6 +59,7 @@ keystroke-composer/
         ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
         ├── dynamics.rs          # ppp to fff: entry, and drawing them in line with the wedges
         ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and shape
+        ├── score_setup.rs       # Title, composer, and adding, removing and moving staves
         ├── selection.rs         # Selecting, copying, cutting and pasting
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
@@ -133,6 +135,7 @@ npm run tauri build
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
+| `Ctrl+I` | Score setup: title, composer, and adding, removing, moving and naming staves |
 | `Ctrl+M` | Mixer: instrument, mute and solo of each staff |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
@@ -142,6 +145,14 @@ npm run tauri build
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF (paper size is in Settings) |
 | `Ctrl+E` | Export as PDF, NoteWorthy text or MIDI |
+
+## Title, Composer and Staves
+
+`Ctrl+I`, or its button next to the mixer, opens the score setup panel. `Enter` or `Esc` closes it and keeps what you typed.
+
+- **Add staff** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away; choose its instrument in the mixer.
+- The arrows, or `Alt+Up` / `Alt+Down` in a name, move a staff. The cross removes it with its notes, and undo brings it back.
+- Tempo marks and endings hold for the whole score, so they stay when their staff is removed.
 
 ## Selecting, Copying and Pasting
 

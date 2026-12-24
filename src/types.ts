@@ -50,6 +50,15 @@ export type Extent =
   | "StaffUp"
   | "StaffDown";
 
+/** Staves are counted from the top, from 0; see `score_setup.rs`. */
+export type SetupChange =
+  | { kind: "Title"; value: string }
+  | { kind: "Composer"; value: string }
+  | { kind: "AddStaff"; value: ClefType }
+  | { kind: "RemoveStaff"; value: number }
+  | { kind: "MoveStaff"; value: { from: number; to: number } }
+  | { kind: "RenameStaff"; value: { staff: number; name: string } };
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -99,6 +108,7 @@ export type EditorCommand =
   | { action: "CycleBeamMode" }
   | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }
   | { action: "SetSignature"; change: SignatureChange; at_start: boolean; all_staves: boolean }
+  | { action: "EditSetup"; change: SetupChange }
   | { action: "Undo" }
   | { action: "Redo" }
   | { action: "NewScore" };
@@ -277,6 +287,15 @@ export interface MixerStaff {
   drums: boolean;
   muted: boolean;
   solo: boolean;
+}
+
+/** What the score setup panel shows. */
+export interface ScoreSetup {
+  title: string;
+  composer: string;
+  staves: { name: string; clef: ClefType }[];
+  /** Index of the staff with the cursor. */
+  current: number;
 }
 
 export interface InstrumentFamily {

@@ -106,6 +106,12 @@
             <rect x="4" y="4" width="8" height="8" rx="1.2" />
           </svg>
         </button>
+        <button id="btn-setup" class="kc-btn kc-btn-icon" type="button" popovertarget="panel-setup" title="Score setup: title, composer and staves (Ctrl+I)" aria-label="Score setup">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M5 2.5h6" stroke-width="2" />
+            <path d="M2 6.5h12M2 9h12M2 11.5h12M2 14h12" stroke-width="1.1" />
+          </svg>
+        </button>
         <button id="btn-mixer" class="kc-btn kc-btn-icon" type="button" popovertarget="panel-mixer" title="Mixer: instruments, mute and solo (Ctrl+M)" aria-label="Mixer">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
             <path d="M3.5 2v12M8 2v12M12.5 2v12" />
@@ -152,6 +158,32 @@
         </svg>
       </button>
     </nav>
+
+    <!-- Score setup panel, run by src/score-setup.ts -->
+    <div id="panel-setup" class="kc-settings kc-setup" popover aria-label="Score setup">
+      <div class="kc-setup-text">
+        <label for="setup-title">Title</label>
+        <input id="setup-title" class="kc-input" type="text" autocomplete="off" />
+        <label for="setup-composer">Composer</label>
+        <input id="setup-composer" class="kc-input" type="text" autocomplete="off" />
+      </div>
+      <div id="setup-staves" role="group" aria-label="Staves"></div>
+      <form id="setup-add" class="kc-panel-row">
+        <button class="kc-btn" type="submit">Add staff</button>
+        <label for="setup-clef">with clef</label>
+        <select id="setup-clef">
+          <option>Treble</option>
+          <option>Bass</option>
+          <option>Alto</option>
+          <option>Tenor</option>
+          <option>Percussion</option>
+        </select>
+      </form>
+      <p class="kc-hint">
+        New staves go below the marked one, where the cursor is. <kbd class="kc-kbd">Alt+↑↓</kbd> in a name moves its staff.
+        Instruments are in the mixer (<kbd class="kc-kbd">Ctrl+M</kbd>).
+      </p>
+    </div>
 
     <div id="panel-mixer" class="kc-settings kc-mixer" popover aria-label="Mixer">
       <div id="mixer-staves"></div>
