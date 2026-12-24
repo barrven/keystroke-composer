@@ -40,6 +40,7 @@ keystroke-composer/
 │   ├── endings.ts               # Ending panel
 │   ├── file-menu.ts             # File menu
 │   ├── export.ts                # Export panel, opened from the File menu
+│   ├── print-panel.ts           # Print panel: part, staff size and paper
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── viewport.ts              # Keeps the cursor in view
@@ -62,6 +63,7 @@ keystroke-composer/
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
+        ├── parts.rs             # Single parts of a score, for printing
         ├── pdf.rs               # Writes the print view to a PDF file (Windows)
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
@@ -140,7 +142,7 @@ npm run tauri build
 | `Alt+F` | File menu: new, open, save, print and export |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
-| `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF (paper size is in Settings) |
+| `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |
 | `Ctrl+E` | Export as PDF, NoteWorthy text or MIDI |
 
 ## Selecting, Copying and Pasting

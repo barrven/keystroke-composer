@@ -5,7 +5,7 @@
 //! stretches the lines to the page width and stacks them on pages.
 
 use std::collections::BTreeSet;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -15,10 +15,14 @@ use crate::hairpins::is_played;
 use crate::layout::{draw_system, DrawPrimitive, SystemSlice, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
 use crate::model::{BarlineType, Score, Staff, StaffItem};
+use crate::parts::{extract, list_parts};
 use crate::spacing::system_item_xs;
 
-/// Points per layout unit: makes a staff 7 mm high, a common size for printed parts and songs.
-const FULL_SCALE: f32 = 0.413;
+/// Staff heights that can be asked for, in millimeters.
+const STAFF_HEIGHTS: RangeInclusive<f32> = 3.0..=15.0;
+const POINTS_PER_MM: f32 = 72.0 / 25.4;
+/// Height at which `SYSTEM_GAP` applies; other sizes get gaps in proportion.
+const COMMON_STAFF_MM: f32 = 7.0;
 const MARGIN: f32 = 42.0;
 /// Room for the page number and copyright line, inside the bottom margin.
 const FOOTER: f32 = 12.0;
@@ -52,11 +56,23 @@ impl PaperSize {
     }
 }
 
+/// What to print, and how large.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PrintOptions {
+    pub paper: PaperSize,
+    /// Height of a staff in millimeters.
+    pub staff_mm: f32,
+    /// Staves of the part to print; all of them when empty.
+    pub staves: Vec<usize>,
+}
+
 /// A score laid out on pages. All sizes are in points.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PrintLayout {
     pub width: f32,
     pub height: f32,
+    /// Height of a staff in millimeters: less than asked for when a system would not fit on a page.
+    pub staff_mm: f32,
     /// Staff space of the primitives, before a block's `scale`.
     pub staff_space: f32,
     pub pages: Vec<PrintPage>,
@@ -87,14 +103,42 @@ pub fn printed_title(score: &Score, file_path: Option<&str>) -> String {
         .map_or_else(|| title.to_string(), |s| s.to_string_lossy().into_owned())
 }
 
-pub fn paginate(score: &Score, title: &str, paper: PaperSize) -> PrintLayout {
+/// Lays out the whole score, or the part that `options` ask for. Returns the name of the part too.
+pub fn print_pages(
+    score: &Score,
+    title: &str,
+    options: &PrintOptions,
+) -> Result<(PrintLayout, Option<String>), String> {
+    if !STAFF_HEIGHTS.contains(&options.staff_mm) {
+        return Err("That staff size can't be printed".to_string());
+    }
+    if options.staves.is_empty() {
+        return Ok((paginate(score, title, None, options.paper, options.staff_mm), None));
+    }
+    let part = list_parts(score)
+        .into_iter()
+        .find(|p| p.staves == options.staves)
+        .ok_or("That part is no longer in the score")?;
+    let staves = extract(score, &part.staves);
+    let layout = paginate(&staves, title, Some(&part.name), options.paper, options.staff_mm);
+    Ok((layout, Some(part.name)))
+}
+
+fn paginate(
+    score: &Score,
+    title: &str,
+    part: Option<&str>,
+    paper: PaperSize,
+    staff_mm: f32,
+) -> PrintLayout {
     let (width, height) = paper.points();
     let content_width = width - 2.0 * MARGIN;
     let bottom = height - MARGIN - FOOTER;
-    let (heading, first_top) = draw_heading(score, title, (width, height));
+    let (heading, first_top) = draw_heading(score, title, part, (width, height));
 
     // Scores with many staves are drawn smaller, so that a system always fits on a page.
-    let mut scale = FULL_SCALE;
+    let mut scale = scale_for(staff_mm);
+    let system_gap = SYSTEM_GAP * staff_mm / COMMON_STAFF_MM;
     let mut systems = layout_systems(score, content_width / scale);
     for _ in 0..4 {
         let tallest = systems.iter().map(|s| s.height() * scale).fold(0.0, f32::max);
@@ -114,7 +158,7 @@ pub fn paginate(score: &Score, title: &str, paper: PaperSize) -> PrintLayout {
         let mut on_page: Vec<System> = Vec::new();
         let mut used = 0.0;
         while let Some(next) = rest.peek() {
-            let gap = if on_page.is_empty() { 0.0 } else { SYSTEM_GAP };
+            let gap = if on_page.is_empty() { 0.0 } else { system_gap };
             let needed = gap + next.height() * scale;
             if !on_page.is_empty() && used + needed > bottom - top {
                 break;
@@ -124,7 +168,7 @@ pub fn paginate(score: &Score, title: &str, paper: PaperSize) -> PrintLayout {
         }
         let gaps = on_page.len().saturating_sub(1).max(1) as f32;
         let max_extra = if rest.peek().is_some() { MAX_EXTRA_GAP } else { LAST_PAGE_EXTRA_GAP };
-        let gap = SYSTEM_GAP + ((bottom - top - used) / gaps).clamp(0.0, max_extra);
+        let gap = system_gap + ((bottom - top - used) / gaps).clamp(0.0, max_extra);
 
         let page = pages.last_mut().expect("starts with one page");
         let mut y = top;
@@ -139,13 +183,17 @@ pub fn paginate(score: &Score, title: &str, paper: PaperSize) -> PrintLayout {
             y += (system.ink_bottom - system.ink_top) * block_scale + gap;
         }
         if rest.peek().is_some() {
-            let number = (pages.len() + 1).to_string();
+            let mut number = (pages.len() + 1).to_string();
+            if let Some(part) = part {
+                number = format!("{part} \u{2013} {number}"); // loose pages of several parts
+            }
+            let size = fitting_size(&number, 10.0, content_width);
             pages.push(PrintPage {
                 blocks: vec![PrintBlock {
                     x: 0.0,
                     y: 0.0,
                     scale: 1.0,
-                    primitives: vec![text(width / 2.0, height - MARGIN + 4.0, &number, 10.0, "serif", "center")],
+                    primitives: vec![text(width / 2.0, height - MARGIN + 4.0, &number, size, "serif", "center")],
                 }],
             });
             top = MARGIN;
@@ -155,9 +203,15 @@ pub fn paginate(score: &Score, title: &str, paper: PaperSize) -> PrintLayout {
     PrintLayout {
         width,
         height,
+        staff_mm: scale / scale_for(1.0),
         staff_space: STAFF_LINE_SPACING,
         pages,
     }
+}
+
+/// Points per layout unit that make a staff this high.
+fn scale_for(staff_mm: f32) -> f32 {
+    staff_mm * POINTS_PER_MM / (4.0 * STAFF_LINE_SPACING)
 }
 
 fn text(x: f32, y: f32, text: &str, size: f32, font: &str, align: &str) -> DrawPrimitive {
@@ -186,8 +240,13 @@ fn fitting_size(content: &str, size: f32, width: f32) -> f32 {
     size * (width / text_width(content, size).max(1.0)).min(1.0)
 }
 
-/// Title, composer and copyright of the first page, and where the music starts below them.
-fn draw_heading(score: &Score, title: &str, (width, height): (f32, f32)) -> (PrintBlock, f32) {
+/// Title, part, composer and copyright of the first page, and where the music starts below them.
+fn draw_heading(
+    score: &Score,
+    title: &str,
+    part: Option<&str>,
+    (width, height): (f32, f32),
+) -> (PrintBlock, f32) {
     let content = width - 2.0 * MARGIN;
     let mut primitives = Vec::new();
     let mut y = MARGIN;
@@ -197,9 +256,17 @@ fn draw_heading(score: &Score, title: &str, (width, height): (f32, f32)) -> (Pri
         y += 32.0;
     }
     let composer = score.metadata.composer.trim();
+    // The part goes on the left of the composer's line.
+    let side = if part.is_some() { content * 0.48 } else { content };
+    if let Some(part) = part {
+        let size = fitting_size(part, 13.0, side);
+        primitives.push(text(MARGIN, y + 8.0, part, size, "serif", "left"));
+    }
     if !composer.is_empty() {
-        let size = fitting_size(composer, 11.0, content);
+        let size = fitting_size(composer, 11.0, side);
         primitives.push(text(width - MARGIN, y + 8.0, composer, size, "serif", "right"));
+    }
+    if part.is_some() || !composer.is_empty() {
         y += 18.0;
     }
     let copyright = score.metadata.copyright.trim();
@@ -752,6 +819,11 @@ mod tests {
 
     const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
 
+    /// The whole score at the common size.
+    fn paginate(score: &Score, title: &str, paper: PaperSize) -> PrintLayout {
+        super::paginate(score, title, None, paper, COMMON_STAFF_MM)
+    }
+
     fn note(base: DurationBase) -> StaffItem {
         StaffItem::Note(NoteEvent {
             pos: 0,
@@ -845,7 +917,7 @@ mod tests {
         let layout = paginate(&score, "", PaperSize::A4);
         let lines: Vec<_> = systems(&layout).collect();
         assert!(lines.len() > 5);
-        assert!(lines.iter().all(|l| (l.scale - FULL_SCALE).abs() < 0.001));
+        assert!(lines.iter().all(|l| (l.scale - scale_for(COMMON_STAFF_MM)).abs() < 0.001));
         let heads: usize = lines.iter().map(|s| count_text(s, "\u{E0A4}")).sum();
         assert_eq!(heads, 60 * 4 + 1);
     }
@@ -918,6 +990,50 @@ mod tests {
     }
 
     #[test]
+    fn staff_size_decides_how_much_fits() {
+        let score = piano(90);
+        let print = |staff_mm| super::paginate(&score, "Song", None, PaperSize::A4, staff_mm);
+        let (small, large) = (print(5.0), print(9.0));
+        assert!(small.pages.len() < large.pages.len());
+        for (layout, mm) in [(&small, 5.0), (&large, 9.0)] {
+            assert!((layout.staff_mm - mm).abs() < 0.01);
+            let points = 4.0 * STAFF_LINE_SPACING * systems(layout).next().unwrap().scale;
+            assert!((points - mm * 72.0 / 25.4).abs() < 0.01);
+            let heads: usize = systems(layout).map(|s| count_text(s, "\u{E0A4}")).sum();
+            assert_eq!(heads, 90 * 4);
+            assert!(systems(layout).all(|s| right_edge(s) <= layout.width - MARGIN + 0.5));
+        }
+
+        let mut orchestra = piano(4);
+        orchestra.staves = vec![orchestra.staves[0].clone(); 24];
+        let layout = super::paginate(&orchestra, "", None, PaperSize::A4, 9.0);
+        assert!(layout.staff_mm < 9.0); // says that it had to be smaller
+    }
+
+    #[test]
+    fn a_part_prints_alone_under_its_name() {
+        let score = piano(300);
+        let mut options = PrintOptions { paper: PaperSize::A4, staff_mm: 7.0, staves: vec![1] };
+        let (layout, part) = print_pages(&score, "Song", &options).unwrap();
+        assert_eq!(part.as_deref(), Some("Bass"));
+        assert_eq!(count_text(&layout.pages[0].blocks[0], "Bass"), 1);
+        assert!(layout.pages.len() > 1);
+        assert_eq!(count_text(&layout.pages[1].blocks[0], "Bass \u{2013} 2"), 1);
+        for line in systems(&layout) {
+            assert_eq!(count_text(line, "\u{E050}") + count_text(line, "Bass"), 0);
+            assert_eq!(count_text(line, "\u{E062}"), 1);
+        }
+        assert_eq!(systems(&layout).next().unwrap().x, MARGIN); // no room left for names
+
+        options.staves = vec![2];
+        assert!(print_pages(&score, "Song", &options).is_err());
+        options.staves.clear();
+        assert_eq!(print_pages(&score, "Song", &options).unwrap().1, None);
+        options.staff_mm = 0.0;
+        assert!(print_pages(&score, "Song", &options).is_err());
+    }
+
+    #[test]
     fn bar_numbers_clear_a_continued_ending() {
         let mut score = piano(40);
         let end = score.staves[0].items.len() - 1;
@@ -948,14 +1064,19 @@ mod tests {
 
     /// Writes what the frontend gets for a score, to look at pages without the desktop app:
     /// `KC_SCORE=song.musicxml KC_OUT=/tmp/job.json cargo test write_print_job -- --ignored`
+    /// `KC_OPTIONS` takes other options than the ones below, also as JSON.
     #[test]
     #[ignore = "needs a score file"]
     fn write_print_job() {
         let path = std::env::var("KC_SCORE").unwrap();
+        let options = std::env::var("KC_OPTIONS")
+            .unwrap_or_else(|_| r#"{"paper":"A4","staff_mm":7,"staves":[]}"#.to_string());
         let score = crate::document::load_document(&path).unwrap().score;
         let title = printed_title(&score, Some(&path));
-        let layouts = [PaperSize::Letter, PaperSize::A4].map(|p| paginate(&score, &title, p));
-        let json = serde_json::json!({ "title": title, "Letter": layouts[0], "A4": layouts[1] });
+        let options = serde_json::from_str(&options).unwrap();
+        let (layout, part) = print_pages(&score, &title, &options).unwrap();
+        let job = serde_json::json!({ "title": title, "part": part, "layout": layout });
+        let json = serde_json::json!({ "job": job, "parts": list_parts(&score) });
         std::fs::write(std::env::var("KC_OUT").unwrap(), json.to_string()).unwrap();
     }
 }

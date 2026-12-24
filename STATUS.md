@@ -32,8 +32,9 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
   - File menu (`Alt+F`, `src/file-menu.ts`): New, Open, Save, Save As, Print and Export, in place of toolbar buttons
   - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
+  - Print panel (`Ctrl+P` / `Ctrl+Shift+P`, `src/print-panel.ts`): full score or one part (`parts.rs`), staff size and paper, with the number of pages
 - **Subtasks / Backlog:**
-  - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
+  - [ ] **Print options** — key/time changes announced at the end of the line before
   - [ ] **Map imported NoteWorthy beams** to `BeamMode`; they become automatic
   - [ ] **Model gaps that imports lose** — two rhythms in one chord, D.C./D.S. playback, repeats played more than twice without endings, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
@@ -87,12 +88,14 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-23 | **Opened scores start with the cursor at the beginning** | The view follows the cursor, so starting at the end would open a score on its last bar. |
 | 2026-12-23 | **NoteWorthy and MIDI are exports, not save formats** | Neither holds everything in a score, so the score keeps its own file and its unsaved changes. |
 | 2026-12-23 | **MIDI export is built from the playback `Timeline`** | The file then can't sound different from the app; whatever playback learns, the export gets too. |
+| 2026-12-24 | **Neighboring staves with the same name print as one part** | Keeps both hands of a piano together without having to mark them. ` (staff 2)` and ` (voice 2)`, which imports add, don't count. |
+| 2026-12-24 | **A printed part gets tempo marks and endings from the other staves** | They are written once, on the top staff. Text stays with its staff, because it can't be told whether it is meant for everyone. |
 
 ## Learnings / Gotchas
 
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
 - **Hairpin marks are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
-- **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` returns. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
+- **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.
 - **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.

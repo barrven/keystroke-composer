@@ -1,0 +1,256 @@
+//! Taking single parts out of a score, to print them on their own.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::beaming::item_ticks;
+use crate::endings::endings_to_follow;
+use crate::hairpins::is_played;
+use crate::model::{Score, Staff, StaffItem};
+
+/// The staves one player reads from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Part {
+    pub name: String,
+    pub staves: Vec<usize>,
+}
+
+/// Every part of the score. Staves next to each other with the same name are one part, such as
+/// both hands of a piano.
+pub fn list_parts(score: &Score) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    for (index, staff) in score.staves.iter().enumerate() {
+        let name = part_name(&staff.name);
+        match parts.last_mut() {
+            Some(part) if part.name == name && !is_unnamed(name) => part.staves.push(index),
+            _ => parts.push(Part {
+                name: name.to_string(),
+                staves: vec![index],
+            }),
+        }
+    }
+    // Names have to tell the parts apart.
+    let names: Vec<String> = parts.iter().map(|p| p.name.clone()).collect();
+    for part in &mut parts {
+        let number = part.staves[0] + 1;
+        if is_unnamed(&part.name) {
+            part.name = format!("Staff {number}");
+        } else if names.iter().filter(|n| **n == part.name).count() > 1 {
+            part.name = format!("{} (staff {number})", part.name);
+        }
+    }
+    parts
+}
+
+/// The staff's name without the ` (staff 2)` and ` (voice 2)` that imports add to staves of one
+/// instrument.
+fn part_name(staff_name: &str) -> &str {
+    let mut name = staff_name.trim();
+    for label in [" (voice ", " (staff "] {
+        if let Some((rest, number)) = name.strip_suffix(')').and_then(|n| n.rsplit_once(label)) {
+            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
+                name = rest.trim_end();
+            }
+        }
+    }
+    name
+}
+
+/// `Staff` is what NoteWorthy files without staff names get.
+fn is_unnamed(name: &str) -> bool {
+    name.is_empty() || name == "Staff"
+}
+
+/// The score with only these staves, which must exist and be in order. Tempo marks and endings
+/// are written once for all staves, so the part gets those that stand on the others. Its staves
+/// have no names: the name of the part is printed at the top of the page.
+pub fn extract(score: &Score, indices: &[usize]) -> Score {
+    let mut staves: Vec<Staff> = indices.iter().map(|&i| score.staves[i].clone()).collect();
+    if let Some((first, others)) = staves.split_first_mut() {
+        let has_ending = |s: &Staff| s.items.iter().any(|i| matches!(i, StaffItem::Ending(_)));
+        if !has_ending(first) && !others.iter().any(has_ending) {
+            let endings = &endings_to_follow(&score.staves)[indices[0]];
+            for (&at, &passes) in endings.iter().rev() {
+                first.items.insert(at, StaffItem::Ending(passes));
+            }
+        }
+
+        let mut tempos = BTreeMap::new();
+        for staff in &score.staves {
+            tempos.extend(tempo_marks(staff));
+        }
+        for staff in [&*first].into_iter().chain(&*others) {
+            for (tick, _) in tempo_marks(staff) {
+                tempos.remove(&tick);
+            }
+        }
+        for (tick, bpm) in tempos {
+            if let Some(at) = place_for_mark(&first.items, tick) {
+                first.items.insert(at, StaffItem::Tempo(bpm));
+            }
+        }
+    }
+    for staff in &mut staves {
+        staff.name.clear();
+    }
+    Score {
+        metadata: score.metadata.clone(),
+        staves,
+        tempo_map: score.tempo_map.clone(),
+    }
+}
+
+/// Every tempo mark with the time it stands at.
+fn tempo_marks(staff: &Staff) -> Vec<(u32, u16)> {
+    let mut tick = 0;
+    let mut marks = Vec::new();
+    for item in &staff.items {
+        if let StaffItem::Tempo(bpm) = item {
+            marks.push((tick, *bpm));
+        }
+        tick += item_ticks(item);
+    }
+    marks
+}
+
+/// Index at which to insert a mark for `tick`: before the note or rest that sounds then, which
+/// keeps it in the right bar when that one started earlier. `None` after the end of the staff.
+fn place_for_mark(items: &[StaffItem], tick: u32) -> Option<usize> {
+    let mut end = 0;
+    let sounding = items.iter().position(|item| {
+        end += item_ticks(item);
+        end > tick
+    })?;
+    let leading = items[..sounding].iter().rev().take_while(|item| {
+        // Grace notes, dynamics and text belong to the note after them.
+        is_played(item) && item_ticks(item) == 0
+            || matches!(item, StaffItem::Dynamic(_) | StaffItem::Text(_))
+    });
+    Some(sounding - leading.count())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::endings::EndingPasses;
+    use crate::model::{BarlineType, Duration, DurationBase, NoteEvent};
+
+    const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
+
+    fn note(base: DurationBase) -> StaffItem {
+        StaffItem::Note(NoteEvent {
+            duration: Duration { base, ..Default::default() },
+            ..Default::default()
+        })
+    }
+
+    fn score(staves: &[(&str, Vec<StaffItem>)]) -> Score {
+        let mut score = Score::new_starter();
+        let blank = score.staves[0].clone();
+        score.staves = staves
+            .iter()
+            .map(|(name, items)| Staff {
+                name: name.to_string(),
+                items: items.clone(),
+                ..blank.clone()
+            })
+            .collect();
+        score
+    }
+
+    fn parts(names: &[&str]) -> Vec<(String, Vec<usize>)> {
+        let staves: Vec<_> = names.iter().map(|n| (*n, Vec::new())).collect();
+        let parts = list_parts(&score(&staves));
+        parts.into_iter().map(|p| (p.name, p.staves)).collect()
+    }
+
+    #[test]
+    fn staves_of_one_instrument_are_one_part() {
+        let expected = [("Flute", vec![0, 1]), ("Piano", vec![2, 3, 4]), ("Harp", vec![5, 6])];
+        let names = [
+            "Flute",
+            "Flute (voice 2)",
+            "Piano",
+            "Piano (staff 2)",
+            "Piano (staff 2) (voice 2)",
+            "Harp",
+            "Harp ",
+        ];
+        assert_eq!(parts(&names), expected.map(|(n, s)| (n.to_string(), s)));
+    }
+
+    #[test]
+    fn parts_can_be_told_apart() {
+        let expected = [
+            ("Staff 1", vec![0]),
+            ("Staff 2", vec![1]),
+            ("Violin (staff 3)", vec![2]),
+            ("Horn (in F)", vec![3]),
+            ("Violin (staff 5)", vec![4]),
+            ("Staff 6", vec![5]),
+        ];
+        let names = ["Staff", "Staff", "Violin", "Horn (in F)", "Violin", ""];
+        assert_eq!(parts(&names), expected.map(|(n, s)| (n.to_string(), s)));
+    }
+
+    #[test]
+    fn a_part_gets_the_tempo_marks_and_endings_of_the_top_staff() {
+        use DurationBase::{Half, Whole};
+        let first = StaffItem::Ending(EndingPasses::from_numbers([1]));
+        let second = StaffItem::Ending(EndingPasses::from_numbers([2]));
+        let repeat = StaffItem::Barline(BarlineType::RepeatEnd);
+        let grace = StaffItem::Note(NoteEvent { grace: true, ..Default::default() });
+        let top = vec![
+            StaffItem::Tempo(120),
+            note(Whole),
+            BAR,
+            first.clone(),
+            note(Half),
+            StaffItem::Tempo(60),
+            note(Half),
+            repeat.clone(),
+            second.clone(),
+            StaffItem::Tempo(90),
+            note(Whole),
+            BAR,
+            StaffItem::Tempo(40),
+        ];
+        let key = StaffItem::KeySignature(2);
+        let low = vec![
+            key.clone(),
+            note(Whole),
+            BAR,
+            note(Whole),
+            repeat.clone(),
+            grace.clone(),
+            note(Whole),
+            BAR,
+        ];
+        let score = score(&[("Violin", top.clone()), ("Cello", low)]);
+        let part = extract(&score, &[1]);
+        assert_eq!(part.staves.len(), 1);
+        assert_eq!(part.staves[0].name, "");
+        assert_eq!(
+            part.staves[0].items,
+            [
+                key,
+                StaffItem::Tempo(120),
+                note(Whole),
+                BAR,
+                first,
+                StaffItem::Tempo(60),
+                note(Whole),
+                repeat,
+                second,
+                StaffItem::Tempo(90),
+                grace,
+                note(Whole),
+                BAR,
+            ]
+        );
+        // Nothing is doubled where the marks already are.
+        assert_eq!(extract(&score, &[0]).staves[0].items, top);
+        assert_eq!(extract(&score, &[0, 1]).staves[1].items, score.staves[1].items);
+    }
+}
