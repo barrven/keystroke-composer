@@ -126,7 +126,7 @@ npm run tauri build
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration |
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
 | `Space` | Insert rest of selected duration |
-| `Tab` | Insert barline |
+| `Tab` | Insert barline; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
 | `Backspace` / `Delete` | Delete item before / at cursor, or the selection |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |

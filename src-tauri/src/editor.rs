@@ -526,6 +526,10 @@ impl EditorState {
                 self.dirty = true;
             }
             EditorCommand::InsertBarline => {
+                if let Some(next) = voices::shared_barline(&self.score, &self.cursor) {
+                    self.cursor.item_index = next + 1;
+                    return;
+                }
                 self.push_undo();
                 let kind = endings::new_barline(&self.score, &self.cursor);
                 let staff = &mut self.score.staves[self.cursor.staff_index];

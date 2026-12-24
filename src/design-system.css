@@ -397,7 +397,7 @@ body {
 }
 
 /* Keep every toolbar control visible down to the minimum window width */
-@media (max-width: 1150px) {
+@media (max-width: 1239px) {
   #beam-control .kc-readout-label,
   #voice-control .kc-readout-label {
     display: none;
@@ -449,7 +449,7 @@ body {
   border: 1px solid var(--kc-accent-border);
   background: var(--kc-accent-soft);
   display: grid;
-  place-items: center;
+  place-content: center;
   overflow: hidden;
   transition: background var(--kc-dur-fast) var(--kc-ease), border-color var(--kc-dur-fast) var(--kc-ease);
 }
@@ -674,7 +674,7 @@ button.kc-readout:focus-visible {
   width: 50px;
   flex: 0 0 50px;
 }
-@media (max-width: 1150px) {
+@media (max-width: 1239px) {
   .kc-readout-pitch,
   .kc-readout-bar,
   .kc-readout-signature {
@@ -696,9 +696,43 @@ button.kc-readout:focus-visible {
   }
 }
 
-@media (max-width: 940px) {
-  #beam-control .kc-seg-item {
+@media (max-width: 970px) {
+  .kc-toolbar {
+    padding: 0 6px;
+    gap: 3px;
+  }
+
+  .kc-toolbar .kc-note-preview {
+    width: 64px;
+    flex-basis: 64px;
+  }
+
+  .kc-toolbar .kc-readout-clef {
+    width: 42px;
+    flex-basis: 42px;
+  }
+
+  .kc-readout-pitch,
+  .kc-readout-bar,
+  .kc-readout-signature {
+    width: 40px;
+    flex-basis: 40px;
+  }
+
+  .kc-toolbar .kc-btn-icon {
+    width: 25px;
+  }
+
+  .kc-toolbar #btn-file {
+    padding: 0 6px;
+  }
+
+  .kc-toolbar .kc-seg-item {
     padding: 0 3px;
+  }
+
+  #beam-control .kc-seg-item {
+    padding: 0 1px;
   }
 }
 

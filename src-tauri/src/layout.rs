@@ -332,28 +332,28 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let rows = StaffRows::new(&score.staves);
     let height = (top_y + rows.end + 64.0).max(460.0);
 
-    // Behind the music
-    for (staff_idx, xs) in staff_xs.iter().enumerate() {
-        let Some(range) = editor.selection.as_ref().and_then(|s| s.on_staff(staff_idx)) else {
+    // Behind the music. Voices on one staff share a frame, or their colors would add up.
+    for voices in groups(&score.staves) {
+        let spans = voices.clone().filter_map(|staff_idx| {
+            let range = editor.selection.as_ref()?.on_staff(staff_idx)?;
+            let items = &score.staves[staff_idx].items;
+            let span = |i: usize| item_span(items.get(i), staff_xs[staff_idx][i]);
+            // Wedge marks have no place of their own.
+            let last = hairpins::item_before(items, range.end).unwrap_or(range.start);
+            Some((span(hairpins::skip_marks(items, range.start)).0 - 5.0, span(last).1 + 5.0))
+        });
+        let Some((left, right)) = spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
             continue;
         };
-        let items = &score.staves[staff_idx].items;
-        let span = |i: usize| item_span(items.get(i), xs[i]);
-        // Wedge marks have no place of their own.
-        let last = hairpins::item_before(items, range.end).unwrap_or(range.start);
-        let left = span(hairpins::skip_marks(items, range.start)).0 - 5.0;
-        let marked = DrawPrimitive::Rect {
+        primitives.push(DrawPrimitive::Rect {
             x: left,
-            y: top_y + rows.tops[staff_idx] - 18.0,
-            w: span(last).1 + 5.0 - left,
+            y: top_y + rows.tops[voices.start] - 18.0,
+            w: right - left,
             h: 4.0 * STAFF_LINE_SPACING + 36.0,
             radius: 4.0,
             fill: Some("selection".to_string()),
             stroke: None,
-        };
-        if !primitives.contains(&marked) {
-            primitives.push(marked); // the same bars in another voice
-        }
+        });
     }
 
     let item_ranges: Vec<Range<usize>> = score.staves.iter().map(|s| 0..s.items.len()).collect();
@@ -638,10 +638,10 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                     draw_note_stack(&mut primitives, center, center_y, item.notes(), stem, placed[item_idx]);
                 }
                 StaffItem::Rest(dur) => {
-                    let Placement { filler, rest_steps, .. } = placed[item_idx];
+                    let Placement { filler, rest_steps, head_dx, .. } = placed[item_idx];
                     if !filler || fillers_of == Some(staff_idx) {
                         let color = if filler { "accent-ghost" } else { "ink" };
-                        draw_rest(&mut primitives, x + 16.0, center_y, *dur, rest_steps, color);
+                        draw_rest(&mut primitives, x + 16.0 + head_dx, center_y, *dur, rest_steps, color);
                     }
                 }
                 StaffItem::Dynamic(_) => {} // drawn once the notes are

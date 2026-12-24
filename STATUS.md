@@ -106,6 +106,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
 - **A fermata is an item right after its note, rest or barline.** Find it with `fermata_on`, and the start of a bar with `signatures::bar_start`, or new items end up between a barline and its fermata.
+- **`score.staves` has an entry per voice, not per staff.** Use `voices::groups` for staves as drawn, and send marks meant for the whole staff to the first voice, or `voices::sync` takes them out again.
 - **Hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.

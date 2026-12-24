@@ -237,6 +237,15 @@ fn remove_entry(score: &mut Score, ids: &mut Vec<u32>, index: usize) -> Staff {
     removed
 }
 
+/// Index of the barline after the cursor, in voices that get theirs from the first one. Another one
+/// before it would only be out of step.
+pub(crate) fn shared_barline(score: &Score, cursor: &Cursor) -> Option<usize> {
+    let items = &score.staves[cursor.staff_index].items;
+    let next = (cursor.item_index..items.len())
+        .find(|&i| matches!(items[i], StaffItem::Barline(_)));
+    next.filter(|_| shares_staff(&score.staves, cursor.staff_index))
+}
+
 /// Adds the barline to a voice that ends in a full bar, before something is entered there. The
 /// first voice shows that barline already, so a missing one would be hard to see.
 pub(crate) fn close_full_bar(score: &mut Score, cursor: &mut Cursor) {
@@ -279,7 +288,7 @@ pub(crate) fn make_room(items: &mut Vec<StaffItem>, at: usize, ticks: u32) {
 pub struct Placement {
     /// Set where several voices have notes in the same bar. Otherwise the pitch decides.
     pub stem_up: Option<bool>,
-    /// How far noteheads move right to clear those of another voice.
+    /// How far noteheads and rests move right to clear those of another voice.
     pub head_dx: f32,
     /// Further shifts of accidentals and dots, on top of `head_dx`.
     pub accidental_dx: f32,
@@ -297,6 +306,8 @@ const WHOLE_HEAD_WIDTH: f32 = 20.0;
 const STEM_ROOM: f32 = 2.0;
 const ACCIDENTAL_WIDTH: f32 = 11.0;
 const REST_STEPS: i32 = 4;
+/// Lines and spaces that a rest takes up above and below its middle.
+const REST_REACH: i32 = 3;
 
 /// The placement of every item on every entry of `staves`.
 pub fn placements(staves: &[Staff]) -> Vec<Vec<Placement>> {
@@ -320,6 +331,7 @@ fn place_group(voices: &[Staff]) -> Vec<Vec<Placement>> {
     let has_notes = |voice: usize, bar: usize| in_use[voice].get(bar) == Some(&true);
 
     let mut columns: BTreeMap<u32, Vec<(usize, usize)>> = BTreeMap::new();
+    let mut rests = Vec::new();
     for (v, voice) in voices.iter().enumerate() {
         let (mut bar, mut tick) = (0, 0);
         for (i, item) in voice.items.iter().enumerate() {
@@ -334,6 +346,9 @@ fn place_group(voices: &[Staff]) -> Vec<Vec<Placement>> {
                     (_, true) => -REST_STEPS,
                     _ => 0,
                 };
+                if matches!(item, StaffItem::Rest(_)) && !placement.filler {
+                    rests.push((tick, v, i));
+                }
                 if !item.notes().is_empty() && !item.is_grace() {
                     columns.entry(tick).or_default().push((v, i));
                 }
@@ -344,6 +359,14 @@ fn place_group(voices: &[Staff]) -> Vec<Vec<Placement>> {
     }
     for column in columns.values().filter(|c| c.len() > 1) {
         place_column(voices, column, &mut out);
+    }
+    for (tick, v, i) in rests {
+        let at = out[v][i].rest_steps;
+        let in_the_way = columns.get(&tick).into_iter().flatten().filter(|&&(other, note)| {
+            voices[other].items[note].notes().iter().any(|n| (n.pos - at).abs() <= REST_REACH)
+        });
+        let right = in_the_way.map(|&(other, note)| out[other][note].head_dx + HEAD_WIDTH + STEM_ROOM);
+        out[v][i].head_dx = right.fold(0.0, f32::max);
     }
     out
 }
@@ -636,6 +659,31 @@ mod tests {
         assert_eq!(crate::spacing::miscounted_bars(&ed.score.staves[1]), []);
         run(&mut ed, &[Undo]);
         assert_eq!(count(&ed), 0);
+    }
+
+    #[test]
+    fn a_barline_that_is_there_already_is_passed() {
+        use EditorCommand::*;
+        let mut ed = two_voices();
+        run(&mut ed, &[InsertBarline, JumpStaffStart]);
+        let before = ed.score.clone();
+        run(&mut ed, &[InsertBarline]);
+        assert_eq!(ed.score, before);
+        assert_eq!(ed.cursor.item_index, ed.score.staves[1].items.len());
+    }
+
+    #[test]
+    fn rests_stand_beside_notes_in_their_way() {
+        let note = |pos| StaffItem::Note(NoteEvent { pos, ..NoteEvent::default() });
+        let rest = StaffItem::Rest(Duration::default());
+        let voice = |voice, items| Staff { voice, items, ..Score::new_starter().staves[0].clone() };
+        let placed = placements(&[
+            voice(Voice::Top, vec![note(1), note(8)]),
+            voice(Voice::Middle, vec![rest.clone(), rest, note(0)]),
+            voice(Voice::Bottom, vec![note(-6)]),
+        ]);
+        assert!(placed[1][0].head_dx > 0.0);
+        assert_eq!(placed[1][1].head_dx, 0.0);
     }
 
     #[test]
