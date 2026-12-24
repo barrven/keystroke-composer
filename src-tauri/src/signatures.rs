@@ -380,6 +380,11 @@ fn set_tempo(score: &mut Score, cursor: &mut Cursor, at_start: bool, bpm: u16) {
         score.tempo_map.base_bpm = bpm;
     }
 
+    mark_tempo(score, cursor, tick, bpm, redundant);
+}
+
+/// Writes the tempo at a moment where something starts, in place of any marks there.
+fn mark_tempo(score: &mut Score, cursor: &mut Cursor, tick: u32, bpm: u16, redundant: bool) {
     let mut placed = false;
     for index in 0..score.staves.len() {
         let mut lane = Lane::new(score, cursor, index);
@@ -407,6 +412,35 @@ fn set_tempo(score: &mut Score, cursor: &mut Cursor, at_start: bool, bpm: u16) {
             }
         }
         placed = true;
+    }
+}
+
+/// The tempo that holds from each tempo mark of a staff, as musical time and bpm.
+pub(crate) fn tempo_marks(score: &Score, staff_index: usize) -> Vec<(u32, u16)> {
+    let items = &score.staves[staff_index].items;
+    let marks = (0..items.len()).filter(|&i| matches!(items[i], StaffItem::Tempo(_)));
+    marks
+        .map(|i| tick_at(items, i))
+        .map(|tick| (tick, tempo_where(score, |t| t <= tick)))
+        .collect()
+}
+
+/// Writes tempo marks on the highest staff that has something starting there. They come from a
+/// staff that was taken out or is no longer the top one.
+pub(crate) fn adopt_tempos(score: &mut Score, cursor: &mut Cursor, marks: &[(u32, u16)]) {
+    for &(tick, bpm) in marks {
+        // Where every staff holds a note, the mark waits for the next one.
+        let next_start = |staff: &Staff| {
+            let starts = (0..=staff.items.len()).map(|i| tick_at(&staff.items, i));
+            starts.into_iter().find(|&start| start >= tick)
+        };
+        let Some(at) = score.staves.iter().filter_map(next_start).min() else {
+            continue; // the score ends before it
+        };
+        if at > tick && tempo_where(score, |t| t <= at) != tempo_where(score, |t| t <= tick) {
+            continue; // another change comes first
+        }
+        mark_tempo(score, cursor, at, bpm, false);
     }
 }
 

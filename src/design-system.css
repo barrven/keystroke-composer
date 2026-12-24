@@ -913,6 +913,42 @@ button.kc-readout:focus-visible {
   color: var(--kc-accent);
 }
 
+/* ---------- Score Setup Panel ---------- */
+.kc-setup {
+  width: 400px;
+}
+.kc-setup > * + * {
+  margin-top: 14px;
+}
+.kc-setup .kc-input {
+  width: 100%;
+}
+.kc-setup-text {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 12px;
+}
+#setup-staves {
+  display: grid;
+  gap: 4px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.kc-setup-row {
+  display: grid;
+  grid-template-columns: 1fr 66px repeat(3, auto);
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 8px;
+  border-left: 3px solid transparent;
+  border-radius: var(--kc-radius-xs);
+}
+.kc-setup-row.current {
+  border-left-color: var(--kc-accent);
+  background: var(--kc-accent-soft);
+}
+
 /* ---------- Minimal Scrollbars ---------- */
 ::-webkit-scrollbar {
   width: 9px;

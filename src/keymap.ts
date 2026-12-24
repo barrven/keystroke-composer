@@ -11,6 +11,7 @@ export type KeyAction =
   | { kind: "exportPdf" }
   | { kind: "export" }
   | { kind: "settings" }
+  | { kind: "setup" }
   | { kind: "mixer" }
   | { kind: "mute" }
   | { kind: "solo" }
@@ -52,6 +53,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "export" };
       case ",":
         return { kind: "settings" };
+      case "i":
+        return { kind: "setup" };
       case "m":
         return { kind: "mixer" };
       case "n":

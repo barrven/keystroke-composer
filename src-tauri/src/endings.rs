@@ -346,11 +346,55 @@ pub fn set_ending(score: &mut Score, cursor: &mut Cursor, mut passes: EndingPass
         }
     }
     for staff in targets {
-        let items = &score.staves[staff].items;
-        if let Some(start) = bar_start(items, bar) {
-            let end = markings_end(items, start);
-            Lane::new(score, cursor, staff).set(start, end, StaffItem::Ending(passes), remove);
+        put_ending(score, cursor, staff, bar, passes, remove);
+    }
+}
+
+/// Keeps the endings of a staff that was taken out, on the highest staff that has their bar.
+/// Bars where another staff has an ending stay as they are.
+pub(crate) fn adopt(score: &mut Score, cursor: &mut Cursor, removed: &Staff) {
+    for (bar, passes) in endings_by_bar(removed) {
+        if score.staves.iter().any(|staff| ending_in_bar(staff, bar).is_some()) {
+            continue;
         }
+        if let Some(top) = score.staves.iter().position(|s| bar_start(&s.items, bar).is_some()) {
+            put_ending(score, cursor, top, bar, passes, false);
+        }
+    }
+}
+
+/// Moves the endings of the staff that used to be the top one back to the top, where they are
+/// written. Does nothing when the new top staff has its own.
+pub(crate) fn move_to_top(score: &mut Score, cursor: &mut Cursor, old_top: usize) {
+    if !endings_by_bar(&score.staves[0]).is_empty() {
+        return;
+    }
+    for (bar, passes) in endings_by_bar(&score.staves[old_top]) {
+        if bar_start(&score.staves[0].items, bar).is_some() {
+            put_ending(score, cursor, 0, bar, passes, false);
+            put_ending(score, cursor, old_top, bar, passes, true);
+        }
+    }
+}
+
+fn endings_by_bar(staff: &Staff) -> Vec<(usize, EndingPasses)> {
+    let bars = 0..=barlines(&staff.items).count();
+    bars.filter_map(|bar| Some((bar, ending_in_bar(staff, bar)?))).collect()
+}
+
+/// Writes or removes the ending at the start of a bar that the staff has.
+fn put_ending(
+    score: &mut Score,
+    cursor: &mut Cursor,
+    staff: usize,
+    bar: usize,
+    passes: EndingPasses,
+    remove: bool,
+) {
+    let items = &score.staves[staff].items;
+    if let Some(start) = bar_start(items, bar) {
+        let end = markings_end(items, start);
+        Lane::new(score, cursor, staff).set(start, end, StaffItem::Ending(passes), remove);
     }
 }
 

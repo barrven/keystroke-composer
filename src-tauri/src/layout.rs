@@ -193,8 +193,12 @@ pub(crate) fn first_item_x(score: &Score) -> f32 {
     score.metadata.margin_left + 16.0
 }
 
+/// Room for the composer below the title.
+const COMPOSER_HEIGHT: f32 = 22.0;
+
 pub(crate) fn first_staff_top(score: &Score) -> f32 {
-    score.metadata.margin_top + 56.0
+    let composer = if score.metadata.composer.trim().is_empty() { 0.0 } else { COMPOSER_HEIGHT };
+    score.metadata.margin_top + 56.0 + composer
 }
 
 /// Pairs a compiled timeline with positions on the page. Staves can be at different places in a
@@ -298,6 +302,19 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         font: "title".to_string(),
         align: "left".to_string(),
     });
+
+    let composer = score.metadata.composer.trim();
+    if !composer.is_empty() {
+        primitives.push(DrawPrimitive::Text {
+            x: margin_left,
+            y: score.metadata.margin_top + COMPOSER_HEIGHT,
+            text: composer.to_string(),
+            size: 14.0,
+            color: "muted".to_string(),
+            font: "serif".to_string(),
+            align: "left".to_string(),
+        });
+    }
 
     // Compute x positions for the whole system first so total sheet width is known
     let staff_xs = system_item_xs(&score.staves, first_item_x(score));

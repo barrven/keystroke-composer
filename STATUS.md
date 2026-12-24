@@ -33,6 +33,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - File menu (`Alt+F`, `src/file-menu.ts`): New, Open, Save, Save As, Print and Export, in place of toolbar buttons
   - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
   - Changing selected notes together (`selected_notes.rs`): transpose by dialog (`Ctrl+T` or right click, `src/transpose.ts`) or keys, durations and articulations
+  - Score setup panel (`Ctrl+I`, `score_setup.rs`, `src/score-setup.ts`): title, composer, and adding, removing, moving and naming staves
 - **Subtasks / Backlog:**
   - [ ] **Print options** — staff size, single parts, and key/time changes announced at the end of the line before
   - [ ] **Map imported NoteWorthy beams** to `BeamMode`; they become automatic
@@ -89,6 +90,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-23 | **MIDI export is built from the playback `Timeline`** | The file then can't sound different from the app; whatever playback learns, the export gets too. |
 | 2026-12-24 | **Transposing respells the whole staff** | Accidentals last until the barline, so moving a note can change its neighbours. `selected_notes.rs` notes how everything sounds first and then writes only the signs that are needed. Key signatures stay. |
 | 2026-12-24 | **With a selection, the duration and articulation keys change it, not the next note** | No second set of keys to learn. |
+| 2026-12-24 | **Tempo marks and endings move to another staff when theirs is removed or leaves the top** | They hold for the whole score but are written on one staff. |
 
 ## Learnings / Gotchas
 
@@ -112,4 +114,5 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **Rust release profile:** Release profile in `Cargo.toml` uses `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true` per spec Section 8. Dev builds keep defaults for fast iteration.
 - **Duplicate/implicit accidentals on ties:** Remember spec Section 6.4 when implementing Milestone 3 (`.nwctxt`/`.nwc`)—tied notes crossing a barline must retain the prior measure's accidental until the tie chain ends.
 - **A new `EditorCommand` ends the selection** unless it is listed in `keeps_selection`; selected ranges are item indices, so anything that changes items must end it.
+- **State kept per staff outside the score** (mute, solo) must follow `EditorState::staff_ids`, because staves can be added, removed and moved, also by undo.
 - **Driving the real app on Linux:** run the debug binary with `npm run dev` under `Xvfb`, and use `xdotool` for keys and mouse. No sound card is needed.

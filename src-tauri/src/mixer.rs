@@ -137,6 +137,15 @@ impl Mixer {
         toggle(&mut self.solo, staff);
     }
 
+    /// Keeps the buttons with their staves after these were rearranged, given the ids of the
+    /// staves before and after.
+    pub fn follow(&mut self, before: &[u32], after: &[u32]) {
+        for set in [&mut self.muted, &mut self.solo] {
+            let marked = |id: &u32| before.iter().position(|b| b == id).is_some_and(|i| set.contains(&i));
+            *set = (0..after.len()).filter(|&i| marked(&after[i])).collect();
+        }
+    }
+
     pub fn reset(&mut self) {
         *self = Self::default();
     }
@@ -231,6 +240,10 @@ mod tests {
         assert_eq!(mixer.silent_staves(3), vec![true, false, true]);
         mixer.toggle_mute(0);
         assert_eq!(mixer.silent_staves(3), vec![false, false, true]);
+        mixer.follow(&[7, 8, 9], &[9, 5, 8, 7]);
+        assert_eq!(mixer.silent_staves(4), vec![true, true, false, false]);
+        mixer.follow(&[9, 5, 8, 7], &[9, 5]);
+        assert_eq!(mixer.silent_staves(2), vec![false; 2]);
         mixer.reset();
         assert_eq!(mixer.silent_staves(3), vec![false; 3]);
     }

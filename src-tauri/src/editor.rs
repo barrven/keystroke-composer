@@ -11,6 +11,7 @@ use crate::model::{
     DurationBase, NoteEvent, Score, StaffItem,
 };
 use crate::selected_notes::Interval;
+use crate::score_setup::{self, SetupChange};
 use crate::selection::{music_start, Clip, Extent, Selection};
 use crate::signatures::{self, SignatureChange};
 
@@ -153,6 +154,8 @@ pub enum EditorCommand {
         /// Key and time signatures only: change every staff at the same bar.
         all_staves: bool,
     },
+    /// Title, composer, and which staves there are.
+    EditSetup { change: SetupChange },
     Undo,
     Redo,
     NewScore,
@@ -182,7 +185,7 @@ impl EditorCommand {
                 | EditorCommand::Undo
                 | EditorCommand::Redo
                 | EditorCommand::NewScore
-        )
+        ) || matches!(self, EditorCommand::EditSetup { change } if change.rearranges())
     }
 }
 
@@ -190,6 +193,7 @@ impl EditorCommand {
 struct UndoSnapshot {
     score: Score,
     cursor: Cursor,
+    staff_ids: Vec<u32>,
 }
 
 pub struct EditorState {
@@ -208,6 +212,9 @@ pub struct EditorState {
     /// What the file at `file_path` has that the score could not keep.
     pub unsupported: Vec<String>,
     pub(crate) notice: Option<String>,
+    /// Tells the staves apart when they are rearranged, for what isn't part of the score.
+    staff_ids: Vec<u32>,
+    next_staff_id: u32,
     undo_stack: Vec<UndoSnapshot>,
     redo_stack: Vec<UndoSnapshot>,
 }
@@ -221,6 +228,7 @@ impl Default for EditorState {
 impl EditorState {
     pub fn new() -> Self {
         let score = Score::new_starter();
+        let staff_count = score.staves.len() as u32;
         let initial_index = score.staves.first().map(|s| s.items.len()).unwrap_or(0);
         Self {
             score,
@@ -238,6 +246,8 @@ impl EditorState {
             file_path: None,
             unsupported: Vec::new(),
             notice: None,
+            staff_ids: (0..staff_count).collect(),
+            next_staff_id: staff_count,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
@@ -245,6 +255,9 @@ impl EditorState {
 
     pub fn load_score(&mut self, score: Score, file_path: Option<String>) {
         self.score = score;
+        let first_id = self.next_staff_id;
+        self.next_staff_id += self.score.staves.len() as u32;
+        self.staff_ids = (first_id..self.next_staff_id).collect();
         let item_index = self.score.staves.first().map_or(0, |s| music_start(&s.items));
         self.cursor = Cursor {
             staff_index: 0,
@@ -278,6 +291,11 @@ impl EditorState {
         self.file_path = Some(path);
         self.unsupported.clear();
         self.dirty = false;
+    }
+
+    /// One id per staff, which stays with it when staves are added, removed or moved.
+    pub fn staff_ids(&self) -> &[u32] {
+        &self.staff_ids
     }
 
     pub fn status(&self) -> StatusSnapshot {
@@ -632,25 +650,20 @@ impl EditorState {
                 at_start,
                 all_staves,
             } => self.set_signature(change, signatures::Target { at_start, all_staves }),
+            EditorCommand::EditSetup { change } => self.edit_setup(change),
             EditorCommand::Undo => {
                 if let Some(prev) = self.undo_stack.pop() {
-                    self.redo_stack.push(UndoSnapshot {
-                        score: self.score.clone(),
-                        cursor: self.cursor,
-                    });
-                    self.score = prev.score;
-                    self.cursor = prev.cursor;
+                    let current = self.snapshot();
+                    self.redo_stack.push(current);
+                    self.restore(prev);
                     self.dirty = true;
                 }
             }
             EditorCommand::Redo => {
                 if let Some(next) = self.redo_stack.pop() {
-                    self.undo_stack.push(UndoSnapshot {
-                        score: self.score.clone(),
-                        cursor: self.cursor,
-                    });
-                    self.score = next.score;
-                    self.cursor = next.cursor;
+                    let current = self.snapshot();
+                    self.undo_stack.push(current);
+                    self.restore(next);
                     self.dirty = true;
                 }
             }
@@ -762,6 +775,38 @@ impl EditorState {
         self.entry.slur = false;
     }
 
+    fn snapshot(&self) -> UndoSnapshot {
+        UndoSnapshot {
+            score: self.score.clone(),
+            cursor: self.cursor,
+            staff_ids: self.staff_ids.clone(),
+        }
+    }
+
+    fn restore(&mut self, snapshot: UndoSnapshot) {
+        self.score = snapshot.score;
+        self.cursor = snapshot.cursor;
+        self.staff_ids = snapshot.staff_ids;
+    }
+
+    fn edit_setup(&mut self, change: SetupChange) {
+        let mut next = self.snapshot();
+        self.notice = score_setup::apply(
+            &mut next.score,
+            &mut next.cursor,
+            &mut next.staff_ids,
+            self.next_staff_id,
+            change,
+        );
+        if next.score != self.score || next.staff_ids != self.staff_ids {
+            self.push_undo();
+            self.restore(next);
+            self.clamp_item_index();
+            self.next_staff_id += 1;
+            self.dirty = true;
+        }
+    }
+
     fn clamp_item_index(&mut self) {
         let items = &self.score.staves[self.cursor.staff_index].items;
         self.cursor.item_index = hairpins::skip_marks(items, self.cursor.item_index);
@@ -783,7 +828,8 @@ impl EditorState {
         if self.undo_stack.len() >= MAX_UNDO_DEPTH {
             self.undo_stack.remove(0);
         }
-        self.undo_stack.push(UndoSnapshot { score, cursor });
+        let staff_ids = self.staff_ids.clone();
+        self.undo_stack.push(UndoSnapshot { score, cursor, staff_ids });
         self.redo_stack.clear();
     }
 }

@@ -23,6 +23,7 @@ import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
 import { createMixerPanel } from "./mixer";
 import { createScorePointer } from "./pointer";
+import { createSetupPanel } from "./score-setup";
 import { createSignaturePanels } from "./signatures";
 import type {
   BeamMode,
@@ -389,6 +390,12 @@ const mixer = createMixerPanel({
   focusScore: () => canvas.focus(),
 });
 
+const setup = createSetupPanel({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
 const transposeDialog = createTransposeDialog({
   update: updateUI,
   toast: showToast,
@@ -513,6 +520,7 @@ window.addEventListener("keydown", (e) => {
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
   if (transposeDialog.owns(e.target)) return;
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
+  if (setup.owns(e.target)) return;
   if (fileMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
   if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
@@ -573,6 +581,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "settings") {
     elSettings.togglePopover();
+    return;
+  }
+  if (action.kind === "setup") {
+    if (!repeat) setup.toggle();
     return;
   }
   if (action.kind === "mixer") {
