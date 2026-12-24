@@ -22,13 +22,13 @@ import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
 import { createMixerPanel } from "./mixer";
 import { createScorePointer } from "./pointer";
+import { createPrintPanel } from "./print-panel";
 import { createSetupPanel } from "./score-setup";
 import { createSignaturePanels } from "./signatures";
 import type {
   BeamMode,
   EditorFrame,
   MusicFontId,
-  PaperSize,
   PlayheadTrack,
   ThemeMode,
 } from "./types";
@@ -37,7 +37,6 @@ import { createCursorView } from "./viewport";
 const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
 const BAR_WARNINGS_KEY = "kc.barWarnings";
-const PAPER_KEY = "kc.paper";
 
 const canvas = document.getElementById("score-canvas") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d");
@@ -76,7 +75,6 @@ const elSun = document.getElementById("icon-sun")!;
 const elMoon = document.getElementById("icon-moon")!;
 const elSettings = document.getElementById("settings")!;
 const elBarWarnings = document.getElementById("setting-bar-warnings") as HTMLInputElement;
-const elPaper = document.getElementById("setting-paper") as HTMLSelectElement;
 const elToast = document.getElementById("toast")!;
 const elImportNotice = document.getElementById("import-notice")!;
 const elImportNoticeTitle = document.getElementById("import-notice-title")!;
@@ -127,12 +125,6 @@ function loadMusicFont(): MusicFontId {
     return saved;
   }
   return "Leland";
-}
-
-function loadPaper(): PaperSize {
-  const saved = localStorage.getItem(PAPER_KEY);
-  if (saved === "Letter" || saved === "A4") return saved;
-  return /-(US|CA|MX)$/i.test(navigator.language) ? "Letter" : "A4";
 }
 
 function applyTheme(next: ThemeMode): void {
@@ -349,7 +341,7 @@ const files = createFileActions({
   frame: () => currentFrame,
   update: updateUI,
   toast: showToast,
-  printSettings: () => ({ paper: elPaper.value as PaperSize, musicFont }),
+  musicFont: () => musicFont,
   showUnsupported: showImportNotice,
 });
 
@@ -366,8 +358,15 @@ const endings = createEndingPanel({
 });
 
 const exportPanel = createExportPanel({
-  pdf: () => void files.exportPdf(),
+  pdf: () => printPanel.toggle("pdf"),
   score: (format) => void files.exportAs(format),
+  focusScore: () => canvas.focus(),
+});
+
+const printPanel = createPrintPanel({
+  print: (options) => void files.print(options),
+  pdf: (options) => void files.exportPdf(options),
+  toast: showToast,
   focusScore: () => canvas.focus(),
 });
 
@@ -446,9 +445,6 @@ elBarWarnings.addEventListener("change", () => {
   scheduleRender();
 });
 
-elPaper.value = loadPaper();
-elPaper.addEventListener("change", () => localStorage.setItem(PAPER_KEY, elPaper.value));
-
 elSettings.addEventListener("toggle", (e) => {
   if ((e as ToggleEvent).newState === "closed") canvas.focus();
 });
@@ -503,6 +499,7 @@ window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (elSettings.contains(e.target as Node)) return;
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
+  if (printPanel.owns(e.target)) return;
   if (setup.owns(e.target)) return;
   if (fileMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
@@ -547,11 +544,11 @@ function runAction(action: KeyAction, repeat: boolean): void {
     return;
   }
   if (action.kind === "print") {
-    if (!repeat) void files.print();
+    if (!repeat) printPanel.toggle("print");
     return;
   }
   if (action.kind === "exportPdf") {
-    if (!repeat) void files.exportPdf();
+    if (!repeat) printPanel.toggle("pdf");
     return;
   }
   if (action.kind === "export") {

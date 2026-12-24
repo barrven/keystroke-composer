@@ -10,7 +10,7 @@ import {
   saveScore,
 } from "./bridge";
 import { clearPrintView, preparePrintView } from "./print";
-import type { EditorFrame, ExportFormat, MusicFontId, PaperSize } from "./types";
+import type { EditorFrame, ExportFormat, MusicFontId, PrintOptions } from "./types";
 
 /** The first filter is the default. Rust picks the format from the extension. */
 const SAVE_FILTERS = [
@@ -34,7 +34,7 @@ interface FileHost {
   frame(): EditorFrame | null;
   update(frame: EditorFrame): void;
   toast(text: string): void;
-  printSettings(): { paper: PaperSize; musicFont: MusicFontId };
+  musicFont(): MusicFontId;
   /** Lists what an opened file had that the score could not keep. Hides the list when empty. */
   showUnsupported(fileName: string, unsupported: string[]): void;
 }
@@ -73,11 +73,12 @@ export function createFileActions(host: FileHost) {
   }
 
   /** A name next to the score's own file, or one made from `title` when it has none. */
-  function exportName(title: string, extension: string): string {
+  function exportName(title: string, extension: string, part: string | null = null): string {
+    const allowed = (text: string) => text.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").trim();
+    const ending = `${part ? ` - ${allowed(part)}` : ""}.${extension}`;
     const current = host.frame()?.file_path;
-    if (current) return current.replace(/(\.[^./\\]+)?$/, `.${extension}`);
-    const name = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").trim() || "Score";
-    return `${name}.${extension}`;
+    if (current) return current.replace(/(\.[^./\\]+)?$/, () => ending);
+    return `${allowed(title) || "Score"}${ending}`;
   }
 
   /** Returns whether the score was saved. */
@@ -159,25 +160,24 @@ export function createFileActions(host: FileHost) {
         host.showUnsupported(basename(path), frame.unsupported);
       }),
 
-    print: () =>
+    print: (options: PrintOptions) =>
       run(async () => {
-        const { paper, musicFont } = host.printSettings();
-        await preparePrintView(await printLayout(paper), paper, musicFont);
+        await preparePrintView(await printLayout(options), options.paper, host.musicFont());
         // The view stays in place: the print dialog may still redraw it after this returns.
         window.print();
       }),
 
-    exportPdf: () =>
+    exportPdf: (options: PrintOptions) =>
       run(async () => {
-        const { paper, musicFont } = host.printSettings();
-        const job = await printLayout(paper);
+        const { paper } = options;
+        const job = await printLayout(options);
         const path = await save({
           title: "Export as PDF",
-          defaultPath: exportName(job.title, "pdf"),
+          defaultPath: exportName(job.title, "pdf", job.part),
           filters: [{ name: "PDF", extensions: ["pdf"] }],
         });
         if (path === null) return;
-        await preparePrintView(job, paper, musicFont);
+        await preparePrintView(job, paper, host.musicFont());
         try {
           host.toast(`Exported to ${await exportPdf(path, paper)}`);
         } finally {

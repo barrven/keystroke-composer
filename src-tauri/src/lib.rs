@@ -16,6 +16,7 @@ pub mod model;
 pub mod musicxml;
 pub mod nwc;
 pub mod pagination;
+pub mod parts;
 pub mod pdf;
 pub mod playback;
 pub mod score_setup;
@@ -36,8 +37,9 @@ use editor::{EditorCommand, EditorState, StatusSnapshot};
 use gm::InstrumentFamily;
 use mixer::{channel_setups, Mixer, MixerStaff};
 use layout::{build_layout, build_playhead, LayoutScene, PlayheadTrack};
+use pagination::{print_pages, printed_title, PaperSize, PrintLayout, PrintOptions};
+use parts::{list_parts, Part};
 use score_setup::ScoreSetup;
-use pagination::{paginate, printed_title, PaperSize, PrintLayout};
 
 /// Lock `editor` before `mixer` when both are needed.
 struct AppState {
@@ -297,18 +299,34 @@ fn playback_position(state: State<'_, AppState>) -> Option<f64> {
 #[derive(Debug, Clone, Serialize)]
 pub struct PrintJob {
     pub title: String,
+    /// Name of the part, unless it is the whole score.
+    pub part: Option<String>,
     pub layout: PrintLayout,
 }
 
+/// Runs off the main thread: a long score takes a moment.
+#[tauri::command(async)]
+fn print_layout(state: State<'_, AppState>, options: PrintOptions) -> Result<PrintJob, String> {
+    let (score, title) = {
+        let editor = state
+            .editor
+            .lock()
+            .map_err(|_| "Editor state mutex poisoned".to_string())?;
+        let title = printed_title(&editor.score, editor.file_path.as_deref());
+        (editor.score.clone(), title)
+    };
+    let (layout, part) = print_pages(&score, &title, &options)?;
+    Ok(PrintJob { title, part, layout })
+}
+
+/// The parts that can be printed on their own.
 #[tauri::command]
-fn print_layout(state: State<'_, AppState>, paper: PaperSize) -> Result<PrintJob, String> {
+fn get_parts(state: State<'_, AppState>) -> Result<Vec<Part>, String> {
     let editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    let title = printed_title(&editor.score, editor.file_path.as_deref());
-    let layout = paginate(&editor.score, &title, paper);
-    Ok(PrintJob { title, layout })
+    Ok(list_parts(&editor.score))
 }
 
 /// Writes a copy of the score for another program.
@@ -358,6 +376,7 @@ pub fn run() {
             save_score,
             open_score,
             print_layout,
+            get_parts,
             export_pdf,
             export_score,
             play,

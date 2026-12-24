@@ -205,13 +205,6 @@
           <button class="kc-seg-item" type="button" data-font="Petaluma" aria-pressed="false" title="Petaluma (Jazz / handwritten)">Petaluma</button>
         </div>
       </div>
-      <div class="kc-setting-row">
-        <label for="setting-paper">Paper size</label>
-        <select id="setting-paper">
-          <option value="Letter">Letter</option>
-          <option value="A4">A4</option>
-        </select>
-      </div>
     </div>
 
     <!-- Signature panels, filled in by src/signatures.ts -->
@@ -317,6 +310,24 @@
         </button>
       </div>
     </div>
+
+    <!-- Print panel, run by src/print-panel.ts -->
+    <form id="panel-print" class="kc-panel kc-print" popover aria-label="Print">
+      <label for="print-part">Print</label>
+      <select id="print-part" class="kc-input"></select>
+      <label for="print-staff">Staff size</label>
+      <select id="print-staff" class="kc-input"></select>
+      <label for="print-paper">Paper</label>
+      <select id="print-paper" class="kc-input">
+        <option value="Letter">Letter</option>
+        <option value="A4">A4</option>
+      </select>
+      <p id="print-summary" class="kc-hint" role="status"></p>
+      <div class="kc-panel-row">
+        <button class="kc-btn" type="submit" data-print="print">Print…</button>
+        <button class="kc-btn" type="submit" data-print="pdf">Export PDF…</button>
+      </div>
+    </form>
 
     <!-- Ending panel, run by src/endings.ts -->
     <div id="panel-ending" class="kc-panel" popover tabindex="-1" aria-label="Ending">
