@@ -8,6 +8,7 @@ use crate::beaming::item_ticks;
 use crate::endings::endings_to_follow;
 use crate::hairpins::is_played;
 use crate::model::{Score, Staff, StaffItem};
+use crate::voices::shares_staff;
 
 /// The staves one player reads from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -17,13 +18,18 @@ pub struct Part {
 }
 
 /// Every part of the score. Staves next to each other with the same name are one part, such as
-/// both hands of a piano.
+/// both hands of a piano. Voices stay with the staff they share.
 pub fn list_parts(score: &Score) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     for (index, staff) in score.staves.iter().enumerate() {
         let name = part_name(&staff.name);
         match parts.last_mut() {
-            Some(part) if part.name == name && !is_unnamed(name) => part.staves.push(index),
+            Some(part)
+                if shares_staff(&score.staves, index)
+                    || part.name == name && !is_unnamed(name) =>
+            {
+                part.staves.push(index);
+            }
             _ => parts.push(Part {
                 name: name.to_string(),
                 staves: vec![index],
@@ -134,7 +140,7 @@ fn place_for_mark(items: &[StaffItem], tick: u32) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::endings::EndingPasses;
-    use crate::model::{BarlineType, Duration, DurationBase, NoteEvent};
+    use crate::model::{BarlineType, Duration, DurationBase, NoteEvent, Voice};
 
     const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
 
@@ -192,6 +198,17 @@ mod tests {
         ];
         let names = ["Staff", "Staff", "Violin", "Horn (in F)", "Violin", ""];
         assert_eq!(parts(&names), expected.map(|(n, s)| (n.to_string(), s)));
+    }
+
+    #[test]
+    fn voices_stay_with_their_staff() {
+        let names = ["", "", "Violin", "Violin"];
+        let mut score = score(&names.map(|n| (n, Vec::new())));
+        score.staves[1].voice = Voice::Bottom;
+        score.staves[3].voice = Voice::Bottom;
+        let staves: Vec<_> = list_parts(&score).into_iter().map(|p| p.staves).collect();
+        assert_eq!(staves, [vec![0, 1], vec![2, 3]]);
+        assert_eq!(extract(&score, &[2, 3]).staves[1].voice, Voice::Bottom);
     }
 
     #[test]

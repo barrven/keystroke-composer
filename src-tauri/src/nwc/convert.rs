@@ -4,7 +4,7 @@ use crate::endings::EndingPasses;
 use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
-    Staff, StaffItem,
+    Staff, StaffItem, Voice,
 };
 
 use super::records::Record;
@@ -227,6 +227,7 @@ impl StaffBuilder {
                 name: name.to_string(),
                 instrument: Default::default(),
                 transposition: 0,
+                voice: Voice::Top,
                 items: Vec::new(),
             },
             ending_bar: Some(BarlineType::Final),

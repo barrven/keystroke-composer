@@ -371,6 +371,7 @@ fn with_items(staff: &Staff, items: Vec<StaffItem>) -> Staff {
         name: staff.name.clone(),
         instrument: staff.instrument.clone(),
         transposition: staff.transposition,
+        voice: staff.voice,
         items,
     }
 }

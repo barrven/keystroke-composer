@@ -12,6 +12,7 @@ import type {
   PrintJob,
   PrintOptions,
   SaveOutcome,
+  ScoreSetup,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -82,6 +83,11 @@ export async function getInstruments(): Promise<InstrumentFamily[]> {
 
 export async function getMixer(): Promise<MixerStaff[]> {
   return isTauriRuntime() ? invoke<MixerStaff[]>("get_mixer") : [];
+}
+
+export async function getScoreSetup(): Promise<ScoreSetup> {
+  if (!isTauriRuntime()) return { title: "", composer: "", staves: [], current: 0 };
+  return invoke<ScoreSetup>("get_score_setup");
 }
 
 /** Mutes or unmutes a staff, or the one with the cursor when `staffIndex` is left out. */

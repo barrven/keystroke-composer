@@ -11,7 +11,7 @@ use crate::endings::EndingPasses;
 use crate::lyrics::{Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
-    MidiPatch, NoteEvent, Score, Staff, StaffItem,
+    MidiPatch, NoteEvent, Score, Staff, StaffItem, Voice,
 };
 
 /// Internal time unit. Divides evenly by every `Duration` and by common tuplets.
@@ -365,6 +365,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 name,
                 instrument: instrument.clone(),
                 transposition: self.transposition.unwrap_or(0),
+                voice: Voice::Top,
                 items: self.build_stream(staff, voice),
             });
         }
@@ -1210,6 +1211,7 @@ fn match_beams(items: Vec<StaffItem>, wanted: &[(usize, FileBeam)]) -> Vec<Staff
         name: String::new(),
         instrument: MidiPatch::default(),
         transposition: 0,
+        voice: Voice::Top,
         items,
     };
     // Setting one note can change how automatic beaming treats the next, hence several passes.

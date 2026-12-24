@@ -19,10 +19,12 @@ pub mod pagination;
 pub mod parts;
 pub mod pdf;
 pub mod playback;
+pub mod score_setup;
 pub mod selection;
 pub mod signatures;
 pub mod soundfont;
 pub mod spacing;
+pub mod voices;
 
 use std::sync::{Arc, Mutex};
 
@@ -37,6 +39,7 @@ use mixer::{channel_setups, Mixer, MixerStaff};
 use layout::{build_layout, build_playhead, LayoutScene, PlayheadTrack};
 use pagination::{print_pages, printed_title, PaperSize, PrintLayout, PrintOptions};
 use parts::{list_parts, Part};
+use score_setup::ScoreSetup;
 
 /// Lock `editor` before `mixer` when both are needed.
 struct AppState {
@@ -70,6 +73,15 @@ impl AppState {
         self.audio.prepare(channel_setups(&editor.score));
         Ok(())
     }
+
+    /// Keeps mute and solo with their staves. `before` holds the ids the staves had.
+    fn staves_rearranged(&self, editor: &EditorState, before: &[u32]) -> Result<(), String> {
+        let mut mixer = self.mixer.lock().map_err(|_| "Mixer state mutex poisoned")?;
+        mixer.follow(before, editor.staff_ids());
+        self.audio.set_silent(mixer.silent_staves(editor.score.staves.len()));
+        self.audio.prepare(channel_setups(&editor.score));
+        Ok(())
+    }
 }
 
 fn frame_from(editor: &EditorState) -> EditorFrame {
@@ -100,7 +112,11 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         // What is playing no longer matches the page.
         state.audio.stop();
     }
+    let staves = editor.staff_ids().to_vec();
     editor.apply(cmd.clone());
+    if staves != editor.staff_ids() {
+        state.staves_rearranged(&editor, &staves)?;
+    }
     match cmd {
         EditorCommand::NewScore => state.score_replaced(&editor)?,
         EditorCommand::SetInstrument { staff_index, .. } => {
@@ -207,6 +223,16 @@ fn play(state: State<'_, AppState>, from_cursor: bool) -> Result<PlaybackStart, 
 #[tauri::command]
 fn get_instruments() -> Vec<InstrumentFamily> {
     gm::instrument_families()
+}
+
+/// Title, composer and staves, for the score setup panel.
+#[tauri::command]
+fn get_score_setup(state: State<'_, AppState>) -> Result<ScoreSetup, String> {
+    let editor = state
+        .editor
+        .lock()
+        .map_err(|_| "Editor state mutex poisoned".to_string())?;
+    Ok(ScoreSetup::of(&editor.score, &editor.cursor))
 }
 
 /// Instrument, mute and solo of every staff.
@@ -358,6 +384,7 @@ pub fn run() {
             playback_position,
             get_instruments,
             get_mixer,
+            get_score_setup,
             toggle_mute,
             toggle_solo
         ])
