@@ -22,6 +22,7 @@ pub mod selection;
 pub mod signatures;
 pub mod soundfont;
 pub mod spacing;
+pub mod voices;
 
 use std::sync::{Arc, Mutex};
 
