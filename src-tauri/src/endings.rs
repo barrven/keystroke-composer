@@ -9,8 +9,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::editor::Cursor;
+use crate::jumps::{jumps_to_follow, Follower, Go, Jumps};
 use crate::model::{BarlineType, Score, Staff, StaffItem};
-use crate::signatures::{markings_end, Lane};
+use crate::signatures::{bar_start, markings_end, Lane};
 
 /// The passes through a repeated section on which an ending is played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -36,7 +37,7 @@ impl EndingPasses {
         self == Self::default()
     }
 
-    fn includes(self, pass: u8) -> bool {
+    pub(crate) fn includes(self, pass: u8) -> bool {
         (1..=8).contains(&pass) && self.numbers & (1 << (pass - 1)) != 0
     }
 
@@ -156,12 +157,80 @@ fn repeat_signs(staff: &Staff) -> Vec<(usize, bool, bool)> {
         .collect()
 }
 
-/// Item indices in the order they are performed. A repeated section plays twice, or as often as
-/// its endings ask for; on each pass only the endings meant for it are played.
-pub fn performance_order(
+/// Everything that makes a staff play in another order than it is written in, apart from its own
+/// barlines.
+#[derive(Debug, Clone, Default)]
+pub struct Route {
+    /// By the index of the item they stand before.
+    pub endings: BTreeMap<usize, EndingPasses>,
+    pub jumps: Jumps,
+}
+
+/// One per staff, in score order.
+pub fn routes(staves: &[Staff]) -> Vec<Route> {
+    let endings = endings_to_follow(staves).into_iter();
+    endings.zip(jumps_to_follow(staves)).map(|(endings, jumps)| Route { endings, jumps }).collect()
+}
+
+/// An item being performed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Played {
+    pub index: usize,
+    /// Whether a D.C., D.S. or To Coda led here.
+    pub after_jump: bool,
+}
+
+/// The endings that belong to the same repeated section as each ending.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct EndingGroup {
+    /// Whether one of them is marked as the one to play after a jump.
+    pub marked: bool,
+    pub last: u8,
+}
+
+pub(crate) fn ending_groups(
     items: &[StaffItem],
     endings: &BTreeMap<usize, EndingPasses>,
-) -> Vec<usize> {
+) -> BTreeMap<usize, EndingGroup> {
+    let mut groups: Vec<(Vec<usize>, u8, EndingGroup)> = Vec::new();
+    let mut open = false;
+    let mut after_repeat = false;
+    for (i, item) in items.iter().enumerate() {
+        if let Some(passes) = endings.get(&i) {
+            if !open || groups.last().is_some_and(|g| g.1 & passes.numbers != 0) {
+                groups.push(Default::default());
+            }
+            if let Some((members, numbers, group)) = groups.last_mut() {
+                members.push(i);
+                *numbers |= passes.numbers;
+                group.marked |= passes.after_jump;
+                group.last = group.last.max(passes.last()).max(2);
+            }
+            open = true;
+            after_repeat = false;
+        }
+        match item {
+            StaffItem::Barline(BarlineType::RepeatEnd) => after_repeat = true,
+            StaffItem::Barline(BarlineType::Single) if !after_repeat => {}
+            StaffItem::Barline(_) => open = false,
+            StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_) if after_repeat => open = false,
+            _ => {}
+        }
+    }
+    let of_group = |(members, _, group): (Vec<usize>, u8, EndingGroup)| {
+        members.into_iter().map(move |i| (i, group))
+    };
+    groups.into_iter().flat_map(of_group).collect()
+}
+
+/// Items in the order they are performed. A repeated section plays twice, or as often as its
+/// endings ask for; on each pass only the endings meant for it are played. After a D.C. or D.S.
+/// repeats are not taken again, and the ending marked for it or else the last one is played.
+pub fn performance_order(items: &[StaffItem], route: &Route) -> Vec<Played> {
+    let endings = &route.endings;
+    let groups = ending_groups(items, endings);
+    let mut follower = Follower::new(&route.jumps);
+    let mut after_jump = false;
     let mut order = Vec::with_capacity(items.len());
     let mut section_start = 0;
     let mut pass = 1;
@@ -169,7 +238,12 @@ pub fn performance_order(
     let mut i = 0;
     while i < items.len() {
         if let Some(passes) = endings.get(&i) {
-            if !passes.includes(pass) {
+            let wanted = match groups.get(&i) {
+                Some(group) if follower.replaying && group.marked => passes.after_jump,
+                Some(group) if follower.replaying => passes.includes(group.last),
+                _ => passes.includes(pass),
+            };
+            if !wanted {
                 i = skip_ending(items, endings, i);
                 // The next ending may start right here
                 if endings.contains_key(&i) {
@@ -183,7 +257,7 @@ pub fn performance_order(
                 in_last_ending = pass > 1 && pass >= pass_count(items, endings, section_start);
             }
         }
-        order.push(i);
+        order.push(Played { index: i, after_jump: std::mem::take(&mut after_jump) });
         match items[i] {
             StaffItem::Barline(BarlineType::RepeatStart) => {
                 section_start = i + 1;
@@ -191,7 +265,7 @@ pub fn performance_order(
                 in_last_ending = false;
             }
             StaffItem::Barline(BarlineType::RepeatEnd) => {
-                if pass < pass_count(items, endings, section_start) {
+                if !follower.replaying && pass < pass_count(items, endings, section_start) {
                     pass += 1;
                     i = section_start;
                     continue;
@@ -207,7 +281,19 @@ pub fn performance_order(
             }
             _ => {}
         }
-        i += 1;
+        let replaying = follower.replaying;
+        let go = follower.after(i);
+        i = match go {
+            Go::On => i + 1,
+            Go::To(target) => target,
+            Go::Stop => break,
+        };
+        after_jump |= go != Go::On;
+        if after_jump || replaying != follower.replaying {
+            section_start = i;
+            pass = 1;
+            in_last_ending = false;
+        }
     }
     order
 }
@@ -273,14 +359,6 @@ fn barlines(items: &[StaffItem]) -> impl Iterator<Item = usize> + '_ {
     (0..items.len()).filter(|&i| matches!(items[i], StaffItem::Barline(_)))
 }
 
-/// Index of the first item of a bar, or `None` when the staff doesn't reach it.
-fn bar_start(items: &[StaffItem], bar: usize) -> Option<usize> {
-    match bar {
-        0 => Some(0),
-        _ => barlines(items).nth(bar - 1).map(|i| i + 1),
-    }
-}
-
 /// The ending at the start of a bar, which may stand among signatures there.
 fn ending_in_bar(staff: &Staff, bar: usize) -> Option<EndingPasses> {
     let start = bar_start(&staff.items, bar)?;
@@ -305,7 +383,7 @@ pub fn next_ending(score: &Score, cursor: &Cursor) -> u8 {
 
 /// The ending that one starting in `bar` would follow, and whether a repeat sign closes it.
 fn preceding_ending(items: &[StaffItem], bar: usize) -> Option<(EndingPasses, bool)> {
-    let opening = bar_start(items, bar)?.checked_sub(1)?;
+    let opening = barlines(items).nth(bar.checked_sub(1)?)?;
     let closed = match items[opening] {
         StaffItem::Barline(BarlineType::Single) => false,
         StaffItem::Barline(BarlineType::RepeatEnd) => true,
@@ -492,9 +570,9 @@ mod tests {
                 names.push(c);
             }
         }
-        performance_order(&staves[staff].items, &endings_to_follow(&staves)[staff])
+        performance_order(&staves[staff].items, &routes(&staves)[staff])
             .into_iter()
-            .map(|i| names[i])
+            .map(|p| names[p.index])
             .filter(char::is_ascii_alphabetic)
             .collect()
     }

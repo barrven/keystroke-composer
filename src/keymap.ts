@@ -17,6 +17,7 @@ export type KeyAction =
   | { kind: "solo" }
   | { kind: "signature"; which: SignatureKind }
   | { kind: "ending" }
+  | { kind: "jumps" }
   | { kind: "transpose" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
@@ -166,6 +167,12 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "e":
     case "E":
       return { kind: "ending" };
+    case "d":
+    case "D":
+      return { kind: "jumps" };
+    case "u":
+    case "U":
+      return { kind: "editor", cmd: { action: "ToggleFermata" } };
     case "c":
     case "C":
       return { kind: "signature", which: "clef" };

@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::document::LoadedDocument;
 use crate::dynamics::{self, DynamicKey};
 use crate::endings::{self, EndingPasses};
+use crate::fermatas;
 use crate::hairpins::{self, HairpinKind};
+use crate::jumps::{self, FlowMark};
 use crate::lyric_entry::{self, LyricMove};
 use crate::mixer;
 use crate::model::{
@@ -72,6 +74,8 @@ pub struct StatusSnapshot {
     pub ending: Option<String>,
     /// The number a new ending here would most likely have.
     pub next_ending: u8,
+    /// Segno, D.C. and the like that the bar has.
+    pub flow_marks: Vec<FlowMark>,
     /// Something the user should know about the last command.
     pub notice: Option<String>,
     pub has_selection: bool,
@@ -143,6 +147,10 @@ pub enum EditorCommand {
     ToggleHairpin { kind: HairpinKind },
     /// Writes `ppp` to `fff` at the cursor, or changes or removes the one there.
     PressDynamic { key: DynamicKey },
+    /// Puts a fermata on the note or rest at the cursor, or takes it away.
+    ToggleFermata,
+    /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
+    ToggleFlowMark { mark: FlowMark },
     SetBeamMode { mode: BeamMode },
     CycleBeamMode,
     /// Chooses what a staff plays with. The program is ignored for drums.
@@ -182,6 +190,8 @@ impl EditorCommand {
                 | EditorCommand::SetEnding { .. }
                 | EditorCommand::ToggleHairpin { .. }
                 | EditorCommand::PressDynamic { .. }
+                | EditorCommand::ToggleFermata
+                | EditorCommand::ToggleFlowMark { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
                 | EditorCommand::NewScore
@@ -341,6 +351,7 @@ impl EditorState {
             tempo_bpm: in_effect.bpm,
             ending: endings::ending_at(&self.score, &self.cursor).map(|e| e.list()),
             next_ending: endings::next_ending(&self.score, &self.cursor),
+            flow_marks: jumps::marks_at(&self.score, &self.cursor),
             notice: self.notice.clone(),
             has_selection: self.selection.as_ref().is_some_and(|s| !s.is_empty()),
             dirty: self.dirty,
@@ -500,7 +511,7 @@ impl EditorState {
                 self.push_undo();
                 self.cursor.item_index = idx;
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
-                items.remove(idx);
+                fermatas::remove_with_fermata(items, idx);
                 hairpins::remove_empty(items, &mut self.cursor.item_index);
                 self.dirty = true;
             }
@@ -513,7 +524,7 @@ impl EditorState {
                 self.push_undo();
                 self.cursor.item_index = idx;
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
-                items.remove(idx);
+                fermatas::remove_with_fermata(items, idx);
                 hairpins::remove_empty(items, &mut self.cursor.item_index);
                 self.clamp_item_index();
                 self.dirty = true;
@@ -622,6 +633,17 @@ impl EditorState {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
                 self.notice = dynamics::press(items, &mut self.cursor.item_index, key);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::ToggleFermata => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                self.notice = fermatas::toggle(items, &mut self.cursor.item_index);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::ToggleFlowMark { mark } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                jumps::toggle(&mut self.score, &mut self.cursor, mark);
                 self.edited_from(score, cursor);
             }
             EditorCommand::SetBeamMode { mode } => self.set_beam_mode(mode),

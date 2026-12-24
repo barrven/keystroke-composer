@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::beaming::item_ticks;
 use crate::endings::endings_to_follow;
 use crate::hairpins::is_played;
+use crate::jumps::marks_missing;
 use crate::model::{Score, Staff, StaffItem};
 use crate::voices::shares_staff;
 
@@ -68,9 +69,9 @@ fn is_unnamed(name: &str) -> bool {
     name.is_empty() || name == "Staff"
 }
 
-/// The score with only these staves, which must exist and be in order. Tempo marks and endings
-/// are written once for all staves, so the part gets those that stand on the others. Its staves
-/// have no names: the name of the part is printed at the top of the page.
+/// The score with only these staves, which must exist and be in order. Tempo marks, endings
+/// and marks such as D.C. are written once for all staves, so the part gets those that stand on
+/// the others. Its staves have no names: the name of the part is printed at the top of the page.
 pub fn extract(score: &Score, indices: &[usize]) -> Score {
     let mut staves: Vec<Staff> = indices.iter().map(|&i| score.staves[i].clone()).collect();
     if let Some((first, others)) = staves.split_first_mut() {
@@ -80,6 +81,11 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
             for (&at, &passes) in endings.iter().rev() {
                 first.items.insert(at, StaffItem::Ending(passes));
             }
+        }
+
+        let known: Vec<Staff> = [&*first].into_iter().chain(&*others).cloned().collect();
+        for (at, mark) in marks_missing(&first.items, &known, &score.staves).into_iter().rev() {
+            first.items.insert(at, StaffItem::Flow(mark));
         }
 
         let mut tempos = BTreeMap::new();

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::beaming::item_ticks;
 use crate::editor::{Cursor, EditorCommand, EditorState, MAX_CURSOR_POS, MIN_CURSOR_POS};
-use crate::hairpins::{self, before_starts, is_hairpin_mark, item_before, skip_marks};
+use crate::hairpins::{self, before_starts, is_hairpin_mark, item_before, skip_marks, takes_no_place};
 use crate::layout::{first_item_x, first_staff_top, item_span, STAFF_LINE_SPACING, STEP_Y};
 use crate::lyrics::StaffRows;
 use crate::model::{active_clef_at, ClefType, Duration, DurationBase, Score, Staff, StaffItem};
@@ -162,7 +162,7 @@ impl EditorState {
             let items = &self.score.staves[staff].items;
             let spans = || items.iter().zip(&xs[staff]).map(|(item, x)| item_span(Some(item), *x));
             let first = |test: &dyn Fn((f32, f32)) -> bool| {
-                let mut found = spans().enumerate().filter(|(i, s)| !is_hairpin_mark(&items[*i]) && test(*s));
+                let mut found = spans().enumerate().filter(|(i, s)| !takes_no_place(&items[*i]) && test(*s));
                 found.next().map_or(items.len(), |(i, _)| i)
             };
             let start = first(&|s| s.1 >= left).max(skip_marks(items, opening_end(items)));
@@ -275,6 +275,7 @@ fn is_sign(item: &StaffItem) -> bool {
             | StaffItem::TimeSignature { .. }
             | StaffItem::Tempo(_)
             | StaffItem::Ending(_)
+            | StaffItem::Flow(_)
     )
 }
 
@@ -324,7 +325,7 @@ impl Place {
             at += 1;
         }
         if !self.before_signs {
-            at += items[at..].iter().take_while(|i| is_sign(i) || is_hairpin_mark(i)).count();
+            at += items[at..].iter().take_while(|i| is_sign(i) || takes_no_place(i)).count();
         }
         skip_marks(items, at)
     }
@@ -412,7 +413,7 @@ fn cursor_at(score: &Score, xs: &[Vec<f32>], x: f32, y: f32) -> Cursor {
         let (left, right) = item_span(items.get(i), xs[staff_index][i]);
         ((left + right) * 0.5 - x).abs()
     };
-    let places = (0..=items.len()).filter(|&i| !items.get(i).is_some_and(is_hairpin_mark));
+    let places = (0..=items.len()).filter(|&i| !items.get(i).is_some_and(takes_no_place));
     let nearest = places.min_by(|&a, &b| distance(a).total_cmp(&distance(b)));
     let top = first_staff_top(score) + StaffRows::new(&score.staves).tops[staff_index];
     let pos = ((top + 2.0 * STAFF_LINE_SPACING - y) / STEP_Y).round() as i32;

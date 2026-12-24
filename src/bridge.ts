@@ -160,6 +160,7 @@ function fallbackNoticeFrame(): EditorFrame {
       tempo_bpm: 120,
       ending: null,
       next_ending: 1,
+      flow_marks: [],
       notice: null,
       has_selection: false,
       dirty: false,

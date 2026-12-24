@@ -6,7 +6,9 @@ use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
 use crate::dynamics::{draw_dynamics, dynamic_width};
+use crate::fermatas::draw_fermatas;
 use crate::hairpins;
+use crate::jumps::draw_marks;
 use crate::lyric_entry::shown_text;
 use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
 use crate::model::{
@@ -247,7 +249,8 @@ pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
         Some(StaffItem::TimeSignature { .. }) => 20.0,
         Some(StaffItem::Dynamic(marking)) => dynamic_width(*marking),
         Some(StaffItem::Text(text)) => text.chars().count() as f32 * 6.5,
-        Some(StaffItem::Tempo(_) | StaffItem::Ending(_)) => 0.0,
+        Some(StaffItem::Tempo(_) | StaffItem::Ending(_) | StaffItem::Fermata) => 0.0,
+        Some(StaffItem::Flow(_)) => 14.0,
         Some(StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)) | None => {
             let center = head_center(item, x);
             return (center - 9.0, center + 9.0);
@@ -615,6 +618,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                     });
                 }
                 StaffItem::Ending(_) => {} // drawn as a bracket below
+                StaffItem::Fermata | StaffItem::Flow(_) => {} // drawn above everything else
                 StaffItem::Text(text) => {
                     primitives.push(DrawPrimitive::Text {
                         x,
@@ -671,7 +675,9 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
             let y = label.y + if label.up { -5.0 } else { 13.0 };
             draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
         }
-        draw_dynamics(&mut primitives, drawn, &staff.items, range, xs, staff_bottom);
+        draw_dynamics(&mut primitives, drawn, &staff.items, range.clone(), xs, staff_bottom);
+        draw_fermatas(&mut primitives, drawn, &staff.items, range.clone(), xs, staff_top);
+        draw_marks(&mut primitives, drawn, &staff.items, range, xs, staff_top);
     }
     primitives
 }

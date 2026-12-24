@@ -8,7 +8,7 @@ use midly::{
     Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind,
 };
 
-use crate::endings::{endings_to_follow, performance_order};
+use crate::endings::{performance_order, routes};
 use crate::mixer::{ChannelSetup, DRUM_CHANNEL};
 use crate::model::{Score, StaffItem};
 use crate::playback::{build_timeline, duration_ticks, TICKS_PER_QUARTER};
@@ -130,7 +130,8 @@ fn signatures(score: &Score) -> Track<'static> {
     let mut track = Vec::new();
     let (mut last_key, mut last_time) = (None, None);
     let mut tick = 0;
-    for index in performance_order(&staff.items, &endings_to_follow(&score.staves)[0]) {
+    for played in performance_order(&staff.items, &routes(&score.staves)[0]) {
+        let index = played.index;
         let (key, time) = in_effect[index];
         if time != last_time {
             if let Some((numerator, denominator)) = time {
@@ -239,11 +240,11 @@ mod tests {
     fn random_scores_sound_as_they_do_in_the_app() {
         for seed in 0..1500 {
             let mut score = Rng(seed).score();
-            // Slower tempos than a MIDI file can hold; the app's own panel starts at 10.
-            score.tempo_map.base_bpm = score.tempo_map.base_bpm.max(10);
+            // A MIDI file can't hold much slower tempos, least of all under a fermata.
+            score.tempo_map.base_bpm = score.tempo_map.base_bpm.max(11);
             for item in score.staves.iter_mut().flat_map(|s| &mut s.items) {
                 if let StaffItem::Tempo(bpm) = item {
-                    *bpm = (*bpm).max(10);
+                    *bpm = (*bpm).max(11);
                 }
             }
             let timeline = build_timeline(&score);
