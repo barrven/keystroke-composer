@@ -32,6 +32,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
   - File menu (`Alt+F`, `src/file-menu.ts`): New, Open, Save, Save As, Print and Export, in place of toolbar buttons
   - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
+  - Changing selected notes together (`selected_notes.rs`): transpose by dialog (`Ctrl+T` or right click, `src/transpose.ts`) or keys, durations and articulations
   - Print panel (`Ctrl+P` / `Ctrl+Shift+P`, `src/print-panel.ts`): full score or one part (`parts.rs`), staff size and paper, with the number of pages
   - Score setup panel (`Ctrl+I`, `score_setup.rs`, `src/score-setup.ts`): title, composer, and adding, removing, moving and naming staves
 - **Subtasks / Backlog:**
@@ -39,7 +40,6 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - [ ] **Map imported NoteWorthy beams** to `BeamMode`; they become automatic
   - [ ] **Model gaps that imports lose** — two rhythms in one chord, D.C./D.S. playback, repeats played more than twice without endings, fermatas, stem directions (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
-  - [ ] **Change selected notes together** — transpose, or set durations and articulations, for a whole selection
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
   - [ ] **More MusicXML notation** — fermatas, slashes on grace notes and tuplets other than triplets are dropped on import
@@ -89,6 +89,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-23 | **Opened scores start with the cursor at the beginning** | The view follows the cursor, so starting at the end would open a score on its last bar. |
 | 2026-12-23 | **NoteWorthy and MIDI are exports, not save formats** | Neither holds everything in a score, so the score keeps its own file and its unsaved changes. |
 | 2026-12-23 | **MIDI export is built from the playback `Timeline`** | The file then can't sound different from the app; whatever playback learns, the export gets too. |
+| 2026-12-24 | **Transposing respells the whole staff** | Accidentals last until the barline, so moving a note can change its neighbours. `selected_notes.rs` notes how everything sounds first and then writes only the signs that are needed. Key signatures stay. |
+| 2026-12-24 | **With a selection, the duration and articulation keys change it, not the next note** | No second set of keys to learn. |
 | 2026-12-24 | **Neighboring staves with the same name print as one part** | Keeps both hands of a piano together without having to mark them. ` (staff 2)` and ` (voice 2)`, which imports add, don't count. |
 | 2026-12-24 | **A printed part gets tempo marks and endings from the other staves** | They are written once, on the top staff. Text stays with its staff, because it can't be told whether it is meant for everyone. |
 | 2026-12-24 | **Tempo marks and endings move to another staff when theirs is removed or leaves the top** | They hold for the whole score but are written on one staff. |
