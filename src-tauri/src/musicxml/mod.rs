@@ -14,6 +14,7 @@
 //!   `<slur>` elements describe one slur for the whole chord.
 //! - `after-jump`: this ending is also the one to play after a D.C. or D.S.
 //! - `crescendo-end`, `diminuendo-end`: which hairpin a `<wedge type="stop">` ends.
+//! - `fermata`: one that isn't right after a note, rest or closing barline.
 
 mod export;
 mod import;
@@ -46,6 +47,7 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
 
 /// An ending that NoteWorthy also plays after a D.C. or D.S.
 const AFTER_JUMP_INSTRUCTION: &str = "after-jump";
+const FERMATA_INSTRUCTION: &str = "fermata";
 const SLUR_INSTRUCTION: &str = "slur";
 const HAIRPIN_END_INSTRUCTIONS: [(DynamicMarking, &str); 2] = [
     (DynamicMarking::CrescendoEnd, "crescendo-end"),

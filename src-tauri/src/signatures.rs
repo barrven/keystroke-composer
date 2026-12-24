@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::beaming::item_ticks;
 use crate::editor::Cursor;
+use crate::fermatas::fermata_on;
 use crate::model::{active_clef_at, Accidental, ClefType, Score, Staff, StaffItem};
 
 const DEFAULT_KEY: i8 = 0;
@@ -182,6 +183,7 @@ fn marking_rank(item: &StaffItem) -> Option<u8> {
         StaffItem::TimeSignature { .. } => Some(3),
         StaffItem::Tempo(_) => Some(4),
         StaffItem::Dynamic(_) | StaffItem::Text(_) => Some(5),
+        StaffItem::Flow(_) => Some(6),
         _ => None,
     }
 }
@@ -189,6 +191,17 @@ fn marking_rank(item: &StaffItem) -> Option<u8> {
 fn markings_start(items: &[StaffItem], at: usize) -> usize {
     let run = items[..at].iter().rev().take_while(|i| marking_rank(i).is_some());
     at - run.count()
+}
+
+/// Index at which the markings of a bar start, or `None` when the staff doesn't reach it. A fermata
+/// on the barline before it stays with that barline.
+pub(crate) fn bar_start(items: &[StaffItem], bar: usize) -> Option<usize> {
+    let Some(before) = bar.checked_sub(1) else {
+        return Some(0);
+    };
+    let mut barlines = (0..items.len()).filter(|&i| matches!(items[i], StaffItem::Barline(_)));
+    let barline = barlines.nth(before)?;
+    Some(fermata_on(items, barline).unwrap_or(barline) + 1)
 }
 
 pub(crate) fn markings_end(items: &[StaffItem], at: usize) -> usize {
@@ -300,13 +313,7 @@ fn set_in_bar(
             continue;
         }
         let staff = &score.staves[index];
-        let start = if bar == 0 {
-            Some(0)
-        } else {
-            let mut barlines = (0..staff.items.len()).filter(|&i| is_barline(&staff.items[i]));
-            barlines.nth(bar - 1).map(|i| i + 1)
-        };
-        let Some(start) = start else {
+        let Some(start) = bar_start(&staff.items, bar) else {
             skipped.push(staff.name.clone());
             continue;
         };

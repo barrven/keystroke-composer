@@ -16,6 +16,7 @@ import {
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { createContextMenu } from "./context-menu";
 import { createEndingPanel } from "./endings";
+import { createJumpPanel } from "./jumps";
 import { createExportPanel } from "./export";
 import { createFileMenu } from "./file-menu";
 import { basename, createFileActions } from "./files";
@@ -207,7 +208,7 @@ function updateUI(frame: EditorFrame): void {
   clefCanvas.setAttribute("aria-label", `${s.clef} clef`);
   elPitch.textContent = s.pitch_label;
   elBar.textContent = String(s.bar_number);
-  barBadge.title = `Bar ${s.bar_number} · Item ${s.item_index}/${s.item_count} (E to set an ending)`;
+  barBadge.title = `Bar ${s.bar_number} · Item ${s.item_index}/${s.item_count} (E for an ending, D for D.C., D.S. and coda)`;
   beamControl.title =
     s.beam_mode === null ? "Move the cursor to an eighth note or shorter to set its beam" : "";
   for (const btn of beamButtons) {
@@ -216,6 +217,7 @@ function updateUI(frame: EditorFrame): void {
   }
   signatures.show(frame);
   endings.show(frame);
+  jumps.show(frame);
   lyrics.show(frame);
   mixer.sync();
   if (s.notice) showToast(s.notice);
@@ -354,6 +356,12 @@ const signatures = createSignaturePanels({
 });
 
 const endings = createEndingPanel({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
+const jumps = createJumpPanel({
   update: updateUI,
   toast: showToast,
   focusScore: () => canvas.focus(),
@@ -514,6 +522,7 @@ window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (elSettings.contains(e.target as Node)) return;
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
+  if (jumps.owns(e.target)) return;
   if (transposeDialog.owns(e.target)) return;
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   if (printPanel.owns(e.target)) return;
@@ -598,6 +607,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "ending") {
     if (!repeat) endings.toggle();
+    return;
+  }
+  if (action.kind === "jumps") {
+    if (!repeat) jumps.toggle();
     return;
   }
   if (action.kind === "transpose") {

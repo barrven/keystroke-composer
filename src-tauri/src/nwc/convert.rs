@@ -1,14 +1,16 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::endings::EndingPasses;
+use crate::fermatas::{extra_sixteenths, fermata_on};
 use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem, Voice,
 };
+use crate::playback::length;
 
 use super::records::Record;
-use super::NwcImport;
+use super::{NwcImport, FLOW_STYLES};
 
 /// Farthest notehead from the center line that is accepted; anything beyond is a damaged value.
 const MAX_POS: i32 = 60;
@@ -23,11 +25,11 @@ enum Loss {
     MixedOctaveClefs,
     OctaveClefs,
     MixedKey,
-    RepeatDirections,
     RepeatCounts,
     BarlineStyles,
     FullBarRests,
-    FermatasAndBreaths,
+    FermataLengths,
+    Breaths,
     Articulations,
     DynamicVolumes,
     TempoUnits,
@@ -60,11 +62,11 @@ impl Loss {
             Loss::MixedOctaveClefs => "octave clefs mixed with normal ones, now an octave off",
             Loss::OctaveClefs => "the 8 on octave clefs, though the pitch is kept",
             Loss::MixedKey => "non-standard key signatures",
-            Loss::RepeatDirections => "repeat directions such as D.C. al Fine, now plain text",
             Loss::RepeatCounts => "sections repeated more than twice",
             Loss::BarlineStyles => "special barlines, now single or double",
             Loss::FullBarRests => "whole-bar rests, now written at their exact length",
-            Loss::FermatasAndBreaths => "fermatas and breath marks",
+            Loss::FermataLengths => "fermatas with a set length, now held by the length of their note",
+            Loss::Breaths => "breath marks",
             Loss::Articulations => "articulations other than staccato, accent and tenuto",
             Loss::DynamicVolumes => "custom volumes on dynamics",
             Loss::TempoUnits => "tempos not counted in quarter notes, now converted",
@@ -209,6 +211,8 @@ struct StaffBuilder {
     octave: i8,
     octaves_used: Vec<i8>,
     hairpin: Option<Hairpin>,
+    /// A fermata for the next note, rest or barline, with its length in 16th notes if it has one.
+    fermata: Option<Option<u64>>,
     /// Bar length in 32nd notes, once a time signature is known.
     bar_length: Option<u32>,
     bar_start: usize,
@@ -234,6 +238,7 @@ impl StaffBuilder {
             octave: 0,
             octaves_used: Vec::new(),
             hairpin: None,
+            fermata: None,
             bar_length: None,
             bar_start: 0,
             lyrics: Vec::new(),
@@ -278,7 +283,7 @@ impl StaffBuilder {
             "PerformanceStyle" => record.get("Style").map(|style| self.text(style)),
             "TempoVariance" => self.tempo_variance(record, losses),
             "DynamicVariance" => self.dynamic_variance(record),
-            "Flow" => self.flow(record, losses),
+            "Flow" => self.flow(record),
             _ => None,
         };
         match known {
@@ -407,6 +412,7 @@ impl StaffBuilder {
         let repeats = record.number::<u8>("Repeat").unwrap_or(2);
         losses.add_if(repeats > 2, Loss::RepeatCounts);
         self.push(StaffItem::Barline(barline));
+        self.hold_last(losses);
         self.bar_start = self.staff.items.len();
         Some(())
     }
@@ -525,6 +531,7 @@ impl StaffBuilder {
             1 => StaffItem::Note(notes.remove(0)),
             _ => StaffItem::Chord(notes),
         });
+        self.hold_last(losses);
         if !self.octaves_used.contains(&self.octave) {
             self.octaves_used.push(self.octave);
         }
@@ -569,17 +576,20 @@ impl StaffBuilder {
         self.common_losses(record, losses);
         self.hairpin_at(record);
         self.push(StaffItem::Rest(duration));
+        self.hold_last(losses);
         Some(())
     }
 
-    fn common_losses(&self, record: &Record, losses: &mut Losses) {
+    fn common_losses(&mut self, record: &Record, losses: &mut Losses) {
         let any = |flags: &[&str]| {
             flags
                 .iter()
                 .any(|f| record.has("Dur", f) || record.has("Dur2", f) || record.has("Opts", f))
         };
         losses.add_if(any(&["Marcato", "Staccatissimo", "Sforzando"]), Loss::Articulations);
-        losses.add_if(any(&["Fermata"]), Loss::FermatasAndBreaths);
+        if any(&["Fermata"]) {
+            self.fermata = self.fermata.or(Some(None));
+        }
         losses.add_if(any(&["Stem", "Beam"]), Loss::StemsAndBeams);
     }
 
@@ -667,7 +677,8 @@ impl StaffBuilder {
 
     fn tempo_variance(&mut self, record: &Record, losses: &mut Losses) -> Option<()> {
         match record.get("Style")? {
-            "Fermata" | "Breath Mark" => losses.add(Loss::FermatasAndBreaths),
+            "Fermata" => self.fermata = Some(record.number("Pause")),
+            "Breath Mark" => losses.add(Loss::Breaths),
             "Accelerando" => self.text("accel."),
             "Allargando" => self.text("allarg."),
             "Rallentando" => self.text("rall."),
@@ -704,21 +715,23 @@ impl StaffBuilder {
         }
     }
 
-    fn flow(&mut self, record: &Record, losses: &mut Losses) -> Option<()> {
-        self.text(match record.get("Style")? {
-            "Coda" => "Coda",
-            "Segno" => "Segno",
-            "Fine" => "Fine",
-            "ToCoda" => "To Coda",
-            "DaCapo" => "D.C.",
-            "DCalCoda" => "D.C. al Coda",
-            "DCalFine" => "D.C. al Fine",
-            "DalSegno" => "D.S.",
-            "DSalCoda" => "D.S. al Coda",
-            "DSalFine" => "D.S. al Fine",
-            _ => return None,
-        });
-        losses.add(Loss::RepeatDirections);
+    /// Puts the fermata that came before the item just added on it. Grace notes pass it on.
+    fn hold_last(&mut self, losses: &mut Losses) {
+        let Some(last) = self.staff.items.last().filter(|i| !i.is_grace()) else {
+            return;
+        };
+        if let Some(sixteenths) = self.fermata.take() {
+            // On all but one staff it is usually 0
+            let own = extra_sixteenths(length(last));
+            losses.add_if(sixteenths.is_some_and(|s| s != 0 && s != own), Loss::FermataLengths);
+            self.push(StaffItem::Fermata);
+        }
+    }
+
+    fn flow(&mut self, record: &Record) -> Option<()> {
+        let style = record.get("Style")?;
+        let (_, mark) = FLOW_STYLES.iter().find(|(name, _)| *name == style)?;
+        self.push(StaffItem::Flow(*mark));
         Some(())
     }
 
@@ -728,10 +741,21 @@ impl StaffBuilder {
         }
         self.fill_full_bar_rest(losses);
         self.set_hairpin(None);
+        // With nothing after it, a fermata can only be meant for the last note
+        if self.fermata.is_some() {
+            if let Some(last) = self.staff.items.iter().rposition(|i| is_timed(i) && !i.is_grace()) {
+                if fermata_on(&self.staff.items, last).is_none() {
+                    self.staff.items.insert(last + 1, StaffItem::Fermata);
+                }
+            }
+        }
 
         // NoteWorthy draws the closing barline as a staff property rather than an item.
         let has_music = self.staff.items.iter().any(is_timed);
-        let ends_with_bar = matches!(self.staff.items.last(), Some(StaffItem::Barline(_)));
+        let ends_with_bar = {
+            let mut before = self.staff.items.iter().rev().filter(|i| **i != StaffItem::Fermata);
+            matches!(before.next(), Some(StaffItem::Barline(_)))
+        };
         if let Some(ending_bar) = self.ending_bar.filter(|_| has_music && !ends_with_bar) {
             self.push(StaffItem::Barline(ending_bar));
         }

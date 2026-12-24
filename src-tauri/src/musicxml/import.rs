@@ -4,10 +4,11 @@ use roxmltree::{Document, Node, ParsingOptions};
 
 use super::{
     AccidentalState, AppExtras, MusicXmlImport, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
-    HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
+    FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS, SLUR_INSTRUCTION,
 };
 use crate::beaming::beamed_items;
 use crate::endings::EndingPasses;
+use crate::jumps::FlowMark;
 use crate::lyrics::{Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
@@ -121,7 +122,6 @@ impl Lost {
     fn add_element(&mut self, node: Node) {
         let name = node.tag_name().name();
         let known = match name {
-            "fermata" => "fermatas",
             "ornaments" => "ornaments",
             "technical" => "fingerings and playing techniques",
             "arpeggiate" | "non-arpeggiate" => "arpeggios",
@@ -237,6 +237,7 @@ struct Timed<'a> {
     slur_stops: Vec<&'a str>,
     lyrics: Vec<Lyric>,
     beam: FileBeam,
+    fermata: bool,
 }
 
 /// How another program beamed a note.
@@ -267,7 +268,12 @@ struct MeasureData<'a> {
     length: i64,
     /// `None` when our own file says the staff ends without a barline.
     closing: Option<BarlineType>,
+    /// On the closing barline.
+    fermata: bool,
 }
+
+/// Marks that work at the end of their bar, wherever other programs put them in it.
+const BAR_END: i64 = i64::MAX;
 
 struct PartReader<'a, 'l> {
     own: bool,
@@ -419,6 +425,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             events: Vec::new(),
             length: 0,
             closing: (!open).then_some(BarlineType::Single),
+            fermata: false,
         };
         let mut position = 0i64;
         // A start-repeat that came before the opening clef and key, to be placed after them.
@@ -428,6 +435,13 @@ impl<'a, 'l> PartReader<'a, 'l> {
         for node in measure.children() {
             if self.own && is_instruction(node, "filler") {
                 skip_filler = true;
+            }
+            if self.own && is_instruction(node, FERMATA_INSTRUCTION) {
+                data.events.push(Event {
+                    onset: position,
+                    staff: 0,
+                    kind: EventKind::Item(StaffItem::Fermata),
+                });
             }
             if !node.is_element() {
                 continue;
@@ -447,6 +461,11 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 "barline" => {
                     let ending = self.read_ending(node);
                     let opens_repeat = self.read_barline(node, &mut data);
+                    for (name, mark) in [("segno", FlowMark::Segno), ("coda", FlowMark::Coda)] {
+                        if child(node, name).is_some() {
+                            self.push_flow(mark, position, 0, &mut data);
+                        }
+                    }
                     if opens_repeat {
                         if first && !self.own && data.events.is_empty() {
                             held_repeat = true;
@@ -462,7 +481,12 @@ impl<'a, 'l> PartReader<'a, 'l> {
                         });
                     }
                 }
-                "sound" => self.read_sound(node, position, 0, true, &mut data),
+                "sound" => {
+                    if let Some(mark) = flow_of_sound(node, "") {
+                        self.push_flow(mark, position, 0, &mut data);
+                    }
+                    self.read_sound(node, position, 0, true, &mut data);
+                }
                 "listening" | "bookmark" | "link" | "grouping" => {}
                 _ => self.lost.add_element(node),
             }
@@ -486,6 +510,12 @@ impl<'a, 'l> PartReader<'a, 'l> {
             staff: usize::MAX,
             kind: EventKind::LeftRepeat,
         });
+    }
+
+    fn push_flow(&self, mark: FlowMark, onset: i64, staff: usize, data: &mut MeasureData<'a>) {
+        let onset = if self.own || mark.is_target() { onset } else { BAR_END };
+        let kind = EventKind::Item(StaffItem::Flow(mark));
+        data.events.push(Event { onset, staff, kind });
     }
 
     fn ticks(&self, node: Node) -> i64 {
@@ -646,6 +676,8 @@ impl<'a, 'l> PartReader<'a, 'l> {
                     }
                 }
                 "ending" => {} // see `read_ending`
+                "fermata" if node.attribute("location").unwrap_or("right") == "right" => data.fermata = true,
+                "segno" | "coda" => {} // see `read_measure`
                 _ => self.lost.add_element(other),
             }
         }
@@ -677,11 +709,30 @@ impl<'a, 'l> PartReader<'a, 'l> {
     fn read_direction(&mut self, node: Node<'a, 'a>, onset: i64, data: &mut MeasureData<'a>) {
         let staff = self.staff_of(node);
         let mut has_tempo = false;
+        let sound = child(node, "sound");
+        let words: Vec<&str> = node
+            .descendants()
+            .filter(|n| n.has_tag_name("words"))
+            .filter_map(|n| n.text())
+            .collect();
+        let words = words.join(" ");
+        let written = FlowMark::from_words(&words).filter(|m| !self.own || m.label() == words);
+        let signs = ["segno", "coda"].map(|name| node.descendants().any(|n| n.has_tag_name(name)));
+        let flow = sound.and_then(|s| flow_of_sound(s, &words)).or(written).or(match signs {
+            [true, _] => Some(FlowMark::Segno),
+            [_, true] => Some(FlowMark::Coda),
+            _ => None,
+        });
+        if let Some(mark) = flow {
+            self.push_flow(mark, onset, staff, data);
+        }
         for part in children(node, "direction-type").flat_map(|t| t.children()) {
             if !part.is_element() {
                 continue;
             }
             let item = match part.tag_name().name() {
+                "words" if written.is_some() => None,
+                "segno" | "coda" => None,
                 "words" => text_item(part, self.own),
                 "rehearsal" => {
                     self.lost.add("rehearsal mark boxes (kept as text)");
@@ -727,7 +778,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 });
             }
         }
-        if let Some(sound) = child(node, "sound") {
+        if let Some(sound) = sound {
             self.read_sound(sound, onset, staff, !has_tempo, data);
         }
     }
@@ -740,11 +791,6 @@ impl<'a, 'l> PartReader<'a, 'l> {
         use_tempo: bool,
         data: &mut MeasureData<'a>,
     ) {
-        for jump in ["dacapo", "dalsegno", "tocoda", "fine"] {
-            if node.has_attribute(jump) {
-                self.lost.add("playback jumps (D.C., D.S.)");
-            }
-        }
         let tempo = node.attribute("tempo").and_then(|t| t.trim().parse().ok());
         if let (true, Some(bpm)) = (use_tempo, tempo.and_then(to_bpm)) {
             // An opening tempo with no printed mark is the score's base tempo.
@@ -848,6 +894,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         let mut starts = Vec::new();
         let mut stops = Vec::new();
         let mut articulations = Articulations::default();
+        let mut fermata = false;
         let mut tie = children(node, "tie").any(|t| t.attribute("type") == Some("start"));
         let staff = if is_chord_tone { 0 } else { self.staff_of(node) };
         for mark in children(node, "notations").flat_map(|n| n.children()) {
@@ -869,6 +916,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                     }
                 }
                 "tuplet" | "footnote" | "level" => {}
+                "fermata" => fermata = true,
                 "articulations" => self.read_articulations(mark, &mut articulations),
                 "dynamics" => self.read_dynamics(mark, *position, staff, data),
                 "glissando" | "slide" if mark.attribute("type") == Some("stop") => {}
@@ -908,6 +956,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             });
             if let Some(timed) = previous {
                 timed.notes.append(&mut notes);
+                timed.fermata |= fermata;
                 timed.slur_starts.append(&mut starts);
                 timed.slur_stops.append(&mut stops);
                 if timed.lyrics.is_empty() {
@@ -928,6 +977,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 slur_stops: stops,
                 lyrics,
                 beam,
+                fermata,
             }),
         });
         *position += ticks;
@@ -1162,6 +1212,10 @@ impl<'a, 'l> PartReader<'a, 'l> {
             for event in events {
                 match &event.kind {
                     EventKind::Item(item) => {
+                        if event.onset == BAR_END {
+                            push_rests(&mut items, measure.length - position);
+                            position = position.max(measure.length);
+                        }
                         match item {
                             StaffItem::Clef(c) => clef = *c,
                             StaffItem::KeySignature(k) => state.fifths = *k,
@@ -1186,12 +1240,18 @@ impl<'a, 'l> PartReader<'a, 'l> {
                                 beams.push((first, timed.beam));
                             }
                         }
+                        if timed.fermata {
+                            items.push(StaffItem::Fermata);
+                        }
                     }
                 }
             }
             push_rests(&mut items, measure.length - position);
             if let Some(closing) = measure.closing {
                 items.push(StaffItem::Barline(closing));
+                if measure.fermata && main {
+                    items.push(StaffItem::Fermata);
+                }
             }
         }
         if !self.has_slur_flags {
@@ -1402,6 +1462,27 @@ fn decompose(ticks: i64) -> Vec<Duration> {
         rest -= length(piece);
     }
     pieces
+}
+
+/// The mark that a `<sound>` plays, going by the words next to it for where a jump leads.
+fn flow_of_sound(sound: Node, words: &str) -> Option<FlowMark> {
+    use FlowMark::*;
+    let words = words.to_lowercase();
+    let pick = |plain, fine, coda| match () {
+        _ if words.contains("fine") => fine,
+        _ if words.contains("coda") => coda,
+        _ => plain,
+    };
+    let has = |name| sound.has_attribute(name);
+    match () {
+        _ if sound.attribute("dacapo") == Some("yes") => Some(pick(DaCapo, DaCapoAlFine, DaCapoAlCoda)),
+        _ if has("dalsegno") => Some(pick(DalSegno, DalSegnoAlFine, DalSegnoAlCoda)),
+        _ if has("tocoda") => Some(ToCoda),
+        _ if has("fine") => Some(Fine),
+        _ if has("segno") => Some(Segno),
+        _ if has("coda") => Some(Coda),
+        _ => None,
+    }
 }
 
 fn metronome_bpm(node: Node) -> Option<u16> {

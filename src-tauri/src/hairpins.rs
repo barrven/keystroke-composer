@@ -84,14 +84,19 @@ fn has_music(items: &[StaffItem]) -> bool {
     items.iter().any(is_played)
 }
 
-/// Index of the nearest item before `index` that isn't a wedge mark.
-pub fn item_before(items: &[StaffItem], index: usize) -> Option<usize> {
-    (0..index.min(items.len())).rev().find(|&i| !is_hairpin_mark(&items[i]))
+/// Marks that take no place of their own on the staff, which the cursor passes over.
+pub(crate) fn takes_no_place(item: &StaffItem) -> bool {
+    is_hairpin_mark(item) || *item == StaffItem::Fermata
 }
 
-/// The first index from `index` on that isn't a wedge mark, or the end of the staff.
+/// Index of the nearest item before `index` that has a place of its own.
+pub fn item_before(items: &[StaffItem], index: usize) -> Option<usize> {
+    (0..index.min(items.len())).rev().find(|&i| !takes_no_place(&items[i]))
+}
+
+/// The first index from `index` on that has a place of its own, or the end of the staff.
 pub fn skip_marks(items: &[StaffItem], index: usize) -> usize {
-    (index..items.len()).find(|&i| !is_hairpin_mark(&items[i])).unwrap_or(items.len())
+    (index..items.len()).find(|&i| !takes_no_place(&items[i])).unwrap_or(items.len())
 }
 
 /// A wedge as entered.
@@ -219,7 +224,9 @@ pub fn toggle(items: &mut Vec<StaffItem>, cursor: &mut usize, kind: HairpinKind)
             at = at.max(wedge.end + 1);
         } else {
             // Ends here, before a barline that comes in between
-            let end = (0..at).rev().find(|&i| is_played(&items[i])).map_or(at, |i| i + 1);
+            let last = (0..at).rev().find(|&i| is_played(&items[i]));
+            // A fermata stays next to its note
+            let end = last.map_or(at, |i| if items[i + 1..at].first() == Some(&StaffItem::Fermata) { i + 2 } else { i + 1 });
             if wedge.closed {
                 if wedge.kind == kind {
                     items.remove(wedge.end);
@@ -414,7 +421,7 @@ pub(crate) fn layout_hairpins(
 
         let x1 = xs[first] + if comes_in { -4.0 } else { 8.0 };
         let next = items.get(last + 1..range.end).unwrap_or_default();
-        let level_next = next.iter().find(|i| !is_hairpin_mark(i)).is_some_and(is_level);
+        let level_next = next.iter().find(|i| !takes_no_place(i)).is_some_and(is_level);
         let x2 = xs[last + 1] + if level_next { -6.0 } else { 2.0 };
         let x2 = x2.max(x1 + LEAST_WIDTH);
 

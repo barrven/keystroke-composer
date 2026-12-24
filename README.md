@@ -38,6 +38,7 @@ keystroke-composer/
 │   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
 │   ├── lyrics.ts                # Text field for typing lyrics on the score
 │   ├── endings.ts               # Ending panel
+│   ├── jumps.ts                 # D.C., D.S. and coda panel
 │   ├── file-menu.ts             # File menu
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
@@ -60,6 +61,8 @@ keystroke-composer/
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
         ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
         ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
+        ├── jumps.rs             # D.C., D.S., Fine, segno and coda: where they lead, entry, drawing
+        ├── fermatas.rs          # Fermatas: entry, how long they hold, drawing
         ├── dynamics.rs          # ppp to fff: entry, and drawing them in line with the wedges
         ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and shape
         ├── score_setup.rs       # Title, composer, and adding, removing and moving staves
@@ -130,6 +133,8 @@ npm run tauri build
 | `G` | Grace notes on / off, with a duration of their own |
 | `L` | Type lyrics under the notes |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
+| `D` | D.C., D.S., Fine, To Coda, and the segno and coda signs, in the bar with the cursor |
+| `U` | Fermata on or off, on the note at the cursor or the one just entered |
 | `H` / `Shift+H` | Start or end a crescendo / diminuendo wedge at the cursor |
 | `P` / `F` | *p* / *f* at the cursor; press again for *pp*, *ppp* / *ff*, *fff*, and once more to remove it |
 | `Shift+P` / `Shift+F` | *mp* / *mf* at the cursor; press again to remove it |
@@ -209,6 +214,16 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 `E`, or the **Bar** button in the toolbar, sets an ending from the start of the bar. Type `1`, `2` or a list such as `1, 2`; the next number is filled in for you. An ending that follows another also gets the repeat sign between them. `Shift+Tab` on or right after a barline changes it on every staff, and barlines you enter later on another staff take over the repeat signs.
 
+`D` opens a panel with the other repeat marks. Press the number of a mark to add it to the bar with the cursor, and again to remove it. The segno and coda signs go at the start of the bar, the others at its end.
+
+- One staff is enough: every staff follows the marks, and they are printed on every part.
+- After a D.C. or D.S., repeats are not taken again and only the last ending is played.
+- Fine stops the music only after a D.C. or D.S. To Coda also leads on to the coda sign only then. If a score has two coda signs and no To Coda, the first one stands for it.
+
+## Fermatas
+
+`U` puts a fermata on the note or rest at the cursor, or on the one just entered, and takes it off again. Fermatas on barlines are kept when a file has them. When played, the note lasts twice as long, but at most two beats longer, and the other staves wait for it.
+
 ## Dynamics
 
 `P` writes *p* at the note with the cursor, just in front of it and under the staff, and `F` writes *f*. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there.
@@ -241,7 +256,7 @@ When a file from another program has notation the app doesn't support, opening i
 
 ## Opening NoteWorthy Files
 
-`Ctrl+O` opens `.nwctxt` text files and `.nwc` files from NoteWorthy Composer 1.55, 1.70, 1.75, 2.00, 2.01, 2.05 and 2.75. The app lists anything it could not keep, such as fermatas or pedal marks. The import opens as a new unsaved score, so the NoteWorthy file is never overwritten.
+`Ctrl+O` opens `.nwctxt` text files and `.nwc` files from NoteWorthy Composer 1.55, 1.70, 1.75, 2.00, 2.01, 2.05 and 2.75. The app lists anything it could not keep, such as pedal or breath marks. The import opens as a new unsaved score, so the NoteWorthy file is never overwritten.
 
 ## Roadmap
 

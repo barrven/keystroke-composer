@@ -11,6 +11,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::{beamed_items, item_ticks};
+use crate::fermatas::fermata_on;
 use crate::hairpins::is_played;
 use crate::layout::{draw_system, DrawPrimitive, SystemSlice, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
@@ -384,7 +385,7 @@ fn is_barline(item: &StaffItem) -> bool {
 fn break_at(staff: &Staff, barline: usize) -> usize {
     match staff.items[barline] {
         StaffItem::Barline(BarlineType::RepeatStart) => barline,
-        _ => barline + 1,
+        _ => fermata_on(&staff.items, barline).unwrap_or(barline) + 1,
     }
 }
 
@@ -799,6 +800,8 @@ fn ink_extent(primitives: &[DrawPrimitive]) -> (f32, f32) {
                 let space = size / 4.0;
                 match text.chars().next() {
                     Some('\u{E050}'..='\u{E05B}') => (y - 4.5 * space, y + 2.7 * space), // G clefs
+                    Some('\u{E047}' | '\u{E048}') => (y - 3.7 * space, y + 0.7 * space), // segno, coda
+                    Some('\u{E4C0}') => (y - 1.8 * space, *y), // fermata
                     _ => (y - space, y + space),
                 }
             }

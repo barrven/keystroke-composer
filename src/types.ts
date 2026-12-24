@@ -62,6 +62,18 @@ export type SetupChange =
   | { kind: "MoveStaff"; value: { from: number; to: number } }
   | { kind: "RenameStaff"; value: { staff: number; name: string } };
 
+export type FlowMark =
+  | "Segno"
+  | "Coda"
+  | "Fine"
+  | "ToCoda"
+  | "DaCapo"
+  | "DaCapoAlFine"
+  | "DaCapoAlCoda"
+  | "DalSegno"
+  | "DalSegnoAlFine"
+  | "DalSegnoAlCoda";
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -108,6 +120,8 @@ export type EditorCommand =
   | { action: "SetEnding"; numbers: number[] }
   | { action: "ToggleHairpin"; kind: "Crescendo" | "Diminuendo" }
   | { action: "PressDynamic"; key: "Piano" | "Forte" | "MezzoPiano" | "MezzoForte" }
+  | { action: "ToggleFermata" }
+  | { action: "ToggleFlowMark"; mark: FlowMark }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
   | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }
@@ -272,6 +286,8 @@ export interface StatusSnapshot {
   /** Numbers of the ending that starts in this bar, such as "1, 2". */
   ending: string | null;
   next_ending: number;
+  /** Repeat directions of this bar, whichever staff they are on. */
+  flow_marks: FlowMark[];
   /** Something the user should know about the last command. */
   notice: string | null;
   has_selection: boolean;

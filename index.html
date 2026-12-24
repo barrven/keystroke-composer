@@ -78,7 +78,7 @@
           <span class="kc-readout-label">Pitch</span>
           <span id="status-pitch" class="kc-readout-value">B4</span>
         </div>
-        <button id="bar-badge" class="kc-readout kc-readout-bar" type="button" popovertarget="panel-ending" title="Current bar number (E to set an ending)">
+        <button id="bar-badge" class="kc-readout kc-readout-bar" type="button" popovertarget="panel-ending" title="Current bar number (E for an ending, D for D.C., D.S. and coda)">
           <span class="kc-readout-label">Bar</span>
           <span id="status-bar" class="kc-readout-value">1</span>
         </button>
@@ -340,6 +340,14 @@
       <span id="ending-error" class="kc-error hidden" role="alert">Type 1, 2 or a list like 1, 2 (up to 8)</span>
       <p class="kc-hint">A 2nd ending also puts the repeat sign before it.</p>
       <p class="kc-hint"><kbd class="kc-kbd">Shift+Tab</kbd> changes the barline at the cursor to other repeat signs.</p>
+    </div>
+
+    <!-- D.C., D.S. and coda panel, run by src/jumps.ts -->
+    <div id="panel-jumps" class="kc-panel" popover tabindex="-1" aria-labelledby="jumps-label">
+      <span id="jumps-label">Repeat marks in bar 1</span>
+      <div id="jump-choices" class="kc-jump-choices"></div>
+      <p class="kc-hint">Press a number to add or remove a mark. All staves follow it.</p>
+      <p class="kc-hint"><kbd class="kc-kbd">U</kbd> puts a fermata on a note or rest.</p>
     </div>
 
     <!-- Right-click menu of the score, run by src/context-menu.ts -->
