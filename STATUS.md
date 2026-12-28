@@ -104,6 +104,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-28 | **Plain eighths beam across two beats; everything else by beat** | Groups of four in 4/4, 2/4 and 2/2, all six in 3/4, and still threes in 6/8. A 16th, triplet or dotted eighth in the same two beats makes both follow the beat, so the beats stay readable. |
 | 2026-12-28 | **Notes, rests and barlines go in after the highlighted item, and the cursor stays on what was entered** | `Backspace` therefore deletes the highlighted item and steps back, so typing and correcting work the same in the middle as at the end. To get before the first note, go `Left` to the signatures. In voices that share a staff, a highlighted rest still gives way to the note. Pasting still goes before the highlighted item. |
 | 2026-12-28 | **A highlighted barline shows no ghost note** | It is selected by itself. The toolbar still shows the pitch. |
+| 2026-12-28 | **`F5` plays from the cursor, `Shift+F5` and the toolbar button from the beginning** | Swapped from the spec at the user's request: hearing the passage being worked on is the common case. |
 
 ## Learnings / Gotchas
 

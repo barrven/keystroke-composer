@@ -193,7 +193,7 @@ keystroke-composer/
 | `;` / `/` | Toggle tie / slur on next note |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
-| `F5` / `Shift+F5` | Play from the beginning / from the cursor |
+| `F5` / `Shift+F5` | Play from the cursor / from the beginning |
 | `Ctrl+I` | Score setup: title, composer, and adding, removing, moving and naming staves |
 | `Ctrl+M` | Mixer: instrument, mute and solo of each staff |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
@@ -289,7 +289,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Sound
 
-Notes sound as you enter them, and `F5` plays the score. All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not.
+Notes sound as you enter them, and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not.
 
 To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 

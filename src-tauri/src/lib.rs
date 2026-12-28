@@ -209,7 +209,7 @@ fn play(state: State<'_, AppState>, from_cursor: bool) -> Result<PlaybackStart, 
         let start = if from_cursor {
             timeline
                 .seconds_at(editor.cursor.staff_index, editor.cursor.item_index)
-                .ok_or("There is nothing to play after the cursor")?
+                .ok_or("There is nothing to play after the cursor. Shift+F5 plays from the beginning.")?
         } else {
             0.0
         };
