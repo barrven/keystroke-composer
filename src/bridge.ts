@@ -33,6 +33,14 @@ export async function getFrame(): Promise<EditorFrame> {
   return invoke<EditorFrame>("get_frame");
 }
 
+/** Lays the score out for a window with this much room for the page. */
+export async function setViewWidth(width: number): Promise<EditorFrame> {
+  if (!isTauriRuntime()) {
+    return fallbackNoticeFrame();
+  }
+  return invoke<EditorFrame>("set_view_width", { width });
+}
+
 export async function applyCommand(cmd: EditorCommand): Promise<EditorFrame> {
   if (!isTauriRuntime()) {
     return fallbackNoticeFrame();

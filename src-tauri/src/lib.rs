@@ -106,6 +106,17 @@ fn get_frame(state: State<'_, AppState>) -> Result<EditorFrame, String> {
     Ok(frame_from(&editor))
 }
 
+/// Lays the score out for a window with this much room for the page.
+#[tauri::command]
+fn set_view_width(state: State<'_, AppState>, width: f32) -> Result<EditorFrame, String> {
+    let mut editor = state
+        .editor
+        .lock()
+        .map_err(|_| "Editor state mutex poisoned".to_string())?;
+    editor.view_width = width;
+    Ok(frame_from(&editor))
+}
+
 #[tauri::command]
 fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<EditorFrame, String> {
     let mut editor = state
@@ -378,6 +389,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_frame,
+            set_view_width,
             apply_command,
             save_score,
             open_score,
