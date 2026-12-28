@@ -117,6 +117,20 @@ pub(crate) fn draw_fermatas(
     }
 }
 
+/// Highest and lowest point between `x1` and `x2` of an arc whose control point is halfway along.
+pub(crate) fn arc_extent(from: (f32, f32), cy: f32, to: (f32, f32), x1: f32, x2: f32) -> Option<(f32, f32)> {
+    if from.0 > x2 || to.0 < x1 {
+        return None;
+    }
+    let width = (to.0 - from.0).max(1.0);
+    let (start, end) = (((x1 - from.0) / width).max(0.0), ((x2 - from.0) / width).min(1.0));
+    let y = |t: f32| (1.0 - t) * (1.0 - t) * from.1 + 2.0 * t * (1.0 - t) * cy + t * t * to.1;
+    let turn = (from.1 - cy) / (from.1 - 2.0 * cy + to.1);
+    let turn = if turn > start && turn < end { turn } else { start };
+    let ys = [y(start), y(turn), y(end)];
+    Some((ys.iter().copied().fold(f32::MAX, f32::min), ys.iter().copied().fold(f32::MIN, f32::max)))
+}
+
 /// Highest point of what is drawn between `x1` and `x2`, apart from the staff lines. Text is
 /// measured generously, because the fonts are only known to the frontend.
 pub(crate) fn ink_top(drawn: &[DrawPrimitive], x1: f32, x2: f32) -> Option<f32> {
@@ -132,7 +146,7 @@ pub(crate) fn ink_top(drawn: &[DrawPrimitive], x1: f32, x2: f32) -> Option<f32> 
             over(*a, b + 15.0).then_some(y1.min(*y2))
         }
         DrawPrimitive::ArcCurve { x1: a, x2: b, y1, cy, y2, .. } => {
-            over(*a, *b).then_some(y1.min(*y2).min((y1 + y2) * 0.25 + cy * 0.5))
+            arc_extent((*a, *y1), *cy, (*b, *y2), x1, x2).map(|(top, _)| top)
         }
         DrawPrimitive::Text { x, y, text, size, font, align, .. } => {
             let (width, height) = match (font.as_str(), text.chars().next()) {

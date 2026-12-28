@@ -132,7 +132,8 @@ keystroke-composer/
         ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and shape
         ├── score_setup.rs       # Title, composer, and adding, removing and moving staves
         ├── selection.rs         # Selecting, copying, cutting and pasting
-        ├── selected_notes.rs    # Transposing selected notes, and their durations and articulations
+        ├── selected_notes.rs    # Transposing selected notes, and their durations, slurs and articulations
+        ├── slurs.rs             # Which notes a slur covers, and drawing it
         ├── voices.rs            # Up to three voices on one staff: adding them, what they share, stems
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
@@ -174,7 +175,7 @@ keystroke-composer/
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
 | `Backspace` / `Delete` | Delete the highlighted item and go to the one before / after it, or delete the selection. After the last item, `Backspace` deletes that one |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |
-| `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
+| `.` / `Ctrl+.` | Dotted / Double-dotted, on the highlighted note or rest, or for the next note when none is highlighted |
 | `T` | Triplet toggle |
 | `G` | Grace notes on / off, with a duration of their own |
 | `L` | Type lyrics under the notes |
@@ -190,7 +191,8 @@ keystroke-composer/
 | `Shift+T` | Tempo, from the cursor on |
 | `B` | Cycle beam of the note at the cursor: Auto / Join / Break / Flag |
 | `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle |
-| `;` / `/` | Toggle tie / slur on next note |
+| `;` | Toggle tie on next note |
+| `/` | Slur from the highlighted note to the one after it, or from the next note you enter when none is highlighted |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the beginning / from the cursor |
@@ -225,7 +227,9 @@ Drag over notes to select them, on one staff or several, or hold `Shift` with th
 
 ## Changing Selected Notes
 
-With notes selected, `1`–`6`, `.`, `Ctrl+.`, `T`, `'`, `>` and `_` change those notes instead of the next one you enter. The dot, triplet and articulation keys add theirs to every note, or remove it when all of them have it. A new duration drops the dots. Grace notes keep their duration unless only grace notes are selected.
+With notes selected, `1`–`6`, `.`, `Ctrl+.`, `T`, `/`, `'`, `>` and `_` change those notes instead of the next one you enter. The dot, triplet and articulation keys add theirs to every note, or remove it when all of them have it. A new duration drops the dots. Grace notes keep their duration unless only grace notes are selected.
+
+`/` puts one slur over the selected notes of each staff, or removes it when it is there. Slurs that share a note become one.
 
 To transpose, right-click the selection and choose **Transpose…**, or press `Ctrl+T`, and pick how far and which way. `Ctrl+Up/Down` and `Alt+Up/Down` do it without the dialog.
 
