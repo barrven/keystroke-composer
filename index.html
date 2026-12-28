@@ -105,18 +105,6 @@
             <rect x="4" y="4" width="8" height="8" rx="1.2" />
           </svg>
         </button>
-        <button id="btn-setup" class="kc-btn kc-btn-icon" type="button" popovertarget="panel-setup" title="Score setup: title, composer and staves (Ctrl+I)" aria-label="Score setup">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-            <path d="M5 2.5h6" stroke-width="2" />
-            <path d="M2 6.5h12M2 9h12M2 11.5h12M2 14h12" stroke-width="1.1" />
-          </svg>
-        </button>
-        <button id="btn-mixer" class="kc-btn kc-btn-icon" type="button" popovertarget="panel-mixer" title="Mixer: instruments, mute and solo (Ctrl+M)" aria-label="Mixer">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-            <path d="M3.5 2v12M8 2v12M12.5 2v12" />
-            <path d="M1.8 9.5h3.4M6.3 5h3.4M10.8 11h3.4" stroke-width="2.4" />
-          </svg>
-        </button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -146,14 +134,6 @@
         </svg>
         <svg id="icon-moon" class="hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
           <path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z" />
-        </svg>
-      </button>
-
-      <button id="btn-settings" class="kc-btn kc-btn-icon" type="button" popovertarget="settings" title="Settings (Ctrl+,)" aria-label="Settings">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-          <path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14" />
-          <circle cx="10.5" cy="4.5" r="1.9" />
-          <circle cx="5.5" cy="11.5" r="1.9" />
         </svg>
       </button>
     </nav>
@@ -291,6 +271,11 @@
         </svg>
       </button>
       <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="settings" class="kc-menu-item" type="button" role="menuitem" data-key="t">
+        <span>Settings…</span>
+        <span class="kc-menu-keys">Ctrl+,</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
       <button data-item="exit" class="kc-menu-item" type="button" role="menuitem" data-key="x">
         <span>Exit</span>
         <span class="kc-menu-keys">Alt+F4</span>
@@ -362,11 +347,6 @@
         <span>Petaluma</span>
       </button>
       </div>
-      <div class="kc-menu-separator" role="separator"></div>
-      <button data-item="settings" class="kc-menu-item" type="button" role="menuitem" data-key="s">
-        <span>Settings…</span>
-        <span class="kc-menu-keys">Ctrl+,</span>
-      </button>
     </div>
     <div id="menu-help" class="kc-panel kc-menu" popover role="menu" aria-label="Help">
       <button data-item="shortcuts" class="kc-menu-item" type="button" role="menuitem" data-key="k">
