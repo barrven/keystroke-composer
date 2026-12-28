@@ -951,6 +951,43 @@ button.kc-readout:focus-visible {
   justify-content: flex-end;
 }
 
+.kc-feedback form {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 12px 14px;
+  width: min(440px, calc(100vw - 90px));
+}
+.kc-feedback form > :is(h2, .kc-hint, .kc-error, .kc-dialog-buttons) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.kc-feedback label {
+  font-size: 13px;
+}
+.kc-feedback .kc-input {
+  width: 100%;
+}
+.kc-feedback label[for="feedback-message"] {
+  align-self: start;
+  padding-top: 7px;
+}
+.kc-feedback textarea.kc-input {
+  height: auto;
+  min-height: 80px;
+  max-height: 50vh;
+  padding: 7px 8px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.kc-feedback option {
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+}
+.kc-btn[aria-disabled="true"] {
+  opacity: 0.42;
+  cursor: default;
+}
+
 .kc-help {
   width: min(900px, calc(100vw - 48px));
 }

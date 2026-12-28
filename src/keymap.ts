@@ -18,6 +18,7 @@ export type KeyAction =
   | { kind: "barWarnings" }
   | { kind: "font"; font: MusicFontId }
   | { kind: "shortcuts" }
+  | { kind: "feedback" }
   | { kind: "about" }
   | { kind: "github" }
   | { kind: "setup" }

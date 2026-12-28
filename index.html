@@ -352,6 +352,9 @@
         <span>Keyboard Shortcuts</span>
         <span class="kc-menu-keys">F1</span>
       </button>
+      <button data-item="feedback" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+        <span>Send Feedback…</span>
+      </button>
       <button data-item="about" class="kc-menu-item" type="button" role="menuitem" data-key="a">
         <span>About Keystroke Composer</span>
       </button>
@@ -458,6 +461,31 @@
         <p class="kc-hint"><a id="about-github" class="kc-link" href="https://github.com/barrven/keystroke-composer">github.com/barrven/keystroke-composer</a></p>
         <div class="kc-panel-row kc-dialog-buttons">
           <button class="kc-btn" type="submit" autofocus>Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Feedback dialog, run by src/feedback.ts -->
+    <dialog id="dialog-feedback" class="kc-panel kc-dialog kc-feedback" aria-labelledby="feedback-title" aria-describedby="feedback-about">
+      <form id="feedback-form">
+        <h2 id="feedback-title">Send Feedback</h2>
+        <label for="feedback-type">About</label>
+        <select id="feedback-type" class="kc-input">
+          <option value="bug">Something is wrong</option>
+          <option value="idea">An idea</option>
+          <option value="question">A question</option>
+          <option value="praise">Something I like</option>
+          <option value="other">Something else</option>
+        </select>
+        <label for="feedback-message">Message</label>
+        <textarea id="feedback-message" class="kc-input" rows="7" maxlength="10000" required></textarea>
+        <label for="feedback-email">Email</label>
+        <input id="feedback-email" class="kc-input" type="email" maxlength="254" autocomplete="email" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" title="An address like name@example.com" placeholder="Only if you want a reply" />
+        <p id="feedback-about" class="kc-hint"></p>
+        <p id="feedback-error" class="kc-error hidden" role="alert"></p>
+        <div class="kc-panel-row kc-dialog-buttons">
+          <button id="feedback-cancel" class="kc-btn" type="button">Cancel</button>
+          <button id="feedback-send" class="kc-btn" type="submit" title="Ctrl+Enter">Send</button>
         </div>
       </form>
     </dialog>
