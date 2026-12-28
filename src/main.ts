@@ -312,7 +312,7 @@ function setPlayback(next: Playback | null): void {
   const playing = next !== null;
   elPlayIcon.classList.toggle("hidden", playing);
   elStopIcon.classList.toggle("hidden", !playing);
-  elPlay.title = playing ? "Stop (Esc)" : "Play from the beginning (F5)";
+  elPlay.title = playing ? "Stop (Esc)" : "Play from the beginning (Shift+F5)";
   elPlay.setAttribute("aria-label", playing ? "Stop" : "Play");
   scheduleRender();
 }
