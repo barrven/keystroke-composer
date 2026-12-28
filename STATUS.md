@@ -30,7 +30,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
   - Dynamics by hand (`dynamics.rs`): `P`, `F`, `Shift+P`, `Shift+F` for `ppp` to `fff`, kept below low notes and level with the wedges next to them
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
-  - File menu (`Alt+F`, `src/file-menu.ts`): New, Open, Save, Save As, Print and Export, in place of toolbar buttons
+  - File, Edit, View and Help menus in the title bar (`Alt+F` / `E` / `V` / `H`, `src/menu-bar.ts`), and a shortcut list (`F1`, `src/help.ts`), which must follow `src/keymap.ts`
   - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
   - Changing selected notes together (`selected_notes.rs`): transpose by dialog (`Ctrl+T` or right click, `src/transpose.ts`) or keys, durations and articulations
   - Print panel (`Ctrl+P` / `Ctrl+Shift+P`, `src/print-panel.ts`): full score or one part (`parts.rs`), staff size and paper, with the number of pages
@@ -102,6 +102,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-24 | **After a D.C. or D.S., no repeats, and the last ending** | The usual reading in print. An imported ending marked `D` wins over the last one. Tempo and dynamics go back to those written at the place it leads to. |
 | 2026-12-24 | **A fermata doubles its note, by up to two beats** | Slows the last beat of the note for all staves through `TempoCurve`, so MIDI files hold it too. |
 | 2026-12-28 | **Plain eighths beam across two beats; everything else by beat** | Groups of four in 4/4, 2/4 and 2/2, all six in 3/4, and still threes in 6/8. A 16th, triplet or dotted eighth in the same two beats makes both follow the beat, so the beats stay readable. |
+| 2026-12-28 | **Notes, rests and barlines go in after the highlighted item, and the cursor stays on what was entered** | `Backspace` therefore deletes the highlighted item and steps back, so typing and correcting work the same in the middle as at the end. To get before the first note, go `Left` to the signatures. In voices that share a staff, a highlighted rest still gives way to the note. Pasting still goes before the highlighted item. |
+| 2026-12-28 | **A highlighted barline shows no ghost note** | It is selected by itself. The toolbar still shows the pitch. |
 
 ## Learnings / Gotchas
 

@@ -103,7 +103,8 @@ keystroke-composer/
 │   ├── lyrics.ts                # Text field for typing lyrics on the score
 │   ├── endings.ts               # Ending panel
 │   ├── jumps.ts                 # D.C., D.S. and coda panel
-│   ├── file-menu.ts             # File menu
+│   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
+│   ├── help.ts                  # Keyboard shortcut list and About
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
 │   ├── score-setup.ts           # Title, composer and staves panel
@@ -166,12 +167,12 @@ keystroke-composer/
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave) |
 | `Alt+Up` / `Alt+Down` | Move the selected notes a half step |
 | `Ctrl+T` | Transpose the selection by any amount |
-| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration |
+| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, after the highlighted note or barline |
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
-| `Space` | Insert rest of selected duration |
-| `Tab` | Insert barline; in a middle or bottom voice, go past the one that is there |
+| `Space` | Insert rest of selected duration, in the same place |
+| `Tab` | Insert barline after the highlighted item; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
-| `Backspace` / `Delete` | Delete item before / at cursor, or the selection |
+| `Backspace` / `Delete` | Delete the highlighted item and go to the one before / after it, or delete the selection. After the last item, `Backspace` deletes that one |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |
 | `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
 | `T` | Triplet toggle |
@@ -198,7 +199,8 @@ keystroke-composer/
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
 | `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
-| `Alt+F` | File menu: new, open, save, print and export |
+| `Alt+F` / `Alt+E` / `Alt+V` / `Alt+H` | File / Edit / View / Help menu |
+| `F1` | List of keyboard shortcuts |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |
@@ -214,7 +216,7 @@ keystroke-composer/
 
 ## Selecting, Copying and Pasting
 
-Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, and `Shift+click` selects up to it.
+Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note or barline, and `Shift+click` selects up to it.
 
 - Pasting inserts at the cursor and moves what follows along. With something selected, it replaces that.
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.

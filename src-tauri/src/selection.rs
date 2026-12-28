@@ -124,6 +124,9 @@ impl EditorState {
             {
                 self.selection = selection;
                 self.delete_selection();
+                if *cmd == EditorCommand::DeleteBefore {
+                    self.step_back();
+                }
             }
             EditorCommand::Paste => {
                 self.selection = selection;
@@ -761,9 +764,11 @@ mod tests {
         for key in [EditorCommand::DeleteBefore, EditorCommand::DeleteAt] {
             let mut ed = two_bars();
             grow(&mut ed, &[Extent::BarRight]);
-            run(&mut ed, &[key]);
+            run(&mut ed, &[key.clone()]);
             assert_eq!(music(&ed, 0), [note(4, Whole)]);
-            assert_eq!(ed.cursor.item_index, 3);
+            // Entering goes on where the selection was, or after the note that is highlighted.
+            let after = if key == EditorCommand::DeleteBefore { 2 } else { 3 };
+            assert_eq!(ed.cursor.item_index, after);
         }
         let mut ed = two_bars();
         grow(&mut ed, &[Extent::Right]);
