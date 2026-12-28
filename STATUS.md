@@ -16,7 +16,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Created `src/design-system.css` with Light ("Studio Paper") and Dark ("Midnight Score") themes, reusable matching UI primitives (`.kc-btn`, `.kc-segmented`, `.kc-badge`, `.kc-kbd`, `.kc-paper`, `.kc-toast`), and frameless custom title bar (`decorations: false`) with wide open drag region
   - Replaced text duration/modifier badges with fixed-width (`38px`-tall) studio readout cards: live SMuFL note preview (`96×38`), live SMuFL clef indicator (`58×38`), `PITCH` (`68×38`), and `BAR` (`60×38`) — zero toolbar jitter
   - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
-  - Added automatic beaming by beat plus a per-note manual override (`Beam` toolbar control, `B` key) in `beaming.rs`
+  - Added automatic beaming plus a per-note manual override (`Beam` toolbar control, `B` key) in `beaming.rs`
   - Beat alignment across staves (`spacing.rs`): notes on the same beat share an x, and barlines line up when the staves have the same number of beats before them
   - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the new settings panel (`Ctrl+,`)
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
@@ -101,6 +101,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-24 | **D.C., D.S., Fine and coda marks on any staff hold for all staves** | Staves that jump at different times would come apart. Bars and beats are compared, as for endings. The NoteWorthy export writes them on every staff, because it needs that. |
 | 2026-12-24 | **After a D.C. or D.S., no repeats, and the last ending** | The usual reading in print. An imported ending marked `D` wins over the last one. Tempo and dynamics go back to those written at the place it leads to. |
 | 2026-12-24 | **A fermata doubles its note, by up to two beats** | Slows the last beat of the note for all staves through `TempoCurve`, so MIDI files hold it too. |
+| 2026-12-28 | **Plain eighths beam across two beats; everything else by beat** | Groups of four in 4/4, 2/4 and 2/2, all six in 3/4, and still threes in 6/8. A 16th, triplet or dotted eighth in the same two beats makes both follow the beat, so the beats stay readable. |
 
 ## Learnings / Gotchas
 

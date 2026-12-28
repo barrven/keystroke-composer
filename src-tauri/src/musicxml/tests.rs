@@ -465,15 +465,21 @@ fn keeps_another_programs_beams() {
         )
     };
     let import = foreign(&format!(
-        "<measure>{START}{}{}{}{}</measure>",
+        "<measure>{START}{}{}{}{}{}{}{}{}</measure>",
+        eighth("<beam number=\"1\">begin</beam>"),
+        eighth("<beam number=\"1\">end</beam>"),
         eighth("<beam number=\"1\">begin</beam>"),
         eighth("<beam number=\"1\">continue</beam>"),
         eighth("<beam number=\"1\">end</beam>"),
         eighth(""),
+        eighth("<beam number=\"1\">begin</beam>"),
+        eighth("<beam number=\"1\">end</beam>"),
     ));
-    // The third eighth starts a new beat, and the fourth would join it, so both need an override.
+    // Automatic beaming makes two groups of four, so the file needs a break after the second
+    // eighth, a join across the middle of the bar, a flag on the sixth and a break after it.
     let modes: Vec<_> = notes(&import.score.staves[0]).iter().map(|n| n.beam).collect();
-    assert_eq!(modes, [BeamMode::Auto, BeamMode::Auto, BeamMode::Join, BeamMode::Flag]);
+    use BeamMode::*;
+    assert_eq!(modes, [Auto, Auto, Break, Auto, Join, Flag, Break, Auto]);
 }
 
 #[test]

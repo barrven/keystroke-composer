@@ -407,7 +407,7 @@ fn is_false(value: &bool) -> bool {
 /// How a note (eighth or shorter) connects to the note before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum BeamMode {
-    /// Beamed by beat, following the time signature.
+    /// Beamed to follow the time signature.
     #[default]
     Auto,
     /// Always beamed to the previous note.

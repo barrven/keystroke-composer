@@ -1325,7 +1325,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         if !self.has_slur_flags {
             slurs.apply(&mut items, self.own, self.lost);
         }
-        // Files without any beam information are simply beamed by beat.
+        // Files without any beam information are simply beamed automatically.
         if self.has_beams && !self.own {
             items = match_beams(items, &beams);
         }
