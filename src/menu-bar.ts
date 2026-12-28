@@ -47,6 +47,7 @@ const ACTIONS: Record<string, KeyAction> = {
   shortcuts: { kind: "shortcuts" },
   feedback: { kind: "feedback" },
   about: { kind: "about" },
+  github: { kind: "github" },
 };
 
 const NAMES: MenuName[] = ["file", "edit", "view", "help"];

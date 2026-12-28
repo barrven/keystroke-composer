@@ -259,6 +259,10 @@
         <span class="kc-menu-keys">Ctrl+Shift+S</span>
       </button>
       <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="setup" class="kc-menu-item" type="button" role="menuitem" data-key="u">
+        <span>Score Setup…</span>
+        <span class="kc-menu-keys">Ctrl+I</span>
+      </button>
       <button data-item="print" class="kc-menu-item" type="button" role="menuitem" data-key="p">
         <span>Print…</span>
         <span class="kc-menu-keys">Ctrl+P</span>
@@ -316,11 +320,6 @@
         <span>Transpose…</span>
         <span class="kc-menu-keys">Ctrl+T</span>
       </button>
-      <div class="kc-menu-separator" role="separator"></div>
-      <button data-item="setup" class="kc-menu-item" type="button" role="menuitem" data-key="s">
-        <span>Score Setup…</span>
-        <span class="kc-menu-keys">Ctrl+I</span>
-      </button>
     </div>
     <div id="menu-view" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="View">
       <button data-item="mixer" class="kc-menu-item" type="button" role="menuitem" data-key="m">
@@ -358,6 +357,9 @@
       </button>
       <button data-item="about" class="kc-menu-item" type="button" role="menuitem" data-key="a">
         <span>About Keystroke Composer</span>
+      </button>
+      <button data-item="github" class="kc-menu-item" type="button" role="menuitem" data-key="g">
+        <span>View on GitHub</span>
       </button>
     </div>
 
@@ -456,6 +458,7 @@
         <h2 id="about-title">Keystroke Composer</h2>
         <p id="about-version" class="kc-hint"></p>
         <p class="kc-hint">Music fonts: Leland, Bravura and Petaluma.<br />Sounds: FluidR3 GM.</p>
+        <p class="kc-hint"><a id="about-github" class="kc-link" href="https://github.com/barrven/keystroke-composer">github.com/barrven/keystroke-composer</a></p>
         <div class="kc-panel-row kc-dialog-buttons">
           <button class="kc-btn" type="submit" autofocus>Close</button>
         </div>

@@ -20,6 +20,7 @@ export type KeyAction =
   | { kind: "shortcuts" }
   | { kind: "feedback" }
   | { kind: "about" }
+  | { kind: "github" }
   | { kind: "setup" }
   | { kind: "mixer" }
   | { kind: "mute" }

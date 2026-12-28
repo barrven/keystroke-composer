@@ -13,6 +13,10 @@
     "core:window:allow-is-maximized",
     "dialog:allow-open",
     "dialog:allow-save",
-    "dialog:allow-message"
+    "dialog:allow-message",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://github.com/barrven/keystroke-composer" }]
+    }
   ]
 }

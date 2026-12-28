@@ -839,6 +839,7 @@ button.kc-readout:focus-visible {
 }
 .kc-menu:popover-open {
   gap: 0;
+  align-content: start; /* WebKit would spread the items down to the bottom of the window */
   justify-items: stretch;
 }
 .kc-menu-item {
@@ -1021,6 +1022,10 @@ button.kc-readout:focus-visible {
 .kc-shortcut-list dd {
   margin: 0;
   color: var(--kc-text-muted);
+}
+
+.kc-link {
+  color: var(--kc-accent);
 }
 
 /* ---------- Print Panel ---------- */
