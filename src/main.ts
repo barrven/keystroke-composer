@@ -18,6 +18,7 @@ import { createContextMenu } from "./context-menu";
 import { createEndingPanel } from "./endings";
 import { createJumpPanel } from "./jumps";
 import { createExportPanel } from "./export";
+import { createFeedbackDialog } from "./feedback";
 import { basename, createFileActions } from "./files";
 import { createHelpDialogs } from "./help";
 import { mapKeyEvent, type KeyAction } from "./keymap";
@@ -312,7 +313,7 @@ function setPlayback(next: Playback | null): void {
   const playing = next !== null;
   elPlayIcon.classList.toggle("hidden", playing);
   elStopIcon.classList.toggle("hidden", !playing);
-  elPlay.title = playing ? "Stop (Esc)" : "Play from the beginning (F5)";
+  elPlay.title = playing ? "Stop (Esc)" : "Play from the beginning (Shift+F5)";
   elPlay.setAttribute("aria-label", playing ? "Stop" : "Play");
   scheduleRender();
 }
@@ -373,6 +374,11 @@ const files = createFileActions({
   showUnsupported: showImportNotice,
 });
 
+const feedback = createFeedbackDialog({
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
 const signatures = createSignaturePanels({
   update: updateUI,
   toast: showToast,
@@ -411,6 +417,7 @@ const menuBar = createMenuBar({
 });
 
 const help = createHelpDialogs({
+  toast: showToast,
   focusScore: () => canvas.focus(),
 });
 
@@ -587,7 +594,7 @@ window.addEventListener("keydown", (e) => {
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   if (printPanel.owns(e.target)) return;
   if (setup.owns(e.target)) return;
-  if (help.owns(e.target)) return;
+  if (help.owns(e.target) || feedback.owns(e.target)) return;
   if (menuBar.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
   if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
@@ -642,8 +649,16 @@ function runAction(action: KeyAction, repeat: boolean): void {
     if (!repeat) help.shortcuts();
     return;
   }
+  if (action.kind === "feedback") {
+    feedback.open();
+    return;
+  }
   if (action.kind === "about") {
     help.about();
+    return;
+  }
+  if (action.kind === "github") {
+    help.github();
     return;
   }
   if (action.kind === "save") {

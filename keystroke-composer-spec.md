@@ -81,7 +81,7 @@ The editor operates around a **persistent staff cursor** (showing horizontal tim
 * **Rhythm Modifiers:** `.` (Dotted), `Ctrl + .` (Double-dotted), `3` / `T` (Triplet toggle).
 * **Accidentals:** `7` (Sharp `#`), `8` (Flat `b`), `9` (Natural), `0` (Double Sharp/Flat cycle).
 * **Connections & Articulations:** `;` (Tie), `/` (Slur), `'` (Staccato), `>` (Accent), `_` (Tenuto).
-* **Playback Audition:** `F5` (Play from beginning), `Shift + F5` (Play from cursor), `Esc` (Stop playback).
+* **Playback Audition:** `F5` (Play from cursor), `Shift + F5` (Play from beginning), `Esc` (Stop playback).
 
 ---
 

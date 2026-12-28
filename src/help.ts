@@ -1,5 +1,5 @@
 import { getVersion } from "@tauri-apps/api/app";
-import { isTauriRuntime } from "./bridge";
+import { isTauriRuntime, openLink } from "./bridge";
 
 /** The Help dialogs: the list of keyboard shortcuts, and About. */
 
@@ -73,7 +73,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
   {
     title: "Playing",
     keys: [
-      ["F5 / Shift+F5", "Play from the start, from the cursor"],
+      ["F5 / Shift+F5", "Play from the cursor, from the start"],
       ["Esc", "Stop"],
       ["F6 / Shift+F6", "Mute, solo the staff"],
       ["Ctrl+M", "Mixer"],
@@ -95,6 +95,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
 ];
 
 interface HelpHost {
+  toast(message: string): void;
   /** Gives the keyboard back to the score. */
   focusScore(): void;
 }
@@ -102,6 +103,8 @@ interface HelpHost {
 export interface HelpDialogs {
   shortcuts(): void;
   about(): void;
+  /** Opens the page of the app's source code in the browser. */
+  github(): void;
   /** Whether a key pressed on `target` belongs to a dialog. */
   owns(target: EventTarget | null): boolean;
 }
@@ -110,6 +113,16 @@ export function createHelpDialogs(host: HelpHost): HelpDialogs {
   const shortcuts = document.getElementById("dialog-shortcuts") as HTMLDialogElement;
   const about = document.getElementById("dialog-about") as HTMLDialogElement;
   const version = document.getElementById("about-version")!;
+  const link = document.getElementById("about-github") as HTMLAnchorElement;
+
+  function github(): void {
+    openLink(link.href).catch((err) => host.toast(`Could not open the browser: ${String(err)}`));
+  }
+
+  link.addEventListener("click", (e) => {
+    e.preventDefault(); // would open the page in place of the app
+    github();
+  });
 
   document.getElementById("shortcut-list")!.replaceChildren(
     ...SHORTCUTS.map(({ title, keys }) => {
@@ -154,6 +167,7 @@ export function createHelpDialogs(host: HelpHost): HelpDialogs {
         .then((number) => (version.textContent = `Version ${number}`))
         .catch(() => {});
     },
+    github,
     owns: (target) =>
       target instanceof Node && (shortcuts.contains(target) || about.contains(target)),
   };

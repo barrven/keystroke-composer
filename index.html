@@ -97,7 +97,7 @@
       <div class="kc-spacer"></div>
 
       <div class="kc-group">
-        <button id="btn-play" class="kc-btn kc-btn-icon" type="button" title="Play from the beginning (F5)" aria-label="Play">
+        <button id="btn-play" class="kc-btn kc-btn-icon" type="button" title="Play from the beginning (Shift+F5)" aria-label="Play">
           <svg id="icon-play" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.2v9.6a.6.6 0 0 0 .92.5l7.3-4.8a.6.6 0 0 0 0-1l-7.3-4.8A.6.6 0 0 0 5 3.2Z" />
           </svg>
@@ -259,6 +259,10 @@
         <span class="kc-menu-keys">Ctrl+Shift+S</span>
       </button>
       <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="setup" class="kc-menu-item" type="button" role="menuitem" data-key="u">
+        <span>Score Setup…</span>
+        <span class="kc-menu-keys">Ctrl+I</span>
+      </button>
       <button data-item="print" class="kc-menu-item" type="button" role="menuitem" data-key="p">
         <span>Print…</span>
         <span class="kc-menu-keys">Ctrl+P</span>
@@ -316,11 +320,6 @@
         <span>Transpose…</span>
         <span class="kc-menu-keys">Ctrl+T</span>
       </button>
-      <div class="kc-menu-separator" role="separator"></div>
-      <button data-item="setup" class="kc-menu-item" type="button" role="menuitem" data-key="s">
-        <span>Score Setup…</span>
-        <span class="kc-menu-keys">Ctrl+I</span>
-      </button>
     </div>
     <div id="menu-view" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="View">
       <button data-item="mixer" class="kc-menu-item" type="button" role="menuitem" data-key="m">
@@ -353,8 +352,14 @@
         <span>Keyboard Shortcuts</span>
         <span class="kc-menu-keys">F1</span>
       </button>
+      <button data-item="feedback" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+        <span>Send Feedback…</span>
+      </button>
       <button data-item="about" class="kc-menu-item" type="button" role="menuitem" data-key="a">
         <span>About Keystroke Composer</span>
+      </button>
+      <button data-item="github" class="kc-menu-item" type="button" role="menuitem" data-key="g">
+        <span>View on GitHub</span>
       </button>
     </div>
 
@@ -453,8 +458,34 @@
         <h2 id="about-title">Keystroke Composer</h2>
         <p id="about-version" class="kc-hint"></p>
         <p class="kc-hint">Music fonts: Leland, Bravura and Petaluma.<br />Sounds: FluidR3 GM.</p>
+        <p class="kc-hint"><a id="about-github" class="kc-link" href="https://github.com/barrven/keystroke-composer">github.com/barrven/keystroke-composer</a></p>
         <div class="kc-panel-row kc-dialog-buttons">
           <button class="kc-btn" type="submit" autofocus>Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Feedback dialog, run by src/feedback.ts -->
+    <dialog id="dialog-feedback" class="kc-panel kc-dialog kc-feedback" aria-labelledby="feedback-title" aria-describedby="feedback-about">
+      <form id="feedback-form">
+        <h2 id="feedback-title">Send Feedback</h2>
+        <label for="feedback-type">About</label>
+        <select id="feedback-type" class="kc-input">
+          <option value="bug">Something is wrong</option>
+          <option value="idea">An idea</option>
+          <option value="question">A question</option>
+          <option value="praise">Something I like</option>
+          <option value="other">Something else</option>
+        </select>
+        <label for="feedback-message">Message</label>
+        <textarea id="feedback-message" class="kc-input" rows="7" maxlength="10000" required></textarea>
+        <label for="feedback-email">Email</label>
+        <input id="feedback-email" class="kc-input" type="email" maxlength="254" autocomplete="email" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" title="An address like name@example.com" placeholder="Only if you want a reply" />
+        <p id="feedback-about" class="kc-hint"></p>
+        <p id="feedback-error" class="kc-error hidden" role="alert"></p>
+        <div class="kc-panel-row kc-dialog-buttons">
+          <button id="feedback-cancel" class="kc-btn" type="button">Cancel</button>
+          <button id="feedback-send" class="kc-btn" type="submit" title="Ctrl+Enter">Send</button>
         </div>
       </form>
     </dialog>
@@ -505,7 +536,7 @@
       <span class="kc-shortcut"><kbd class="kc-kbd">C</kbd><kbd class="kc-kbd">K</kbd><kbd class="kc-kbd">M</kbd> Clef, key, time</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">PgUp/Dn</kbd> Staff</span>
       <span class="kc-spacer"></span>
-      <span class="kc-shortcut"><kbd class="kc-kbd">F5</kbd> Play</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">F5</kbd> Play from cursor</span>
     </footer>
 
     <aside id="import-notice" class="kc-notice hidden" aria-labelledby="import-notice-title">

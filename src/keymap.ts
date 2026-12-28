@@ -18,7 +18,9 @@ export type KeyAction =
   | { kind: "barWarnings" }
   | { kind: "font"; font: MusicFontId }
   | { kind: "shortcuts" }
+  | { kind: "feedback" }
   | { kind: "about" }
+  | { kind: "github" }
   | { kind: "setup" }
   | { kind: "mixer" }
   | { kind: "mute" }
@@ -112,7 +114,7 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "F1":
       return { kind: "shortcuts" };
     case "F5":
-      return { kind: "play", fromCursor: e.shiftKey };
+      return { kind: "play", fromCursor: !e.shiftKey };
     case "F6":
       return { kind: e.shiftKey ? "solo" : "mute" };
     case "Escape":

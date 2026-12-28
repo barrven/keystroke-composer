@@ -210,7 +210,7 @@ fn play(state: State<'_, AppState>, from_cursor: bool) -> Result<PlaybackStart, 
         let start = if from_cursor {
             timeline
                 .seconds_at(editor.cursor.staff_index, editor.cursor.item_index)
-                .ok_or("There is nothing to play after the cursor")?
+                .ok_or("There is nothing to play after the cursor. Shift+F5 plays from the beginning.")?
         } else {
             0.0
         };
@@ -365,6 +365,7 @@ fn export_pdf(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // A SoundFont placed here replaces the bundled instruments.
             let custom_font = app.path().app_data_dir().ok().map(|d| d.join("soundfont.sf2"));

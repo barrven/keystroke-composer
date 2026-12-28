@@ -66,6 +66,17 @@ This makes an optimized app for the system you run it on, so build on Windows fo
 
 To build only the app, without installers, use `npm run tauri build -- --no-bundle`.
 
+### Feedback key
+
+**Help > Send Feedback** posts to the [barrven.com](https://barrven.com) feedback inbox, which needs a key for this app. Create one under Feedback > Keys in the site's admin pages, with the product name `Keystroke Composer`, and set it in the terminal before you run or build the app:
+
+```powershell
+$env:KEYSTROKE_COMPOSER_FEEDBACK_KEY = "bvfk_..."
+npm run tauri build
+```
+
+The key is built into the app, so don't commit it. Without it the app works as usual, but the feedback page says that it can't send.
+
 ### Tests and checks
 
 ```sh
@@ -105,6 +116,7 @@ keystroke-composer/
 │   ├── jumps.ts                 # D.C., D.S. and coda panel
 │   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
 │   ├── help.ts                  # Keyboard shortcut list and About
+│   ├── feedback.ts              # Send Feedback page, posts to barrven.com
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
 │   ├── score-setup.ts           # Title, composer and staves panel
@@ -195,7 +207,7 @@ keystroke-composer/
 | `/` | Slur from the highlighted note to the one after it, or from the next note you enter when none is highlighted |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
-| `F5` / `Shift+F5` | Play from the beginning / from the cursor |
+| `F5` / `Shift+F5` | Play from the cursor / from the beginning |
 | `Ctrl+I` | Score setup: title, composer, and adding, removing, moving and naming staves |
 | `Ctrl+M` | Mixer: instrument, mute and solo of each staff |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
@@ -210,7 +222,7 @@ keystroke-composer/
 
 ## Title, Composer and Staves
 
-`Ctrl+I`, or **Edit > Score Setup**, opens the score setup panel. `Enter` or `Esc` closes it and keeps what you typed.
+`Ctrl+I`, or **File > Score Setup**, opens the score setup panel. `Enter` or `Esc` closes it and keeps what you typed.
 
 - **Add staff** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away; choose its instrument in the mixer.
 - The arrows, or `Alt+Up` / `Alt+Down` in a name, move a staff. The cross removes it with its notes, and undo brings it back.
@@ -293,7 +305,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Sound
 
-Notes sound as you enter them, and `F5` plays the score. All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M`, or **View > Mixer**, opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **View** is lit while a staff is on mute or solo.
+Notes sound as you enter them, and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M`, or **View > Mixer**, opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **View** is lit while a staff is on mute or solo.
 
 To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 
