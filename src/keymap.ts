@@ -19,6 +19,7 @@ export type KeyAction =
   | { kind: "font"; font: MusicFontId }
   | { kind: "shortcuts" }
   | { kind: "about" }
+  | { kind: "github" }
   | { kind: "setup" }
   | { kind: "mixer" }
   | { kind: "mute" }

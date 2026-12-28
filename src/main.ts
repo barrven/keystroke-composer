@@ -411,6 +411,7 @@ const menuBar = createMenuBar({
 });
 
 const help = createHelpDialogs({
+  toast: showToast,
   focusScore: () => canvas.focus(),
 });
 
@@ -644,6 +645,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "about") {
     help.about();
+    return;
+  }
+  if (action.kind === "github") {
+    help.github();
     return;
   }
   if (action.kind === "save") {
