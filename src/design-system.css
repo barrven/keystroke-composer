@@ -835,6 +835,7 @@ button.kc-readout:focus-visible {
 }
 .kc-menu {
   min-width: 210px;
+  height: max-content; /* WebKit would stretch it to the bottom of the window */
   padding: 5px;
 }
 .kc-menu:popover-open {
@@ -984,6 +985,10 @@ button.kc-readout:focus-visible {
 .kc-shortcut-list dd {
   margin: 0;
   color: var(--kc-text-muted);
+}
+
+.kc-link {
+  color: var(--kc-accent);
 }
 
 /* ---------- Print Panel ---------- */

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   EditorCommand,
   EditorFrame,
@@ -17,6 +18,12 @@ import type {
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/** Opens a web page in the browser. The address must be allowed in capabilities/default.json. */
+export async function openLink(url: string): Promise<void> {
+  if (isTauriRuntime()) await openUrl(url);
+  else window.open(url, "_blank", "noopener");
 }
 
 export async function getFrame(): Promise<EditorFrame> {

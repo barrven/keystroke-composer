@@ -364,6 +364,7 @@ fn export_pdf(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // A SoundFont placed here replaces the bundled instruments.
             let custom_font = app.path().app_data_dir().ok().map(|d| d.join("soundfont.sf2"));
