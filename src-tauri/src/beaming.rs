@@ -1,10 +1,10 @@
 //! Beam grouping and geometry.
 //!
 //! Grouping walks a staff's flat item stream and decides which notes share a beam: by beat of the
-//! active time signature, unless a note carries a manual `BeamMode`. Geometry then fits one
-//! straight beam per group. Both are pure functions, so `layout.rs` only draws the result.
+//! active time signature, or across two beats for plain eighths, unless a note carries a manual
+//! `BeamMode`. Geometry then fits one straight beam per group. Both are pure functions, so `layout.rs` only draws the result.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::layout::{STAFF_LINE_SPACING, STEP_Y};
@@ -72,6 +72,33 @@ pub(crate) struct Meter {
     pub(crate) measure: u32,
     /// End tick of each beat within the measure.
     beat_ends: Vec<u32>,
+    /// End tick of each stretch that plain eighths are beamed across.
+    eighth_ends: Vec<u32>,
+}
+
+/// Running end ticks of consecutive stretches, each given as a number of `unit`s.
+fn stretch_ends(stretches: &[u32], unit: u32) -> Vec<u32> {
+    let mut end = 0;
+    stretches
+        .iter()
+        .map(|s| {
+            end += s * unit;
+            end
+        })
+        .collect()
+}
+
+/// Splits a count into twos, with a three at the end if it is odd: 5 = 2+3, 7 = 2+2+3.
+fn in_twos(count: u32) -> Vec<u32> {
+    match count {
+        1 => vec![1],
+        _ if count % 2 == 0 => vec![2; (count / 2) as usize],
+        _ => {
+            let mut twos = vec![2; ((count - 3) / 2) as usize];
+            twos.push(3);
+            twos
+        }
+    }
 }
 
 impl Meter {
@@ -84,37 +111,26 @@ impl Meter {
             vec![1; num as usize]
         } else if num % 3 == 0 {
             vec![3; (num / 3) as usize] // 3/8, 6/8, 9/8, 12/8
-        } else if num % 2 == 0 {
-            vec![2; (num / 2) as usize]
-        } else if num == 1 {
-            vec![1]
         } else {
-            // 5/8 = 2+3, 7/8 = 2+2+3
-            let mut beats = vec![2; ((num - 3) / 2) as usize];
-            beats.push(3);
-            beats
+            in_twos(num)
         };
+        // Eighths cross two quarter-note beats: 4/4 = 4+4 eighths, 3/4 = all 6, 5/4 = 4+6.
+        // Other meters already have beats that suit them (6/8 = 3+3, 2/2 = 4+4).
+        let eighth_stretches = if den == 4 { in_twos(num) } else { beats.clone() };
 
-        let mut end = 0;
-        let beat_ends = beats
-            .iter()
-            .map(|b| {
-                end += b * unit;
-                end
-            })
-            .collect();
         Self {
-            measure: end,
-            beat_ends,
+            measure: num * unit,
+            beat_ends: stretch_ends(&beats, unit),
+            eighth_ends: stretch_ends(&eighth_stretches, unit),
         }
     }
 
-    /// Number of the beat containing `tick`, counting on through an overfull measure so that
+    /// Number of the stretch containing `tick`, counting on through an overfull measure so that
     /// notes typed before their barlines still group by beat.
-    fn beat_at(&self, tick: u32) -> u32 {
+    fn stretch_at(&self, ends: &[u32], tick: u32) -> u32 {
         let within = tick % self.measure;
-        let beat = self.beat_ends.iter().take_while(|&&end| end <= within).count() as u32;
-        (tick / self.measure) * self.beat_ends.len() as u32 + beat
+        let stretch = ends.iter().take_while(|&&end| end <= within).count() as u32;
+        (tick / self.measure) * ends.len() as u32 + stretch
     }
 }
 
@@ -138,39 +154,94 @@ struct Member {
     tick: u32,
 }
 
-/// Groups of two or more notes that share a beam, in staff order.
-fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
-    let mut groups: Vec<Vec<Member>> = Vec::new();
-    // Grace notes beam among themselves and leave the beams around them alone.
-    let mut grace_groups: Vec<Vec<Member>> = Vec::new();
+/// Where an item starts. Beats and stretches are numbered within the bar.
+#[derive(Debug, Clone, Copy)]
+struct Position {
+    bar: u32,
+    tick: u32,
+    beat: u32,
+    eighth_stretch: u32,
+}
+
+fn positions(staff: &Staff) -> Vec<Position> {
     let mut meter = Meter::new(4, 4);
     let mut tick = 0;
+    let mut bar = 0;
     let mut first_measure = true;
-
-    // Beat of the previous note, while automatic beaming may still continue from it.
-    let mut auto_beat: Option<u32> = None;
-    // Whether the last group may still be extended by a manual join.
-    let mut joinable = false;
-
-    for (item_index, item) in staff.items.iter().enumerate() {
+    let mut out = Vec::with_capacity(staff.items.len());
+    for (i, item) in staff.items.iter().enumerate() {
         match item {
             StaffItem::TimeSignature {
                 numerator,
                 denominator,
             } => {
                 meter = Meter::new(*numerator, *denominator);
-                tick = 0;
-                auto_beat = None;
-                if first_measure {
-                    tick = pickup_offset(&staff.items[item_index + 1..], &meter);
-                }
+                bar += 1;
+                tick = if first_measure {
+                    pickup_offset(&staff.items[i + 1..], &meter)
+                } else {
+                    0
+                };
             }
             StaffItem::Barline(_) => {
+                bar += 1;
                 tick = 0;
-                auto_beat = None;
                 first_measure = false;
             }
-            StaffItem::Rest(_) => auto_beat = None,
+            _ => {}
+        }
+        out.push(Position {
+            bar,
+            tick,
+            beat: meter.stretch_at(&meter.beat_ends, tick),
+            eighth_stretch: meter.stretch_at(&meter.eighth_ends, tick),
+        });
+        tick += item_ticks(item);
+    }
+    out
+}
+
+/// Whether a beamable item is an eighth without dots or triplet.
+fn is_plain_eighth(item: &StaffItem) -> bool {
+    item.notes().first().is_some_and(|n| {
+        n.duration.base == DurationBase::Eighth && n.duration.dots == 0 && !n.duration.triplet
+    })
+}
+
+/// What automatic beaming groups by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AutoGroup {
+    Beat(u32),
+    EighthStretch(u32),
+}
+
+/// Groups of two or more notes that share a beam, in staff order.
+fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
+    let mut groups: Vec<Vec<Member>> = Vec::new();
+    // Grace notes beam among themselves and leave the beams around them alone.
+    let mut grace_groups: Vec<Vec<Member>> = Vec::new();
+
+    // Any other beamable rhythm in a stretch of eighths makes the whole stretch follow the beat.
+    let positions = positions(staff);
+    let mixed: HashSet<(u32, u32)> = staff
+        .items
+        .iter()
+        .zip(&positions)
+        .filter(|(item, _)| item.is_beamable() && !item.is_grace() && !is_plain_eighth(item))
+        .map(|(_, at)| (at.bar, at.eighth_stretch))
+        .collect();
+
+    // Group of the previous note, while automatic beaming may still continue from it.
+    let mut auto_group: Option<AutoGroup> = None;
+    // Whether the last group may still be extended by a manual join.
+    let mut joinable = false;
+
+    for (item_index, (item, at)) in staff.items.iter().zip(&positions).enumerate() {
+        let tick = at.tick;
+        match item {
+            StaffItem::TimeSignature { .. } | StaffItem::Barline(_) | StaffItem::Rest(_) => {
+                auto_group = None
+            }
             _ if item.is_grace() => {
                 let mode = item.beam_mode();
                 if !item.is_beamable() || mode == BeamMode::Flag {
@@ -190,13 +261,17 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
             StaffItem::Note(_) | StaffItem::Chord(_) => {
                 let mode = item.beam_mode();
                 if !item.is_beamable() || mode == BeamMode::Flag {
-                    auto_beat = None;
+                    auto_group = None;
                     joinable = false;
                 } else {
-                    let beat = meter.beat_at(tick);
+                    let group = if mixed.contains(&(at.bar, at.eighth_stretch)) {
+                        AutoGroup::Beat(at.beat)
+                    } else {
+                        AutoGroup::EighthStretch(at.eighth_stretch)
+                    };
                     let connect = match mode {
                         BeamMode::Join => joinable,
-                        BeamMode::Auto => auto_beat == Some(beat),
+                        BeamMode::Auto => auto_group == Some(group),
                         BeamMode::Break | BeamMode::Flag => false,
                     };
                     let member = Member { item_index, tick };
@@ -204,13 +279,12 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
                         Some(group) if connect => group.push(member),
                         _ => groups.push(vec![member]),
                     }
-                    auto_beat = Some(beat);
+                    auto_group = Some(group);
                     joinable = true;
                 }
             }
             _ => {}
         }
-        tick += item_ticks(item);
     }
 
     groups.append(&mut grace_groups);
@@ -533,14 +607,28 @@ mod tests {
     }
 
     #[test]
-    fn groups_by_beat_in_simple_meter() {
+    fn eighths_cross_two_beats_and_shorter_notes_do_not() {
         assert_eq!(
             groups(4, 4, vec![eighth(); 8]),
-            vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![6, 7]]
+            vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7]]
         );
+        assert_eq!(groups(2, 4, vec![eighth(); 4]), vec![vec![0, 1, 2, 3]]);
+        assert_eq!(groups(3, 4, vec![eighth(); 6]), vec![vec![0, 1, 2, 3, 4, 5]]);
         assert_eq!(
             groups(4, 4, vec![sixteenth(); 8]),
             vec![vec![0, 1, 2, 3], vec![4, 5, 6, 7]]
+        );
+    }
+
+    #[test]
+    fn shorter_notes_make_their_two_beats_follow_the_beat() {
+        // Eighths and 16ths in the first half of the bar, only eighths in the second.
+        let mut items = vec![eighth(), eighth()];
+        items.extend(vec![sixteenth(); 4]);
+        items.extend(vec![eighth(); 4]);
+        assert_eq!(
+            groups(4, 4, items),
+            vec![vec![0, 1], vec![2, 3, 4, 5], vec![6, 7, 8, 9]]
         );
     }
 
@@ -572,7 +660,11 @@ mod tests {
     fn pickup_counts_back_from_its_barline() {
         assert_eq!(
             groups(4, 4, vec![eighth(), eighth(), eighth(), bar()]),
-            vec![vec![1, 2]]
+            vec![vec![0, 1, 2]] // The last three eighths of a 4/4 bar
+        );
+        assert_eq!(
+            groups(4, 4, [vec![eighth(); 5], vec![bar()]].concat()),
+            vec![vec![1, 2, 3, 4]]
         );
     }
 
@@ -591,9 +683,13 @@ mod tests {
 
     #[test]
     fn manual_modes_override_automatic_grouping() {
+        let mut items = vec![eighth(); 8];
+        items[4].set_beam_mode(BeamMode::Join);
+        assert_eq!(groups(4, 4, items), vec![vec![0, 1, 2, 3, 4, 5, 6, 7]]);
+
         let mut items = vec![eighth(); 4];
-        items[2].set_beam_mode(BeamMode::Join);
-        assert_eq!(groups(4, 4, items), vec![vec![0, 1, 2, 3]]);
+        items[2].set_beam_mode(BeamMode::Break);
+        assert_eq!(groups(4, 4, items), vec![vec![0, 1], vec![2, 3]]);
 
         let mut items = vec![sixteenth(); 4];
         items[2].set_beam_mode(BeamMode::Break);
