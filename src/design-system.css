@@ -148,7 +148,7 @@ body {
   height: var(--kc-titlebar-h);
   display: flex;
   align-items: center;
-  padding-left: var(--kc-space-3);
+  padding-left: 6px;
   background: var(--kc-bg-chrome);
   border-bottom: 1px solid var(--kc-border);
   user-select: none;
@@ -156,41 +156,40 @@ body {
   backdrop-filter: blur(12px);
 }
 
-.kc-titlebar-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--kc-space-2);
-  font-weight: 600;
-  font-size: 12.5px;
-  letter-spacing: -0.015em;
-  color: var(--kc-text);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.kc-logo-mark {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--kc-radius-sm);
-  display: grid;
-  place-items: center;
-  background: var(--kc-text);
-  color: var(--kc-bg-surface);
+.kc-menubar {
+  display: flex;
   flex-shrink: 0;
+  gap: 2px;
 }
 
-.kc-logo-mark svg {
-  width: 12px;
-  height: 12px;
+.kc-menubar-item {
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--kc-radius-sm);
+  background: transparent;
+  color: var(--kc-text);
+  font: 500 12.5px var(--kc-font-sans);
+  cursor: pointer;
 }
 
-/* Centered on the window, not on the space between the app name and the window buttons.
+.kc-menubar-item:hover,
+.kc-menubar-item:focus-visible,
+:root:has(#menu-file:popover-open) #btn-file,
+:root:has(#menu-edit:popover-open) #btn-edit,
+:root:has(#menu-view:popover-open) #btn-view,
+:root:has(#menu-help:popover-open) #btn-help {
+  outline: none;
+  background: var(--kc-bg-surface-active);
+}
+
+/* Centered on the window, not on the space between the menus and the window buttons.
    Lets the mouse through, so the bar can be dragged by the title. */
 .kc-doc-title {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100% - 380px);
+  max-width: calc(100% - 420px);
   display: flex;
   pointer-events: none;
 }
@@ -723,10 +722,6 @@ button.kc-readout:focus-visible {
     width: 25px;
   }
 
-  .kc-toolbar #btn-file {
-    padding: 0 6px;
-  }
-
   .kc-toolbar .kc-seg-item {
     padding: 0 3px;
   }
@@ -832,11 +827,7 @@ button.kc-readout:focus-visible {
   color: var(--kc-danger);
 }
 
-/* ---------- File Menu ---------- */
-#btn-file {
-  flex-shrink: 0;
-}
-.kc-btn .kc-chevron,
+/* ---------- Menus ---------- */
 .kc-menu-item .kc-chevron {
   width: 10px;
   height: 10px;
@@ -890,6 +881,40 @@ button.kc-readout:focus-visible {
   cursor: default;
 }
 
+.kc-menu-group {
+  display: grid;
+}
+.kc-menu-heading {
+  padding: 4px 10px 4px 28px;
+  font-size: 11px;
+  color: var(--kc-text-muted);
+}
+/* Room for the check marks */
+.kc-menu-checks .kc-menu-item {
+  position: relative;
+  padding-left: 28px;
+}
+.kc-menu-item[aria-checked="true"]::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 9px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--kc-accent);
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(45deg);
+}
+.kc-menu-item[role="menuitemradio"][aria-checked="true"]::before {
+  left: 11px;
+  top: 12px;
+  width: 6px;
+  height: 6px;
+  border: none;
+  border-radius: 50%;
+  background: var(--kc-accent);
+}
+
 /* ---------- Dialogs ---------- */
 .kc-dialog {
   inset: 0;
@@ -923,6 +948,42 @@ button.kc-readout:focus-visible {
 }
 .kc-dialog-buttons {
   justify-content: flex-end;
+}
+
+.kc-help {
+  width: min(900px, calc(100vw - 48px));
+}
+/* Scrolls around the columns: limited in height themselves, they would overflow sideways. */
+.kc-shortcut-scroll {
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  outline: none;
+}
+.kc-shortcut-list {
+  columns: 3 230px;
+  column-gap: 28px;
+}
+.kc-shortcut-list section {
+  break-inside: avoid;
+  margin-bottom: 14px;
+}
+.kc-shortcut-list h3 {
+  margin: 0 0 5px;
+  font: 600 12px var(--kc-font-sans);
+}
+.kc-shortcut-list dl {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 11.5px;
+}
+.kc-shortcut-list dt {
+  font-weight: 500;
+}
+.kc-shortcut-list dd {
+  margin: 0;
+  color: var(--kc-text-muted);
 }
 
 /* ---------- Print Panel ---------- */

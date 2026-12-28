@@ -18,10 +18,11 @@ import { createContextMenu } from "./context-menu";
 import { createEndingPanel } from "./endings";
 import { createJumpPanel } from "./jumps";
 import { createExportPanel } from "./export";
-import { createFileMenu } from "./file-menu";
 import { basename, createFileActions } from "./files";
+import { createHelpDialogs } from "./help";
 import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
+import { createMenuBar, type ItemState } from "./menu-bar";
 import { createMixerPanel } from "./mixer";
 import { createScorePointer } from "./pointer";
 import { createPrintPanel } from "./print-panel";
@@ -143,6 +144,17 @@ function applyTheme(next: ThemeMode): void {
   elMoon.classList.toggle("hidden", next !== "light");
   elThemeBtn.title =
     next === "dark" ? "Switch to light mode" : "Switch to dark mode";
+  scheduleRender();
+}
+
+function toggleTheme(): void {
+  applyTheme(theme === "dark" ? "light" : "dark");
+}
+
+function setBarWarnings(show: boolean): void {
+  showBarWarnings = show;
+  elBarWarnings.checked = show;
+  localStorage.setItem(BAR_WARNINGS_KEY, show ? "on" : "off");
   scheduleRender();
 }
 
@@ -392,8 +404,13 @@ const printPanel = createPrintPanel({
   focusScore: () => canvas.focus(),
 });
 
-const fileMenu = createFileMenu({
+const menuBar = createMenuBar({
   run: (action) => void lyrics.finish().then(() => runAction(action, false)),
+  state: menuItemState,
+  focusScore: () => canvas.focus(),
+});
+
+const help = createHelpDialogs({
   focusScore: () => canvas.focus(),
 });
 
@@ -436,6 +453,30 @@ const pointer = createScorePointer({
   toast: showToast,
 });
 
+function menuItemState(item: string): ItemState {
+  const status = currentFrame?.status;
+  switch (item) {
+    case "undo":
+      return { disabled: !status?.can_undo };
+    case "redo":
+      return { disabled: !status?.can_redo };
+    case "cut":
+    case "copy":
+    case "transpose":
+      return { disabled: !status?.has_selection };
+    case "dark":
+      return { checked: theme === "dark" };
+    case "barWarnings":
+      return { checked: showBarWarnings };
+    case "Leland":
+    case "Bravura":
+    case "Petaluma":
+      return { checked: musicFont === item };
+    default:
+      return {};
+  }
+}
+
 function wireWindowControls(): void {
   if (!isTauriRuntime()) return;
   const win = getCurrentWindow();
@@ -458,7 +499,7 @@ function wireWindowControls(): void {
 
 // Wire toolbar controls
 elThemeBtn.addEventListener("click", () => {
-  applyTheme(theme === "dark" ? "light" : "dark");
+  toggleTheme();
   canvas.focus();
 });
 
@@ -474,11 +515,7 @@ for (const btn of fontButtons) {
 }
 
 elBarWarnings.checked = showBarWarnings;
-elBarWarnings.addEventListener("change", () => {
-  showBarWarnings = elBarWarnings.checked;
-  localStorage.setItem(BAR_WARNINGS_KEY, showBarWarnings ? "on" : "off");
-  scheduleRender();
-});
+elBarWarnings.addEventListener("change", () => setBarWarnings(elBarWarnings.checked));
 
 elSettings.addEventListener("toggle", (e) => {
   if ((e as ToggleEvent).newState === "closed") canvas.focus();
@@ -550,7 +587,8 @@ window.addEventListener("keydown", (e) => {
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   if (printPanel.owns(e.target)) return;
   if (setup.owns(e.target)) return;
-  if (fileMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
+  if (help.owns(e.target)) return;
+  if (menuBar.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
   if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
     return;
@@ -580,8 +618,32 @@ window.addEventListener("keydown", (e) => {
 });
 
 function runAction(action: KeyAction, repeat: boolean): void {
-  if (action.kind === "fileMenu") {
-    if (!repeat) fileMenu.toggle();
+  if (action.kind === "menu") {
+    if (!repeat) menuBar.toggle(action.which);
+    return;
+  }
+  if (action.kind === "exit") {
+    void files.close();
+    return;
+  }
+  if (action.kind === "theme") {
+    toggleTheme();
+    return;
+  }
+  if (action.kind === "barWarnings") {
+    setBarWarnings(!showBarWarnings);
+    return;
+  }
+  if (action.kind === "font") {
+    applyMusicFont(action.font);
+    return;
+  }
+  if (action.kind === "shortcuts") {
+    if (!repeat) help.shortcuts();
+    return;
+  }
+  if (action.kind === "about") {
+    help.about();
     return;
   }
   if (action.kind === "save") {
