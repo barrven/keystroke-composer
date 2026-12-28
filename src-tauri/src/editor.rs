@@ -416,6 +416,7 @@ impl EditorState {
         let lyric_verse = self.lyric_verse.filter(|_| about_lyrics);
         self.lyric_verse = lyric_verse;
         let selected = self.last_selected();
+        let first_selected = self.first_selected_note();
         if self.apply_to_selection(&cmd) {
             return;
         }
@@ -553,8 +554,9 @@ impl EditorState {
                     return;
                 };
                 self.push_undo();
-                self.cursor.item_index = idx;
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
+                let idx = dynamics::remove_levels_of(items, idx);
+                self.cursor.item_index = idx;
                 fermatas::remove_with_fermata(items, idx);
                 hairpins::remove_empty(items, &mut self.cursor.item_index);
                 self.step_back();
@@ -570,8 +572,9 @@ impl EditorState {
                     return;
                 }
                 self.push_undo();
-                self.cursor.item_index = idx;
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
+                let idx = dynamics::remove_levels_of(items, idx);
+                self.cursor.item_index = idx;
                 fermatas::remove_with_fermata(items, idx);
                 hairpins::remove_empty(items, &mut self.cursor.item_index);
                 self.clamp_item_index();
@@ -680,6 +683,9 @@ impl EditorState {
             EditorCommand::PressDynamic { key } => {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
+                if let Some(first) = first_selected {
+                    self.cursor.item_index = first;
+                }
                 self.notice = dynamics::press(items, &mut self.cursor.item_index, key);
                 self.edited_from(score, cursor);
             }
@@ -789,6 +795,13 @@ impl EditorState {
         hairpins::item_before(&self.score.staves[self.cursor.staff_index].items, end)
     }
 
+    /// The first selected note or rest on the staff with the cursor.
+    fn first_selected_note(&self) -> Option<usize> {
+        let range = self.selection.as_ref()?.on_staff(self.cursor.staff_index)?;
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        range.into_iter().find(|&i| hairpins::is_played(&items[i]))
+    }
+
     /// Where the next item goes: after the last selected one, or else after the one under the
     /// cursor. Only a rest that voices sharing a staff are filled up with is entered over.
     fn entry_index(&self, selected: Option<usize>) -> usize {
@@ -819,7 +832,7 @@ impl EditorState {
             matches!(i, StaffItem::Barline(_)) || signatures::is_marking(i) && !hairpins::takes_no_place(i)
         };
         if items.get(on).is_some_and(opens_bar) {
-            at = signatures::markings_end(items, at);
+            at = dynamics::before_level(items, signatures::markings_end(items, at));
         }
         self.cursor.item_index = at;
         self.make_room();

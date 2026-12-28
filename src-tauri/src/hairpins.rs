@@ -87,7 +87,7 @@ fn has_music(items: &[StaffItem]) -> bool {
 
 /// Marks that take no place of their own on the staff, which the cursor passes over.
 pub(crate) fn takes_no_place(item: &StaffItem) -> bool {
-    is_hairpin_mark(item) || *item == StaffItem::Fermata
+    matches!(item, StaffItem::Dynamic(_) | StaffItem::Fermata)
 }
 
 /// Index of the nearest item before `index` that has a place of its own.
@@ -140,10 +140,13 @@ pub(crate) fn close_last(items: &mut Vec<StaffItem>) {
     }
 }
 
-/// Moves a place where a selection starts or ends to before the wedges starting there, so that a
-/// wedge goes with its notes.
+/// Moves a place where a selection starts or ends to before the wedges starting there and the
+/// dynamic of the note after it, so that they go with their notes.
 pub(crate) fn before_starts(items: &[StaffItem], index: usize) -> usize {
-    let starts = items[..index].iter().rev().take_while(|i| HairpinKind::started_by(i).is_some());
+    let starts = items[..index]
+        .iter()
+        .rev()
+        .take_while(|i| HairpinKind::started_by(i).is_some() || is_level(i));
     index - starts.count()
 }
 
@@ -378,7 +381,7 @@ const HALF_OPENING: f32 = 5.5;
 /// How far open a wedge is where it goes on to the next line of music.
 const OPEN_AT_BREAK: f32 = 0.65;
 const OPEN_AFTER_BREAK: f32 = 0.35;
-const LEAST_WIDTH: f32 = 14.0;
+pub(crate) const LEAST_WIDTH: f32 = 14.0;
 /// Clear space between the notes and what is under them.
 pub(crate) const NOTE_GAP: f32 = 5.0;
 
@@ -428,10 +431,7 @@ pub(crate) fn layout_hairpins(
         let goes_on = has_music(&items[last + 1..covered.end]);
 
         let x1 = xs[first] + if comes_in { -4.0 } else { 8.0 };
-        let next = items.get(last + 1..range.end).unwrap_or_default();
-        let level_next = next.iter().find(|i| !takes_no_place(i)).is_some_and(is_level);
-        let x2 = xs[last + 1] + if level_next { -6.0 } else { 2.0 };
-        let x2 = x2.max(x1 + LEAST_WIDTH);
+        let x2 = xs[last + 1] + 2.0;
 
         let (from, to) = match (comes_in, goes_on) {
             (false, false) => (0.0, 1.0),

@@ -289,11 +289,12 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Dynamics
 
-`P` writes *p* at the note with the cursor, just in front of it and under the staff, and `F` writes *f*. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there.
+`P` writes *p* under the highlighted note or rest, and `F` writes *f*. No notes move, unless two dynamics would touch. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there.
 
 - A dynamic belongs to its own staff and is heard from that note on, up to the next one. Before the first one, notes play as *mf*.
 - `H`, some notes and then `F` give a crescendo that ends at the *f*. `Shift+H` and `P` work the same way for a diminuendo.
-- The cursor also stops on a dynamic, so `Delete` and `Backspace` remove it like a note.
+- On the empty place at the end of a staff, the dynamic waits there for the note you enter next. With notes selected, it goes under the first one.
+- The cursor steps over dynamics. Deleting, copying or cutting a note takes its dynamic along.
 
 ## Crescendos and Diminuendos
 

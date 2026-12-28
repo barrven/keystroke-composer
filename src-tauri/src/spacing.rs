@@ -4,9 +4,12 @@
 //! follow the same rule, so they line up exactly when the staves agree on how many beats came
 //! before them.
 
+use std::iter::Peekable;
+use std::vec::IntoIter;
+
 use crate::beaming::{item_ticks, Meter};
-use crate::dynamics::dynamic_width;
-use crate::hairpins::takes_no_place;
+use crate::dynamics::{level_rooms, LevelRoom};
+use crate::layout::head_center;
 use crate::lyrics::LyricRoom;
 use crate::model::{Duration, DurationBase, Staff, StaffItem};
 use crate::signatures::items_for_spacing;
@@ -24,6 +27,9 @@ struct Lane<'a> {
     /// Where the staff's own content ends so far.
     end_x: f32,
     lyrics: LyricRoom,
+    levels: Peekable<IntoIter<LevelRoom>>,
+    /// Where the last dynamic ends.
+    level_end: f32,
     done: bool,
 }
 
@@ -43,6 +49,24 @@ impl<'a> Lane<'a> {
         }
         x
     }
+
+    /// Least x of the note or trailing slot at `index`, for its dynamic to clear the one before.
+    fn earliest_for_level(&mut self, index: usize) -> f32 {
+        while self.levels.next_if(|room| room.owner < index).is_some() {}
+        match self.levels.peek().filter(|room| room.owner == index) {
+            Some(room) => {
+                let center = head_center(self.items.get(index), 0.0);
+                self.level_end + room.gap + room.width * 0.5 - center
+            }
+            None => f32::MIN,
+        }
+    }
+
+    fn place_level(&mut self, index: usize, x: f32) {
+        if let Some(room) = self.levels.next_if(|room| room.owner == index) {
+            self.level_end = head_center(self.items.get(index), x) + room.width * 0.5;
+        }
+    }
 }
 
 fn width(items: &[StaffItem]) -> f32 {
@@ -60,6 +84,8 @@ pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
             tick: 0,
             end_x: start_x,
             lyrics: LyricRoom::default(),
+            levels: level_rooms(items).into_iter().peekable(),
+            level_end: f32::MIN,
             done: false,
         })
         .collect();
@@ -98,10 +124,12 @@ pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
         let own_start = |lane: &Lane, p: &[&[StaffItem]]| {
             if p.len() > 1 { lane.end_x } else { start }
         };
-        for (lane, p) in now.iter().zip(&parts) {
+        for (lane, p) in now.iter_mut().zip(&parts) {
             let tail = p[p.len() - 1];
             x = x.max(own_start(lane, p) + width(tail));
-            if let Some(item) = lane.items.get(lane.xs.len() + tail.len()) {
+            let index = lane.xs.len() + tail.len();
+            x = x.max(lane.earliest_for_level(index));
+            if let Some(item) = lane.items.get(index) {
                 x = x.max(lane.lyrics.earliest_x(item));
             }
         }
@@ -118,6 +146,7 @@ pub fn system_item_xs(staves: &[Staff], start_x: f32) -> Vec<Vec<f32>> {
             let (marks, graces) = tail.split_at(tail.len() - graces);
             let marks_end = lane.place(marks, from);
             lane.place(graces, marks_end.max(x - width(graces)));
+            lane.place_level(lane.xs.len(), x);
             let item = lane.items.get(lane.xs.len());
             lane.xs.push(x);
             match item {
@@ -187,10 +216,8 @@ fn item_advance(item: &StaffItem) -> f32 {
             .map(|n| note_spacing(n.duration))
             .unwrap_or(42.0),
         StaffItem::Rest(d) => note_spacing(*d),
-        _ if takes_no_place(item) => 0.0,
-        StaffItem::Dynamic(marking) => dynamic_width(*marking) + 6.0,
         StaffItem::Tempo(_) => 14.0,
-        StaffItem::Ending(_) | StaffItem::Fermata => 0.0,
+        StaffItem::Ending(_) | StaffItem::Dynamic(_) | StaffItem::Fermata => 0.0,
         StaffItem::Flow(_) => 14.0,
         StaffItem::Text(t) => (t.len() as f32 * 6.5).max(22.0),
     }

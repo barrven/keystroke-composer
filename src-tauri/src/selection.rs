@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::beaming::item_ticks;
 use crate::editor::{Cursor, EditorCommand, EditorState, MAX_CURSOR_POS, MIN_CURSOR_POS};
+use crate::dynamics::before_level;
 use crate::hairpins::{self, before_starts, is_hairpin_mark, item_before, skip_marks, takes_no_place};
 use crate::layout::{first_item_x, first_staff_top, item_span, STAFF_LINE_SPACING, STEP_Y};
 use crate::lyrics::StaffRows;
@@ -569,6 +570,7 @@ fn paste(
 
     let reference = score.staves[cursor.staff_index].clone();
     let at = skip_marks(&reference.items, cursor.item_index.max(opening_end(&reference.items)));
+    let at = before_level(&reference.items, at);
     cursor.item_index = at;
     let place = Place::of(&reference.items, at);
     let mut filled = Vec::new();
@@ -582,7 +584,8 @@ fn paste(
             if fill_up(staff, &reference, at) && !shares_staff {
                 filled.push(staff.name.clone());
             }
-            skip_marks(&staff.items, place.find(&staff.items).max(opening_end(&staff.items)))
+            let at = place.find(&staff.items).max(opening_end(&staff.items));
+            before_level(&staff.items, skip_marks(&staff.items, at))
         };
         if shares_staff && !copied.items.iter().any(is_barline) {
             voices::make_room(&mut staff.items, at, copied.items.iter().map(item_ticks).sum());
