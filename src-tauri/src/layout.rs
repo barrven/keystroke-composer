@@ -409,7 +409,14 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         // Persistent cursor indicator on active staff
         if staff_idx == editor.cursor.staff_index {
             let slot = editor.cursor.item_index.min(xs.len() - 1);
-            let cx = head_center(staff.items.get(slot), xs[slot]);
+            let item = staff.items.get(slot);
+            let on_barline = matches!(item, Some(StaffItem::Barline(_)));
+            let (cx, half_width) = if on_barline {
+                let (left, right) = item_span(item, xs[slot]);
+                ((left + right) * 0.5, 8.0)
+            } else {
+                (head_center(item, xs[slot]), 12.0)
+            };
             let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
             lyric_field = editor.lyric_verse.map(|verse| LyricField {
                 verse,
@@ -426,14 +433,19 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
             // Soft rounded guide pill behind active slot
             primitives.push(DrawPrimitive::Rect {
-                x: cx - 12.0,
+                x: cx - half_width,
                 y: staff_top - 12.0,
-                w: 24.0,
+                w: 2.0 * half_width,
                 h: (staff_bottom - staff_top) + 24.0,
                 radius: 6.0,
                 fill: Some("accent-soft".to_string()),
                 stroke: Some("accent-border".to_string()),
             });
+
+            // A barline is highlighted by itself: there is no note there to preview.
+            if on_barline {
+                continue;
+            }
 
             // Ledger lines when cursor sits outside the 5 staff lines
             draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border", 1.0);
@@ -1244,5 +1256,24 @@ mod tests {
             p,
             DrawPrimitive::ArcCurve { x1, .. } if *x1 > margin && *x1 < margin + 16.0
         )));
+    }
+
+    #[test]
+    fn a_barline_is_highlighted_without_a_ghost_note() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::InsertBarline);
+        ed.cursor.pos = 8; // would need ledger lines
+        let ghosts = |ed: &EditorState| {
+            let scene = build_layout(ed);
+            let is_ghost = |p: &&DrawPrimitive| matches!(p, DrawPrimitive::Text { color, .. } if color == "accent-ghost");
+            (scene.primitives.iter().filter(is_ghost).count(), scene.cursor.x)
+        };
+        assert_eq!(ghosts(&ed).0, 1);
+        ed.apply(EditorCommand::MoveLeft);
+        let (count, x) = ghosts(&ed);
+        assert_eq!(count, 0);
+        let (left, right) = item_span(ed.score.staves[0].items.get(4), system_item_xs(&ed.score.staves, first_item_x(&ed.score))[0][4]);
+        assert!(left < x && x < right);
     }
 }

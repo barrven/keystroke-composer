@@ -189,6 +189,11 @@ fn marking_rank(item: &StaffItem) -> Option<u8> {
     }
 }
 
+/// Whether an item is written ahead of the notes it holds for, such as a signature or a dynamic.
+pub(crate) fn is_marking(item: &StaffItem) -> bool {
+    marking_rank(item).is_some()
+}
+
 fn markings_start(items: &[StaffItem], at: usize) -> usize {
     let run = items[..at].iter().rev().take_while(|i| marking_rank(i).is_some());
     at - run.count()

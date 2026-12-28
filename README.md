@@ -167,12 +167,12 @@ keystroke-composer/
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave) |
 | `Alt+Up` / `Alt+Down` | Move the selected notes a half step |
 | `Ctrl+T` | Transpose the selection by any amount |
-| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration |
+| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, after the highlighted note or barline |
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
-| `Space` | Insert rest of selected duration |
-| `Tab` | Insert barline; in a middle or bottom voice, go past the one that is there |
+| `Space` | Insert rest of selected duration, in the same place |
+| `Tab` | Insert barline after the highlighted item; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
-| `Backspace` / `Delete` | Delete item before / at cursor, or the selection |
+| `Backspace` / `Delete` | Delete the highlighted item and go to the one before / after it, or delete the selection. After the last item, `Backspace` deletes that one |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |
 | `.` / `Ctrl+.` | Dotted / Double-dotted toggle |
 | `T` | Triplet toggle |
@@ -216,7 +216,7 @@ keystroke-composer/
 
 ## Selecting, Copying and Pasting
 
-Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, and `Shift+click` selects up to it.
+Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note or barline, and `Shift+click` selects up to it.
 
 - Pasting inserts at the cursor and moves what follows along. With something selected, it replaces that.
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.
