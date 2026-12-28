@@ -66,6 +66,17 @@ This makes an optimized app for the system you run it on, so build on Windows fo
 
 To build only the app, without installers, use `npm run tauri build -- --no-bundle`.
 
+### Feedback key
+
+**Help > Send Feedback** posts to the [barrven.com](https://barrven.com) feedback inbox, which needs a key for this app. Create one under Feedback > Keys in the site's admin pages, with the product name `Keystroke Composer`, and set it in the terminal before you run or build the app:
+
+```powershell
+$env:KEYSTROKE_COMPOSER_FEEDBACK_KEY = "bvfk_..."
+npm run tauri build
+```
+
+The key is built into the app, so don't commit it. Without it the app works as usual, but the feedback page says that it can't send.
+
 ### Tests and checks
 
 ```sh
@@ -105,6 +116,7 @@ keystroke-composer/
 │   ├── jumps.ts                 # D.C., D.S. and coda panel
 │   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
 │   ├── help.ts                  # Keyboard shortcut list and About
+│   ├── feedback.ts              # Send Feedback page, posts to barrven.com
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
 │   ├── score-setup.ts           # Title, composer and staves panel

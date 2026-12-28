@@ -45,6 +45,7 @@ const ACTIONS: Record<string, KeyAction> = {
   Petaluma: { kind: "font", font: "Petaluma" },
   settings: { kind: "settings" },
   shortcuts: { kind: "shortcuts" },
+  feedback: { kind: "feedback" },
   about: { kind: "about" },
 };
 
