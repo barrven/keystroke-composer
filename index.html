@@ -8,15 +8,11 @@
   <body>
     <!-- Custom Frameless Title Bar with generous open drag region -->
     <header class="kc-titlebar">
-      <div class="kc-titlebar-brand">
-        <span class="kc-logo-mark" aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path d="M5 12V3.5l7-1.5v8.5" />
-            <circle cx="3.5" cy="12" r="1.8" fill="currentColor" stroke="none" />
-            <circle cx="10.5" cy="10.5" r="1.8" fill="currentColor" stroke="none" />
-          </svg>
-        </span>
-        <span>Keystroke Composer</span>
+      <div class="kc-menubar" role="menubar" aria-label="Menus">
+        <button id="btn-file" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-file" title="File menu (Alt+F)" aria-haspopup="menu">File</button>
+        <button id="btn-edit" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-edit" title="Edit menu (Alt+E)" aria-haspopup="menu">Edit</button>
+        <button id="btn-view" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-view" title="View menu (Alt+V)" aria-haspopup="menu">View</button>
+        <button id="btn-help" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-help" title="Help menu (Alt+H)" aria-haspopup="menu">Help</button>
       </div>
 
       <div class="kc-doc-title">
@@ -48,13 +44,6 @@
 
     <!-- Minimal Studio Toolbar -->
     <nav class="kc-toolbar" aria-label="Composition controls">
-      <button id="btn-file" class="kc-btn" type="button" popovertarget="menu-file" title="File menu (Alt+F)" aria-haspopup="menu">
-        File
-        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 6l4 4 4-4" />
-        </svg>
-      </button>
-
       <div class="kc-group">
         <div id="note-preview-wrap" class="kc-note-preview" title="Selected note preview" aria-live="polite">
           <canvas id="note-preview-canvas" width="96" height="38" aria-label="Quarter note"></canvas>
@@ -270,27 +259,27 @@
       </div>
     </div>
 
-    <!-- File menu, run by src/file-menu.ts -->
+    <!-- Menus of the title bar, run by src/menu-bar.ts -->
     <div id="menu-file" class="kc-panel kc-menu" popover role="menu" aria-label="File">
-      <button data-file="new" class="kc-menu-item" type="button" role="menuitem" data-key="n" autofocus>
+      <button data-item="new" class="kc-menu-item" type="button" role="menuitem" data-key="n">
         <span>New</span>
         <span class="kc-menu-keys">Ctrl+N</span>
       </button>
-      <button data-file="open" class="kc-menu-item" type="button" role="menuitem" data-key="o">
+      <button data-item="open" class="kc-menu-item" type="button" role="menuitem" data-key="o">
         <span>Open…</span>
         <span class="kc-menu-keys">Ctrl+O</span>
       </button>
       <div class="kc-menu-separator" role="separator"></div>
-      <button data-file="save" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+      <button data-item="save" class="kc-menu-item" type="button" role="menuitem" data-key="s">
         <span>Save</span>
         <span class="kc-menu-keys">Ctrl+S</span>
       </button>
-      <button data-file="saveAs" class="kc-menu-item" type="button" role="menuitem" data-key="a">
+      <button data-item="saveAs" class="kc-menu-item" type="button" role="menuitem" data-key="a">
         <span>Save As…</span>
         <span class="kc-menu-keys">Ctrl+Shift+S</span>
       </button>
       <div class="kc-menu-separator" role="separator"></div>
-      <button data-file="print" class="kc-menu-item" type="button" role="menuitem" data-key="p">
+      <button data-item="print" class="kc-menu-item" type="button" role="menuitem" data-key="p">
         <span>Print…</span>
         <span class="kc-menu-keys">Ctrl+P</span>
       </button>
@@ -300,6 +289,92 @@
         <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 4l4 4-4 4" />
         </svg>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="exit" class="kc-menu-item" type="button" role="menuitem" data-key="x">
+        <span>Exit</span>
+        <span class="kc-menu-keys">Alt+F4</span>
+      </button>
+    </div>
+    <div id="menu-edit" class="kc-panel kc-menu" popover role="menu" aria-label="Edit">
+      <button data-item="undo" class="kc-menu-item" type="button" role="menuitem" data-key="u">
+        <span>Undo</span>
+        <span class="kc-menu-keys">Ctrl+Z</span>
+      </button>
+      <button data-item="redo" class="kc-menu-item" type="button" role="menuitem" data-key="r">
+        <span>Redo</span>
+        <span class="kc-menu-keys">Ctrl+Y</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="cut" class="kc-menu-item" type="button" role="menuitem" data-key="t">
+        <span>Cut</span>
+        <span class="kc-menu-keys">Ctrl+X</span>
+      </button>
+      <button data-item="copy" class="kc-menu-item" type="button" role="menuitem" data-key="c">
+        <span>Copy</span>
+        <span class="kc-menu-keys">Ctrl+C</span>
+      </button>
+      <button data-item="paste" class="kc-menu-item" type="button" role="menuitem" data-key="p">
+        <span>Paste</span>
+        <span class="kc-menu-keys">Ctrl+V</span>
+      </button>
+      <button data-item="delete" class="kc-menu-item" type="button" role="menuitem" data-key="d">
+        <span>Delete</span>
+        <span class="kc-menu-keys">Delete</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="selectAll" class="kc-menu-item" type="button" role="menuitem" data-key="a">
+        <span>Select All</span>
+        <span class="kc-menu-keys">Ctrl+A</span>
+      </button>
+      <button data-item="transpose" class="kc-menu-item" type="button" role="menuitem" data-key="n">
+        <span>Transpose…</span>
+        <span class="kc-menu-keys">Ctrl+T</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="setup" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+        <span>Score Setup…</span>
+        <span class="kc-menu-keys">Ctrl+I</span>
+      </button>
+    </div>
+    <div id="menu-view" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="View">
+      <button data-item="mixer" class="kc-menu-item" type="button" role="menuitem" data-key="m">
+        <span>Mixer</span>
+        <span class="kc-menu-keys">Ctrl+M</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="dark" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="d">
+        <span>Dark Mode</span>
+      </button>
+      <button data-item="barWarnings" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="b">
+        <span>Mark Bars with Wrong Beats</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <div class="kc-menu-heading" id="menu-font-label">Music Font</div>
+      <div class="kc-menu-group" role="group" aria-labelledby="menu-font-label">
+      <button data-item="Leland" class="kc-menu-item" type="button" role="menuitemradio" aria-checked="false">
+        <span>Leland</span>
+      </button>
+      <button data-item="Bravura" class="kc-menu-item" type="button" role="menuitemradio" aria-checked="false">
+        <span>Bravura</span>
+      </button>
+      <button data-item="Petaluma" class="kc-menu-item" type="button" role="menuitemradio" aria-checked="false">
+        <span>Petaluma</span>
+      </button>
+      </div>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="settings" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+        <span>Settings…</span>
+        <span class="kc-menu-keys">Ctrl+,</span>
+      </button>
+    </div>
+    <div id="menu-help" class="kc-panel kc-menu" popover role="menu" aria-label="Help">
+      <button data-item="shortcuts" class="kc-menu-item" type="button" role="menuitem" data-key="k">
+        <span>Keyboard Shortcuts</span>
+        <span class="kc-menu-keys">F1</span>
+      </button>
+      <button data-item="about" class="kc-menu-item" type="button" role="menuitem" data-key="a">
+        <span>About Keystroke Composer</span>
       </button>
     </div>
 
@@ -380,6 +455,29 @@
         <span class="kc-menu-keys">Ctrl+T</span>
       </button>
     </div>
+
+    <!-- Help dialogs, run by src/help.ts -->
+    <dialog id="dialog-shortcuts" class="kc-panel kc-dialog kc-help" aria-labelledby="shortcuts-title">
+      <form method="dialog">
+        <h2 id="shortcuts-title">Keyboard Shortcuts</h2>
+        <div id="shortcut-scroll" class="kc-shortcut-scroll" tabindex="0" role="group" aria-labelledby="shortcuts-title" autofocus>
+          <div id="shortcut-list" class="kc-shortcut-list"></div>
+        </div>
+        <div class="kc-panel-row kc-dialog-buttons">
+          <button class="kc-btn" type="submit">Close</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="dialog-about" class="kc-panel kc-dialog" aria-labelledby="about-title">
+      <form method="dialog">
+        <h2 id="about-title">Keystroke Composer</h2>
+        <p id="about-version" class="kc-hint"></p>
+        <p class="kc-hint">Music fonts: Leland, Bravura and Petaluma.<br />Sounds: FluidR3 GM.</p>
+        <div class="kc-panel-row kc-dialog-buttons">
+          <button class="kc-btn" type="submit" autofocus>Close</button>
+        </div>
+      </form>
+    </dialog>
 
     <!-- Transpose dialog, run by src/transpose.ts -->
     <dialog id="dialog-transpose" class="kc-panel kc-dialog" aria-labelledby="transpose-title">
