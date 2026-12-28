@@ -35,10 +35,11 @@ interface Row {
 export function createMixerPanel(host: MixerHost): MixerPanel {
   const panel = document.getElementById("panel-mixer")!;
   const list = document.getElementById("mixer-staves")!;
-  const button = document.getElementById("btn-mixer")!;
+  const menuButton = document.getElementById("btn-view")!;
+  const menuItem = document.querySelector<HTMLElement>("[data-item=mixer]")!;
   let families: InstrumentFamily[] = [];
   let rows: Row[] = [];
-  /** Some staff is muted or solo, so the toolbar button is lit. */
+  /** Some staff is muted or solo, so the View menu and its Mixer item are lit. */
   let active = false;
 
   const isOpen = () => panel.matches(":popover-open");
@@ -101,7 +102,8 @@ export function createMixerPanel(host: MixerHost): MixerPanel {
 
   function show(staves: MixerStaff[]): void {
     active = staves.some((s) => s.muted || s.solo);
-    button.classList.toggle("active", active);
+    for (const el of [menuButton, menuItem]) el.classList.toggle("lit", active);
+    menuButton.title = active ? "View menu (Alt+V): a staff is on mute or solo" : "View menu (Alt+V)";
     if (families.length === 0) return; // never opened, so there is nothing to fill in
 
     // Rows are reused, which keeps the keyboard focus where it is.

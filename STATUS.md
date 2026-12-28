@@ -30,7 +30,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
   - Dynamics by hand (`dynamics.rs`): `P`, `F`, `Shift+P`, `Shift+F` for `ppp` to `fff`, kept below low notes and level with the wedges next to them
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
-  - File, Edit, View and Help menus in the title bar (`Alt+F` / `E` / `V` / `H`, `src/menu-bar.ts`), and a shortcut list (`F1`, `src/help.ts`), which must follow `src/keymap.ts`
+  - File, Edit, View and Help menus in the title bar (`Alt+F` / `E` / `V` / `H`, `src/menu-bar.ts`), and a shortcut list (`F1`, `src/help.ts`), which must follow `src/keymap.ts`. Score setup, Mixer and Settings are only in the menus; **View** is lit while a staff is on mute or solo
   - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
   - Changing selected notes together (`selected_notes.rs`): transpose by dialog (`Ctrl+T` or right click, `src/transpose.ts`) or keys, durations and articulations
   - Print panel (`Ctrl+P` / `Ctrl+Shift+P`, `src/print-panel.ts`): full score or one part (`parts.rs`), staff size and paper, with the number of pages

@@ -208,7 +208,7 @@ keystroke-composer/
 
 ## Title, Composer and Staves
 
-`Ctrl+I`, or its button next to the mixer, opens the score setup panel. `Enter` or `Esc` closes it and keeps what you typed.
+`Ctrl+I`, or **Edit > Score Setup**, opens the score setup panel. `Enter` or `Esc` closes it and keeps what you typed.
 
 - **Add staff** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away; choose its instrument in the mixer.
 - The arrows, or `Alt+Up` / `Alt+Down` in a name, move a staff. The cross removes it with its notes, and undo brings it back.
@@ -289,7 +289,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Sound
 
-Notes sound as you enter them, and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not.
+Notes sound as you enter them, and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M`, or **View > Mixer**, opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **View** is lit while a staff is on mute or solo.
 
 To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 
