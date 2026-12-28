@@ -24,6 +24,15 @@
       <div class="kc-drag-region" data-tauri-drag-region></div>
 
       <div class="kc-win-controls">
+        <button id="btn-theme" class="kc-win-btn" type="button" title="Toggle light/dark mode" aria-label="Toggle theme">
+          <svg id="icon-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <circle cx="8" cy="8" r="3" />
+            <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
+          </svg>
+          <svg id="icon-moon" class="hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+            <path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z" />
+          </svg>
+        </button>
         <button id="win-min" class="kc-win-btn" type="button" title="Minimize" aria-label="Minimize window">
           <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2">
             <path d="M2 6h8" />
@@ -123,19 +132,6 @@
           </svg>
         </button>
       </div>
-
-      <span class="kc-divider" aria-hidden="true"></span>
-
-      <!-- Theme Toggle (Light / Dark) -->
-      <button id="btn-theme" class="kc-btn kc-btn-icon" type="button" title="Toggle light/dark mode" aria-label="Toggle theme">
-        <svg id="icon-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-          <circle cx="8" cy="8" r="3" />
-          <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
-        </svg>
-        <svg id="icon-moon" class="hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-          <path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z" />
-        </svg>
-      </button>
     </nav>
 
     <!-- Score setup panel, run by src/score-setup.ts -->
