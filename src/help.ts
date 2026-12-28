@@ -72,7 +72,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
   {
     title: "Playing",
     keys: [
-      ["F5 / Shift+F5", "Play from the start, from the cursor"],
+      ["F5 / Shift+F5", "Play from the cursor, from the start"],
       ["Esc", "Stop"],
       ["F6 / Shift+F6", "Mute, solo the staff"],
       ["Ctrl+M", "Mixer"],
