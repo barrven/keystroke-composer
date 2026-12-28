@@ -38,7 +38,9 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Score setup panel (`Ctrl+I`, `score_setup.rs`, `src/score-setup.ts`): title, composer, and adding, removing, moving and naming staves
   - Fermatas (`U`, `fermatas.rs`) and D.C., D.S., Fine, segno and coda (`D`, `jumps.rs`, `src/jumps.ts`): entered, drawn, printed, played, imported, exported and saved
   - Up to three voices on one staff (`voices.rs`): `Ctrl+1`–`3` or the toolbar, with stems apart; selected, pasted, played, printed, imported and saved
+  - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
 - **Subtasks / Backlog:**
+  - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
   - [ ] **Map imported NoteWorthy beams** to `BeamMode`; they become automatic
   - [ ] **Model gaps that imports lose** — two rhythms in one chord (could become voices now), repeats played more than twice without endings, fermatas with a set length, breath marks, stem directions (full list: `Loss` in `nwc/convert.rs`)
@@ -105,6 +107,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-28 | **Plain eighths beam across two beats; everything else by beat** | Groups of four in 4/4, 2/4 and 2/2, all six in 3/4, and still threes in 6/8. A 16th, triplet or dotted eighth in the same two beats makes both follow the beat, so the beats stay readable. |
 | 2026-12-28 | **Notes, rests and barlines go in after the highlighted item, and the cursor stays on what was entered** | `Backspace` therefore deletes the highlighted item and steps back, so typing and correcting work the same in the middle as at the end. To get before the first note, go `Left` to the signatures. In voices that share a staff, a highlighted rest still gives way to the note. Pasting still goes before the highlighted item. |
 | 2026-12-28 | **A highlighted barline shows no ghost note** | It is selected by itself. The toolbar still shows the pitch. |
+| 2026-12-28 | **`.`, `Ctrl+.` and `/` change the highlighted note; the other entry keys stay for the next note** | On a barline or after the last item they are for the next note as well. In voices that share a staff, a rest that the next note would replace gets no dot. |
 | 2026-12-28 | **Feedback is posted by the web view, with a key set at build time** | The barrven.com API allows calls from any origin, so no HTTP library is needed in Rust. The key (`KEYSTROKE_COMPOSER_FEEDBACK_KEY`) only identifies the app, but stays out of the public repo. |
 | 2026-12-28 | **`F5` plays from the cursor, `Shift+F5` and the toolbar button from the beginning** | Swapped from the spec at the user's request: hearing the passage being worked on is the common case. |
 

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::hairpins::ROOM_UNDER_NOTES;
 use crate::layout::{head_center, DrawPrimitive, STAFF_GAP, STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{Staff, StaffItem};
+use crate::slurs::{self, is_slurred};
 use crate::voices::groups;
 
 /// One syllable under a note.
@@ -125,6 +126,7 @@ fn room_above(staff: &Staff) -> f32 {
         (any(|i| matches!(i, StaffItem::Ending(_))), 30.0),
         (any(|i| *i == StaffItem::Fermata), 22.0),
         (any(|i| matches!(i, StaffItem::Flow(_))), 34.0),
+        (any(is_slurred), slurs::ROOM),
     ];
     let marks: f32 = marks.iter().filter(|(there, _)| *there).map(|(_, height)| height).sum();
     ROOM_ABOVE.max(notes + 14.0 + marks)
@@ -142,7 +144,8 @@ fn first_baseline(staff: &Staff) -> f32 {
     let under_staff = if staff.items.iter().any(marks) { 50.0 } else { 34.0 };
     let dynamic = |item: &StaffItem| matches!(item, StaffItem::Dynamic(_));
     let under_notes = if staff.items.iter().any(dynamic) { ROOM_UNDER_NOTES } else { 0.0 };
-    (bottom + under_staff).max(notes + 26.0 + under_notes)
+    let slurs = if staff.items.iter().any(is_slurred) { slurs::ROOM } else { 0.0 };
+    (bottom + under_staff).max(notes + 26.0 + under_notes + slurs)
 }
 
 /// Draws the syllables of the notes in `range`, with hyphens between the parts of a word and a

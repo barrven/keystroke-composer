@@ -1,5 +1,6 @@
 //! Changing all selected notes at once: transposing them, and giving them a duration or
-//! articulations with the keys that otherwise choose those for the next note.
+//! articulations with the keys that otherwise choose those for the next note. The keys for dots and
+//! slurs also change the highlighted note when nothing is selected.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -8,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editor::{EditorCommand, EditorState};
 use crate::mixer::plays_drums;
+use crate::slurs::is_slurred;
 use crate::model::{
     key_signature_accidentals, midi_for_step, Accidental, Articulations, ClefType, Duration,
     DurationBase, NoteEvent, Score, Staff, StaffItem,
@@ -38,22 +40,38 @@ impl EditorState {
                 | EditorCommand::ToggleStaccato
                 | EditorCommand::ToggleAccent
                 | EditorCommand::ToggleTenuto
+                | EditorCommand::ToggleSlur
         );
-        applies && self.selection.as_ref().is_some_and(|s| !s.is_empty())
+        if self.selection.as_ref().is_some_and(|s| !s.is_empty()) {
+            return applies;
+        }
+        let item = || self.highlighted_item().map(|i| &self.score.staves[self.cursor.staff_index].items[i]);
+        match cmd {
+            EditorCommand::ToggleDot | EditorCommand::ToggleDoubleDot => item().is_some(),
+            EditorCommand::ToggleSlur => item().is_some_and(|i| !i.notes().is_empty()),
+            _ => false,
+        }
     }
 
     /// Runs a command for which `changes_selected_notes` holds. Items only change in place, so
     /// the selection stays, ready for the next change.
     pub(crate) fn change_selected_notes(&mut self, cmd: &EditorCommand) {
-        let Some(selection) = &self.selection else { return };
-        let staves = 0..self.score.staves.len();
-        let ranges: Ranges = staves.filter_map(|s| Some((s, selection.on_staff(s)?))).collect();
+        let selection = self.selection.as_ref().filter(|s| !s.is_empty());
+        let ranges: Ranges = match (selection, self.highlighted_item()) {
+            (Some(selection), _) => {
+                let staves = 0..self.score.staves.len();
+                staves.filter_map(|s| Some((s, selection.on_staff(s)?))).collect()
+            }
+            (None, Some(item)) => vec![(self.cursor.staff_index, item..item + 1)],
+            (None, None) => return,
+        };
         let mut score = self.score.clone();
         let done = match *cmd {
             EditorCommand::Transpose { by } => transpose(&mut score, &ranges, by),
             EditorCommand::ToggleStaccato => toggle_mark(&mut score, &ranges, |a| &mut a.staccato),
             EditorCommand::ToggleAccent => toggle_mark(&mut score, &ranges, |a| &mut a.accent),
             EditorCommand::ToggleTenuto => toggle_mark(&mut score, &ranges, |a| &mut a.tenuto),
+            EditorCommand::ToggleSlur => toggle_slurs(&mut score, &ranges),
             _ => set_durations(&mut score, &ranges, cmd),
         };
         match done {
@@ -99,6 +117,29 @@ fn toggle_mark(
     }
     let on = !marks.iter().all(|m| **m);
     marks.iter_mut().for_each(|m| **m = on);
+    Ok(())
+}
+
+/// Puts one slur over the selected notes of each staff, or takes it away when it is there. A note
+/// on its own is slurred to the next one.
+fn toggle_slurs(score: &mut Score, ranges: &Ranges) -> Result<(), &'static str> {
+    let notes_in = |(staff, range): &(usize, Range<usize>)| -> Vec<(usize, usize)> {
+        let items = &score.staves[*staff].items;
+        range.clone().filter(|&i| !items[i].notes().is_empty()).map(|i| (*staff, i)).collect()
+    };
+    let staves: Vec<_> = ranges.iter().map(notes_in).collect();
+    // Each note is slurred to the next, so the last one stays as it is.
+    let mut starts: Vec<_> = staves.iter().flat_map(|notes| notes.split_last().map_or(&[][..], |(_, n)| n)).collect();
+    if starts.is_empty() {
+        starts = staves.iter().flatten().collect();
+    }
+    if starts.is_empty() {
+        return Err("There are no notes in the selection");
+    }
+    let on = !starts.iter().all(|&&(staff, i)| is_slurred(&score.staves[staff].items[i]));
+    for &(staff, i) in starts {
+        notes_mut(&mut score.staves[staff].items[i]).iter_mut().for_each(|n| n.slur = on);
+    }
     Ok(())
 }
 
@@ -372,7 +413,7 @@ fn shifted(pitches: &[Pitch], semitones: i32, interval: i32) -> Vec<Pitch> {
 mod tests {
     use super::*;
     use crate::mixer::with_instrument;
-    use crate::model::{pitch_name, BarlineType};
+    use crate::model::{pitch_name, BarlineType, Voice};
     use crate::playback::build_timeline;
     use crate::selection::Extent;
     use Interval::{Semitones, Steps};
@@ -589,6 +630,104 @@ mod tests {
         ed.apply(EditorCommand::ClearSelection);
         ed.apply(EditorCommand::SetDurationBase { base: Half });
         assert_eq!(ed.entry.duration.base, Half);
+    }
+
+    fn slurs(ed: &EditorState) -> Vec<bool> {
+        ed.score.staves[0].items[3..].iter().map(is_slurred).collect()
+    }
+
+    #[test]
+    fn dots_go_on_the_highlighted_note() {
+        let mut ed = editor(0, vec![n("C4"), chord("C4 E4"), StaffItem::Rest(Duration::default()), BAR]);
+        let entry = ed.entry;
+        let dots = |ed: &EditorState, item: usize| match &ed.score.staves[0].items[3 + item] {
+            StaffItem::Rest(d) => vec![d.dots],
+            item => item.notes().iter().map(|n| n.duration.dots).collect(),
+        };
+        ed.apply(EditorCommand::JumpStaffStart);
+        ed.apply(EditorCommand::ToggleDot);
+        assert_eq!((dots(&ed, 0), dots(&ed, 1)), (vec![1], vec![0, 0]));
+        ed.apply(EditorCommand::ToggleDoubleDot);
+        assert_eq!(dots(&ed, 0), [2]);
+        ed.apply(EditorCommand::MoveRight);
+        ed.apply(EditorCommand::ToggleDot);
+        assert_eq!(dots(&ed, 1), [1, 1]);
+        ed.apply(EditorCommand::ToggleDot);
+        assert_eq!(dots(&ed, 1), [0, 0]);
+        ed.apply(EditorCommand::MoveRight);
+        ed.apply(EditorCommand::ToggleDot);
+        assert_eq!(dots(&ed, 2), [1]);
+        assert_eq!(ed.entry, entry);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(dots(&ed, 2), [0]);
+
+        // On a barline or after the last item, they are for the next note.
+        for command in [EditorCommand::MoveRight, EditorCommand::JumpStaffEnd] {
+            let before = (ed.score.clone(), ed.entry.duration.dots);
+            ed.apply(command);
+            ed.apply(EditorCommand::ToggleDot);
+            assert!(ed.score == before.0 && ed.entry.duration.dots != before.1);
+        }
+    }
+
+    #[test]
+    fn a_rest_that_gives_way_to_a_note_gets_no_dot() {
+        let mut ed = editor(0, vec![n("C5"), n("C5"), n("C5"), n("C5"), BAR]);
+        ed.apply(EditorCommand::JumpStaffStart);
+        ed.apply(EditorCommand::SelectVoice { voice: Voice::Bottom });
+        ed.apply(EditorCommand::InsertRest);
+        ed.apply(EditorCommand::JumpStaffStart);
+        let staff = ed.cursor.staff_index;
+        assert!(matches!(ed.score.staves[staff].items[ed.cursor.item_index], StaffItem::Rest(_)));
+        let score = ed.score.clone();
+        ed.apply(EditorCommand::ToggleDot);
+        assert_eq!((&ed.score, ed.entry.duration.dots), (&score, 1));
+    }
+
+    #[test]
+    fn a_slur_goes_from_the_highlighted_note_to_the_next() {
+        let mut ed = editor(0, vec![n("C4"), chord("D4 F4"), BAR, n("E4")]);
+        ed.apply(EditorCommand::JumpStaffStart);
+        ed.apply(EditorCommand::MoveRight);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert_eq!(slurs(&ed), [false, true, false, false]);
+        assert!(ed.score.staves[0].items[4].notes().iter().all(|n| n.slur) && !ed.entry.slur);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert_eq!(slurs(&ed), [false; 4]);
+        // Not from a barline
+        ed.apply(EditorCommand::MoveRight);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert!(ed.entry.slur && slurs(&ed) == [false; 4]);
+    }
+
+    #[test]
+    fn a_slur_covers_the_selected_notes() {
+        let mut ed = editor(0, vec![n("C4"), n("D4"), BAR, n("E4"), n("F4"), n("G4")]);
+        select(&mut ed, 0, 5);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert_eq!(slurs(&ed), [true, true, false, true, false, false]);
+        assert!(ed.status().has_selection);
+        // Part of it can be taken away.
+        select(&mut ed, 0, 2);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert_eq!(slurs(&ed), [false, true, false, true, false, false]);
+        // One selected note works like the highlighted one.
+        select(&mut ed, 4, 1);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert_eq!(slurs(&ed), [false, true, false, true, true, false]);
+        select(&mut ed, 2, 1);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert!(ed.status().notice.is_some());
+    }
+
+    #[test]
+    fn every_selected_staff_gets_a_slur_of_its_own() {
+        let mut ed = editor(0, vec![n("C4"), n("D4"), n("E4")]);
+        ed.score.staves[1].items.push(n("C4"));
+        ed.apply(EditorCommand::SelectAll);
+        ed.apply(EditorCommand::ToggleSlur);
+        assert_eq!(slurs(&ed), [true, true, false]);
+        assert!(!ed.score.staves[1].items.iter().any(is_slurred)); // nothing to slur it to
     }
 
     #[test]

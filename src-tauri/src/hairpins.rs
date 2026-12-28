@@ -10,6 +10,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::item_ticks;
+use crate::fermatas::arc_extent;
 use crate::layout::{DrawPrimitive, STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{DynamicMarking, StaffItem};
 use crate::playback::{duration_ticks, dynamic_velocity};
@@ -464,6 +465,9 @@ pub(crate) fn note_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option
                 Some('\u{E0A0}'..='\u{E0FF}' | '\u{E260}'..='\u{E26F}' | '\u{E4A0}'..='\u{E4BF}')
             );
             (of_note && inside(*x, *x)).then_some(y + STEP_Y)
+        }
+        DrawPrimitive::ArcCurve { x1: a, y1, cy, x2: b, y2, .. } => {
+            arc_extent((*a, *y1), *cy, (*b, *y2), x1, x2).map(|(_, bottom)| bottom)
         }
         _ => None,
     }

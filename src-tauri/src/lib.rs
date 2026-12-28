@@ -25,6 +25,7 @@ pub mod selected_notes;
 pub mod score_setup;
 pub mod selection;
 pub mod signatures;
+pub mod slurs;
 pub mod soundfont;
 pub mod spacing;
 pub mod voices;
