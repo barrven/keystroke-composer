@@ -101,6 +101,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-24 | **D.C., D.S., Fine and coda marks on any staff hold for all staves** | Staves that jump at different times would come apart. Bars and beats are compared, as for endings. The NoteWorthy export writes them on every staff, because it needs that. |
 | 2026-12-24 | **After a D.C. or D.S., no repeats, and the last ending** | The usual reading in print. An imported ending marked `D` wins over the last one. Tempo and dynamics go back to those written at the place it leads to. |
 | 2026-12-24 | **A fermata doubles its note, by up to two beats** | Slows the last beat of the note for all staves through `TempoCurve`, so MIDI files hold it too. |
+| 2026-12-28 | **Notes, rests and barlines go in after the highlighted item, and the cursor stays on what was entered** | `Backspace` therefore deletes the highlighted item and steps back, so typing and correcting work the same in the middle as at the end. To get before the first note, go `Left` to the signatures. In voices that share a staff, a highlighted rest still gives way to the note. Pasting still goes before the highlighted item. |
+| 2026-12-28 | **A highlighted barline shows no ghost note** | It is selected by itself. The toolbar still shows the pitch. |
 
 ## Learnings / Gotchas
 

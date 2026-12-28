@@ -95,7 +95,12 @@ pub(crate) fn sync_signs(
             items.push(sign.clone());
         }
         if cursor.as_ref().is_some_and(|c| **c <= index) && at_cursor.is_none() {
-            at_cursor = Some(items.len());
+            // On a sign, it stays there.
+            let from = cursor.as_ref().map_or(index, |c| **c);
+            let signs = voice[from..index].iter().filter(|i| is_shared_sign(i)).count();
+            let at = items.len().saturating_sub(signs);
+            let still_there = items[at..].iter().all(is_shared_sign);
+            at_cursor = Some(if still_there { at } else { items.len() });
         }
         let mut item = item.clone();
         let shift = old_clef.center_diatonic_step() - new_clef.center_diatonic_step();
@@ -550,6 +555,45 @@ mod tests {
     }
 
     #[test]
+    fn entering_in_the_middle_of_a_voice_goes_on_after_what_was_entered() {
+        use EditorCommand::*;
+        let mut ed = EditorState::new();
+        run(&mut ed, &[base(DurationBase::Whole), InsertNote, InsertBarline, InsertNote]);
+        // The first bar of the lower voice is filled with a rest.
+        run(&mut ed, &[select(Voice::Bottom), JumpStaffStart, base(DurationBase::Quarter)]);
+        run(&mut ed, &[InsertNote, InsertRest, InsertNote, InsertRest]);
+        let kinds = |ed: &EditorState| -> String {
+            let items = ed.score.staves[1].items[3..].iter();
+            items.map(|i| match i {
+                StaffItem::Note(_) => 'n',
+                StaffItem::Rest(_) => 'r',
+                StaffItem::Barline(_) => '|',
+                _ => '?',
+            }).collect()
+        };
+        assert_eq!(kinds(&ed), "nrnr|");
+        // A rest just entered isn't replaced, also when undo or backspace leads back to it.
+        run(&mut ed, &[InsertNote]);
+        assert_eq!(kinds(&ed), "nrnrn|");
+        run(&mut ed, &[Undo, InsertNote, DeleteBefore, InsertNote]);
+        assert_eq!(kinds(&ed), "nrnrn|");
+        // The barline that is there is passed, and the next note starts the bar after it.
+        run(&mut ed, &[InsertBarline, InsertNote]);
+        assert_eq!(kinds(&ed), "nrnrn|n");
+
+        // Back to the start, past the signatures shared with the top voice
+        run(&mut ed, &[JumpStaffStart, DeleteBefore, InsertRest]);
+        assert_eq!(kinds(&ed), "rnrn|n");
+        run(&mut ed, &[JumpStaffStart]);
+        for at in [2, 1, 0] {
+            run(&mut ed, &[MoveLeft]);
+            assert_eq!(ed.cursor.item_index, at);
+        }
+        run(&mut ed, &[InsertNote]);
+        assert_eq!(kinds(&ed), "nnrn|n");
+    }
+
+    #[test]
     fn signatures_and_barlines_are_shared() {
         use crate::signatures::SignatureChange;
         use EditorCommand::*;
@@ -577,7 +621,7 @@ mod tests {
         // Deleting backwards passes over signs that the other voice shows.
         run(&mut ed, &[set(SignatureChange::Key(3)), select(Voice::Bottom)]);
         let first_of_bar = ed.score.staves[1].items.iter().position(|i| *i == barline).unwrap() + 2;
-        ed.cursor.item_index = first_of_bar;
+        ed.cursor.item_index = first_of_bar - 1;
         run(&mut ed, &[DeleteBefore]);
         assert!(!ed.score.staves[1].items.contains(&barline));
     }
