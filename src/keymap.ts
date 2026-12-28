@@ -112,7 +112,7 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "F1":
       return { kind: "shortcuts" };
     case "F5":
-      return { kind: "play", fromCursor: e.shiftKey };
+      return { kind: "play", fromCursor: !e.shiftKey };
     case "F6":
       return { kind: e.shiftKey ? "solo" : "mute" };
     case "Escape":
