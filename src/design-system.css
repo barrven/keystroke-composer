@@ -835,11 +835,11 @@ button.kc-readout:focus-visible {
 }
 .kc-menu {
   min-width: 210px;
-  height: max-content; /* WebKit would stretch it to the bottom of the window */
   padding: 5px;
 }
 .kc-menu:popover-open {
   gap: 0;
+  align-content: start; /* WebKit would spread the items down to the bottom of the window */
   justify-items: stretch;
 }
 .kc-menu-item {
