@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
-use crate::dynamics::{draw_dynamics, dynamic_width};
+use crate::dynamics::draw_dynamics;
 use crate::fermatas::draw_fermatas;
 use crate::hairpins;
 use crate::jumps::draw_marks;
@@ -232,13 +232,12 @@ pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> 
         .collect()
 }
 
-/// Center of the notehead, rest or dynamic drawn for an item at `x`; `None` is the trailing slot.
+/// Center of the notehead or rest drawn for an item at `x`; `None` is the trailing slot.
 pub(crate) fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
     match item {
         Some(item) if item.is_grace() => {
             x + grace_head_offset(item) + NOTEHEAD_HALF_WIDTH * GRACE_SCALE
         }
-        Some(StaffItem::Dynamic(marking)) => x + dynamic_width(*marking) * 0.5,
         _ => x + 16.0,
     }
 }
@@ -250,9 +249,10 @@ pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
         Some(StaffItem::Clef(_)) => 32.0,
         Some(StaffItem::KeySignature(fifths)) => f32::from(fifths.unsigned_abs()) * 11.0,
         Some(StaffItem::TimeSignature { .. }) => 20.0,
-        Some(StaffItem::Dynamic(marking)) => dynamic_width(*marking),
         Some(StaffItem::Text(text)) => text.chars().count() as f32 * 6.5,
-        Some(StaffItem::Tempo(_) | StaffItem::Ending(_) | StaffItem::Fermata) => 0.0,
+        Some(
+            StaffItem::Tempo(_) | StaffItem::Ending(_) | StaffItem::Dynamic(_) | StaffItem::Fermata,
+        ) => 0.0,
         Some(StaffItem::Flow(_)) => 14.0,
         Some(StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)) | None => {
             let center = head_center(item, x);

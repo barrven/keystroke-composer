@@ -1,13 +1,19 @@
 //! `ppp` to `fff`: entering them, and drawing them level with the wedges next to them.
+//!
+//! A dynamic is an item before the note or rest it is under, in the same bar. It takes no place of
+//! its own, so the cursor steps over it, and it goes with that note.
 
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::hairpins::{is_level, is_played, layout_hairpins, note_bottom, HairpinShape, NOTE_GAP};
-use crate::layout::{DrawPrimitive, SMUF_EM};
+use crate::hairpins::{
+    before_starts, hairpins, is_level, is_played, layout_hairpins, note_bottom, HairpinShape,
+    LEAST_WIDTH, NOTE_GAP,
+};
+use crate::layout::{head_center, DrawPrimitive, SMUF_EM};
 use crate::model::{DynamicMarking, StaffItem};
-use crate::selection::music_start;
+use crate::selection::opening_end;
 
 /// The dynamics behind one key. Pressing it again goes on to the next one, and after the last
 /// one takes the dynamic away.
@@ -31,14 +37,17 @@ impl DynamicKey {
     }
 }
 
-/// Puts a dynamic at the cursor, or changes or removes the one that is there. Returns what to
-/// tell the user, if anything.
+/// Puts a dynamic under the note or rest at the cursor, or under the next one when there is none,
+/// or changes or removes the one that is there. Returns what to tell the user, if anything.
 pub fn press(items: &mut Vec<StaffItem>, cursor: &mut usize, key: DynamicKey) -> Option<String> {
     let markings = key.markings();
-    let at = (*cursor).clamp(music_start(items).min(items.len()), items.len());
-    let Some(index) = level_at(items, at) else {
-        items.insert(at, StaffItem::Dynamic(markings[0]));
-        *cursor = at + 1;
+    let from = (*cursor).max(opening_end(items)).min(items.len());
+    let owner = (from..items.len()).find(|&i| is_played(&items[i])).unwrap_or(items.len());
+    let Some(index) = levels_of(items, owner).next() else {
+        items.insert(owner, StaffItem::Dynamic(markings[0]));
+        if *cursor >= owner {
+            *cursor += 1;
+        }
         return None;
     };
     let current = markings.iter().position(|m| items[index] == StaffItem::Dynamic(*m));
@@ -57,11 +66,75 @@ pub fn press(items: &mut Vec<StaffItem>, cursor: &mut usize, key: DynamicKey) ->
     }
 }
 
-/// The dynamic between the notes, rests or barlines around `at`.
-fn level_at(items: &[StaffItem], at: usize) -> Option<usize> {
-    let stops = |i: &usize| is_played(&items[*i]) || matches!(items[*i], StaffItem::Barline(_));
-    let before = (0..at).rev().take_while(|i| !stops(i)).find(|&i| is_level(&items[i]));
-    before.or_else(|| (at..items.len()).take_while(|i| !stops(i)).find(|&i| is_level(&items[i])))
+/// The dynamics under the note or rest at `owner`, or under the trailing slot, last one first.
+fn levels_of(items: &[StaffItem], owner: usize) -> impl Iterator<Item = usize> + '_ {
+    let stops = |i: &usize| is_played(&items[*i]) || is_barline(&items[*i]);
+    (0..owner).rev().take_while(move |i| !stops(i)).filter(|&i| is_level(&items[i]))
+}
+
+/// The note, rest or trailing slot that the dynamic at `index` is under. `None` when it stands
+/// before a barline, as imported ones can.
+fn owner(items: &[StaffItem], index: usize) -> Option<usize> {
+    let next = (index + 1..items.len()).find(|&i| is_played(&items[i]) || is_barline(&items[i]));
+    match next {
+        Some(i) if is_barline(&items[i]) => None,
+        _ => Some(next.unwrap_or(items.len())),
+    }
+}
+
+fn is_barline(item: &StaffItem) -> bool {
+    matches!(item, StaffItem::Barline(_))
+}
+
+/// Takes away the dynamics under the note or rest at `index`, which is about to be deleted.
+/// Returns its new index.
+pub(crate) fn remove_levels_of(items: &mut Vec<StaffItem>, index: usize) -> usize {
+    if !items.get(index).is_some_and(is_played) {
+        return index;
+    }
+    let levels: Vec<usize> = levels_of(items, index).collect();
+    for &level in &levels {
+        items.remove(level);
+    }
+    index - levels.len()
+}
+
+/// Moves a place where something is about to be inserted from right before a note to before its
+/// dynamic, which stays with that note.
+pub(crate) fn before_level(items: &[StaffItem], at: usize) -> usize {
+    if at >= items.len() {
+        return at;
+    }
+    let run = before_starts(items, at);
+    (run..at).find(|&i| is_level(&items[i])).unwrap_or(at)
+}
+
+/// The room that the dynamics under a note need.
+pub(crate) struct LevelRoom {
+    /// The note, rest or trailing slot they are under.
+    pub owner: usize,
+    pub width: f32,
+    /// Least distance to the dynamic before, with room for a wedge between them.
+    pub gap: f32,
+}
+
+/// The room for all dynamics of a staff, from left to right.
+pub(crate) fn level_rooms(items: &[StaffItem]) -> Vec<LevelRoom> {
+    let mut rooms: Vec<LevelRoom> = Vec::new();
+    let hairpins = hairpins(items);
+    for (i, item) in items.iter().enumerate() {
+        let StaffItem::Dynamic(marking) = item else { continue };
+        let (Some((_, width)), Some(owner)) = (glyph(*marking), owner(items, i)) else { continue };
+        if let Some(room) = rooms.last_mut().filter(|r| r.owner == owner) {
+            room.width += 2.0 * (width + LEVEL_GAP);
+            continue;
+        }
+        let since = rooms.last().map_or(0, |r| r.owner);
+        let wedge = hairpins.iter().any(|h| since <= h.items.start && h.items.end <= owner);
+        let gap = if wedge { AFTER_LEVEL + LEAST_WIDTH + BEFORE_LEVEL } else { LEVEL_GAP };
+        rooms.push(LevelRoom { owner, width, gap });
+    }
+    rooms
 }
 
 /// SMuFL glyph of a dynamic and the width it needs in the widest of the music fonts. `None` for
@@ -80,14 +153,14 @@ fn glyph(marking: DynamicMarking) -> Option<(&'static str, f32)> {
     }
 }
 
-pub(crate) fn dynamic_width(marking: DynamicMarking) -> f32 {
-    glyph(marking).map_or(0.0, |(_, width)| width)
-}
-
 /// From the middle of a line of dynamics and wedges to the baseline of the letters.
 const BASELINE: f32 = 3.0;
 /// Half the height of the letters.
 const HALF_HEIGHT: f32 = 9.0;
+/// Clear space between two dynamics, and between a dynamic and a wedge after or before it.
+const LEVEL_GAP: f32 = 4.0;
+const AFTER_LEVEL: f32 = 5.0;
+const BEFORE_LEVEL: f32 = 6.0;
 
 enum Shape {
     Level(&'static str),
@@ -114,16 +187,36 @@ pub(crate) fn draw_dynamics(
     xs: &[f32],
     staff_bottom: f32,
 ) {
-    let mut pieces: Vec<Piece> = layout_hairpins(items, &range, xs)
-        .into_iter()
-        .map(|(items, shape)| Piece { items, x1: shape.x1, x2: shape.x2, y: 0.0, shape: Shape::Hairpin(shape) })
-        .collect();
-    for i in range {
+    let mut levels: Vec<Piece> = Vec::new();
+    for i in range.clone().rev() {
         let StaffItem::Dynamic(marking) = items[i] else { continue };
-        if let Some((text, width)) = glyph(marking) {
-            pieces.push(Piece { items: i..i + 1, x1: xs[i], x2: xs[i] + width, y: 0.0, shape: Shape::Level(text) });
-        }
+        let Some((text, width)) = glyph(marking) else { continue };
+        let center = match owner(items, i) {
+            Some(owner) => head_center(items.get(owner), xs[owner]),
+            None => xs[i],
+        };
+        // A second one under the same note goes to the left of the first.
+        let end = levels.last().map_or(f32::MAX, |next| next.x1 - LEVEL_GAP);
+        let x2 = (center + width * 0.5).min(end);
+        levels.push(Piece { items: i..i + 1, x1: x2 - width, x2, y: 0.0, shape: Shape::Level(text) });
     }
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (covered, mut shape) in layout_hairpins(items, &range, xs) {
+        let before = levels.iter().find(|l| owner(items, l.items.start) == Some(covered.start));
+        let after = levels.iter().rev().find(|l| l.items.start >= covered.end);
+        if let Some(level) = before {
+            shape.x1 = shape.x1.max(level.x2 + AFTER_LEVEL);
+        }
+        if let Some(wedge) = pieces.last() {
+            shape.x1 = shape.x1.max(wedge.x2 + LEVEL_GAP);
+        }
+        if let Some(level) = after {
+            shape.x2 = shape.x2.min(level.x1 - BEFORE_LEVEL);
+        }
+        shape.x2 = shape.x2.max(shape.x1 + LEAST_WIDTH);
+        pieces.push(Piece { items: covered, x1: shape.x1, x2: shape.x2, y: 0.0, shape: Shape::Hairpin(shape) });
+    }
+    pieces.append(&mut levels);
     pieces.sort_by_key(|p| p.items.start);
 
     for piece in &mut pieces {
@@ -164,7 +257,9 @@ mod tests {
     use crate::editor::{EditorCommand, EditorState};
     use crate::hairpins::HairpinKind;
     use crate::layout::build_layout;
-    use crate::model::{BarlineType, ClefType, Duration, NoteEvent};
+    use crate::model::{BarlineType, ClefType, Duration, DurationBase, NoteEvent};
+    use crate::selection::Extent;
+    use crate::spacing::system_item_xs;
     use DynamicKey::{Forte, MezzoForte, MezzoPiano, Piano};
 
     fn note() -> StaffItem {
@@ -187,7 +282,7 @@ mod tests {
             let mut cursor = 1;
             for step in steps {
                 assert_eq!(press(&mut items, &mut cursor, key), None);
-                // The cursor stays on its note.
+                // The cursor stays on its note, which the dynamic is under.
                 assert_eq!((&items, cursor), (&vec![note(), level(step), note()], 2));
             }
             assert!(press(&mut items, &mut cursor, key).is_some());
@@ -196,12 +291,13 @@ mod tests {
     }
 
     #[test]
-    fn another_key_replaces_the_dynamic_wherever_the_cursor_is_at_it() {
-        for mut cursor in [1, 2] {
-            let mut items = vec![note(), level(DynamicMarking::Ff), note()];
-            press(&mut items, &mut cursor, Piano);
-            assert_eq!(items, [note(), level(DynamicMarking::P), note()]);
-        }
+    fn another_key_replaces_the_dynamic_of_that_note() {
+        let mut items = vec![note(), level(DynamicMarking::Ff), note()];
+        press(&mut items, &mut 2, Piano);
+        assert_eq!(items, [note(), level(DynamicMarking::P), note()]);
+        // The note before it gets one of its own.
+        press(&mut items, &mut 0, Forte);
+        assert_eq!(items[..3], [level(DynamicMarking::F), note(), level(DynamicMarking::P)]);
         // One before the barline belongs to the bar before.
         let bar = StaffItem::Barline(BarlineType::Single);
         let mut items = vec![note(), level(DynamicMarking::F), bar.clone(), note()];
@@ -209,13 +305,113 @@ mod tests {
         assert_eq!(items[1..], [level(DynamicMarking::F), bar, level(DynamicMarking::P), note()]);
     }
 
+    /// Four quarter notes with the cursor on the third.
+    fn on_third_note() -> (EditorState, usize) {
+        let mut ed = EditorState::new();
+        let first = ed.score.staves[0].items.len();
+        for _ in 0..4 {
+            ed.apply(EditorCommand::InsertNote);
+        }
+        ed.cursor.item_index = first + 2;
+        (ed, first)
+    }
+
+    fn note_xs(ed: &EditorState) -> Vec<f32> {
+        let xs = system_item_xs(&ed.score.staves, 0.0).remove(0);
+        let items = ed.score.staves[0].items.iter().zip(xs);
+        items.filter(|(i, _)| is_played(i)).map(|(i, x)| head_center(Some(i), x)).collect()
+    }
+
+    #[test]
+    fn a_dynamic_is_centered_under_its_note_and_moves_no_notes() {
+        let (mut ed, _) = on_third_note();
+        let before = note_xs(&ed);
+        for key in [Piano, Forte, MezzoForte] {
+            ed.apply(EditorCommand::PressDynamic { key });
+            assert_eq!(note_xs(&ed), before);
+        }
+        let offset = crate::layout::first_item_x(&ed.score);
+        let mf = build_layout(&ed).primitives.into_iter().find_map(|p| match p {
+            DrawPrimitive::Text { x, text, .. } if text == "\u{E52D}" => Some(x),
+            _ => None,
+        });
+        assert!((mf.unwrap() - offset - before[2]).abs() < 0.01);
+    }
+
+    #[test]
+    fn neighbors_only_move_apart_when_their_dynamics_would_touch() {
+        let items = |wedge: bool| {
+            let short = StaffItem::Note(NoteEvent {
+                duration: Duration { base: DurationBase::Sixteenth, ..Default::default() },
+                ..Default::default()
+            });
+            let mut items = vec![level(DynamicMarking::Ppp), short.clone(), level(DynamicMarking::Fff), short];
+            if wedge {
+                items.insert(1, StaffItem::Dynamic(DynamicMarking::CrescendoStart));
+            }
+            items
+        };
+        for wedge in [false, true] {
+            let mut ed = EditorState::new();
+            ed.score.staves[0].items.extend(items(wedge));
+            let xs = note_xs(&ed);
+            let least = if wedge { LEAST_WIDTH + 11.0 } else { LEVEL_GAP };
+            assert!(xs[1] - xs[0] >= (46.0 + 39.0) * 0.5 + least - 0.01);
+        }
+    }
+
+    #[test]
+    fn the_cursor_steps_over_a_dynamic_and_it_goes_with_its_note() {
+        let (mut ed, first) = on_third_note();
+        ed.apply(EditorCommand::PressDynamic { key: Piano });
+        assert_eq!(ed.cursor.item_index, first + 3);
+        ed.apply(EditorCommand::MoveLeft);
+        assert_eq!(ed.cursor.item_index, first + 1);
+
+        // A note entered before it doesn't take the dynamic over.
+        ed.apply(EditorCommand::InsertNote);
+        let p = level(DynamicMarking::P);
+        assert_eq!(ed.score.staves[0].items[first + 3], p);
+        ed.apply(EditorCommand::MoveRight);
+        assert_eq!(ed.cursor.item_index, first + 4);
+        ed.apply(EditorCommand::DeleteAt);
+        assert_eq!(ed.score.staves[0].items[first..].len(), 4);
+        assert!(!ed.score.staves[0].items.contains(&p));
+        assert_eq!(ed.cursor.item_index, first + 3); // on the note after it
+        ed.apply(EditorCommand::Undo);
+        ed.apply(EditorCommand::DeleteBefore);
+        assert!(!ed.score.staves[0].items.contains(&p));
+        assert_eq!(ed.cursor.item_index, first + 2);
+    }
+
+    #[test]
+    fn the_first_note_of_a_bar_keeps_its_dynamic_when_one_is_entered_before_it() {
+        let mut ed = EditorState::new();
+        let first = ed.score.staves[0].items.len();
+        ed.apply(EditorCommand::PressDynamic { key: Forte });
+        ed.apply(EditorCommand::InsertNote);
+        ed.cursor.item_index = first - 1; // the time signature
+        ed.apply(EditorCommand::InsertNote);
+        assert_eq!(ed.score.staves[0].items[first + 1], level(DynamicMarking::F));
+        assert!(is_played(&ed.score.staves[0].items[first]));
+    }
+
+    #[test]
+    fn with_a_selection_the_first_selected_note_gets_the_dynamic() {
+        let (mut ed, first) = on_third_note();
+        ed.apply(EditorCommand::Extend { to: Extent::Right });
+        ed.apply(EditorCommand::PressDynamic { key: Piano });
+        assert_eq!(ed.score.staves[0].items[first + 2], level(DynamicMarking::P));
+        ed.apply(EditorCommand::PressDynamic { key: Piano });
+        assert_eq!(ed.score.staves[0].items[first + 2], level(DynamicMarking::Pp));
+    }
+
     #[test]
     fn a_dynamic_never_goes_before_the_first_clef() {
         let mut items = vec![StaffItem::Clef(ClefType::Treble), note()];
         let mut cursor = 0;
         press(&mut items, &mut cursor, Forte);
-        assert_eq!(items[1], level(DynamicMarking::F));
-        assert_eq!(cursor, 2);
+        assert_eq!((&items[1], cursor), (&level(DynamicMarking::F), 0));
     }
 
     /// Baselines of the dynamics and middles of the wedges, after entering `p`, a crescendo over
@@ -248,7 +444,7 @@ mod tests {
         let (levels, wedges) = heights(2);
         assert_eq!((levels.len(), wedges.len()), (2, 2));
         let (low_levels, low_wedges) = heights(-9);
-        assert!(low_levels[0] > levels[0] + 20.0);
+        assert!(low_levels[0] > levels[0] + 10.0);
         for (levels, wedges) in [(levels, wedges), (low_levels, low_wedges)] {
             assert_eq!(levels[0], levels[1]);
             assert!(wedges.iter().all(|y| (y + BASELINE - levels[0]).abs() < 0.01));

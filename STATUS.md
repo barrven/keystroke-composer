@@ -90,6 +90,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-23 | **A hairpin without an end mark runs to the next dynamic, hairpin or the end of the staff** | It grows while notes are entered, and one key can start, end, reopen and remove it. |
 | 2026-12-23 | **A hairpin that leads to no dynamic changes the level by two steps, and it stays there** | One step (13 velocity) is hard to hear. |
 | 2026-12-23 | **`P` and `F` step through their dynamics, then remove them; `Shift` gives `mp` and `mf`** | All eight are one to three presses away without a panel, and a wrong one is fixed with the same key. |
+| 2026-12-28 | **A dynamic is under its note and takes no place of its own** | It is an item before the note, in the same bar, that the cursor steps over. It is deleted, copied and cut with that note, and notes entered or pasted before the note don't take it over. |
 | 2026-12-23 | **Pasting inserts, like all entry, and staves are matched by bar and beat** | Consistent with the item stream. A staff too short for a paste on several staves gets rests, so the parts stay together. |
 | 2026-12-23 | **Opened scores start with the cursor at the beginning** | The view follows the cursor, so starting at the end would open a score on its last bar. |
 | 2026-12-23 | **NoteWorthy and MIDI are exports, not save formats** | Neither holds everything in a score, so the score keeps its own file and its unsaved changes. |
@@ -113,7 +114,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
 - **A fermata is an item right after its note, rest or barline.** Find it with `fermata_on`, and the start of a bar with `signatures::bar_start`, or new items end up between a barline and its fermata.
 - **`score.staves` has an entry per voice, not per staff.** Use `voices::groups` for staves as drawn, and send marks meant for the whole staff to the first voice, or `voices::sync` takes them out again.
-- **Hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
+- **Dynamics, hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.
