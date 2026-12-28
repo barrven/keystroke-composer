@@ -1,16 +1,24 @@
 import type { SignatureKind } from "./signatures";
-import type { EditorCommand, Extent, Interval } from "./types";
+import type { EditorCommand, Extent, Interval, MusicFontId } from "./types";
+
+export type MenuName = "file" | "edit" | "view" | "help";
 
 export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
-  | { kind: "fileMenu" }
+  | { kind: "menu"; which: MenuName }
   | { kind: "new" }
   | { kind: "save"; as: boolean }
   | { kind: "open" }
   | { kind: "print" }
   | { kind: "exportPdf" }
+  | { kind: "exit" }
   | { kind: "export" }
   | { kind: "settings" }
+  | { kind: "theme" }
+  | { kind: "barWarnings" }
+  | { kind: "font"; font: MusicFontId }
+  | { kind: "shortcuts" }
+  | { kind: "about" }
   | { kind: "setup" }
   | { kind: "mixer" }
   | { kind: "mute" }
@@ -21,6 +29,8 @@ export type KeyAction =
   | { kind: "transpose" }
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
+
+const MENU_KEYS: Record<string, MenuName> = { f: "file", e: "edit", v: "view", h: "help" };
 
 /** With Shift, the keys that move the cursor select what it passes. */
 function move(e: KeyboardEvent, plain: EditorCommand, to: Extent): KeyAction {
@@ -93,11 +103,14 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     }
   }
 
-  if (e.altKey && e.key.toLowerCase() === "f") return { kind: "fileMenu" };
+  const menu = e.altKey && MENU_KEYS[e.key.toLowerCase()];
+  if (menu) return { kind: "menu", which: menu };
   if (e.altKey && e.key === "ArrowUp") return transpose({ Semitones: 1 });
   if (e.altKey && e.key === "ArrowDown") return transpose({ Semitones: -1 });
 
   switch (e.key) {
+    case "F1":
+      return { kind: "shortcuts" };
     case "F5":
       return { kind: "play", fromCursor: e.shiftKey };
     case "F6":
