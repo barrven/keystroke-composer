@@ -26,7 +26,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
       ["Shift+Tab", "Change the barline"],
       ["Backspace / Delete", "Delete before or at the cursor"],
       ["1 – 6", "Whole note to 32nd, 6 again for a 64th"],
-      [". / Ctrl+.", "Dotted, double-dotted"],
+      [". / Ctrl+.", "Dotted, double-dotted (highlighted or next note)"],
       ["T", "Triplet"],
       ["G", "Grace notes"],
       ["7 8 9 0", "Sharp, flat, natural, double"],
@@ -35,7 +35,8 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
   {
     title: "Marks",
     keys: [
-      ["; and /", "Tie, slur"],
+      [";", "Tie the next note"],
+      ["/", "Slur the highlighted or selected notes"],
       ["' > _", "Staccato, accent, tenuto"],
       ["P / F", "Soft, loud. Again for softer, louder"],
       ["Shift+P / Shift+F", "mp, mf"],

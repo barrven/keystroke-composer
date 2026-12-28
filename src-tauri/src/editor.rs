@@ -777,6 +777,17 @@ impl EditorState {
         }
     }
 
+    /// The note, chord or rest under the cursor. Not the trailing slot, and not a rest that the
+    /// next note is going to replace.
+    pub(crate) fn highlighted_item(&self) -> Option<usize> {
+        let at = self.cursor.item_index;
+        match self.score.staves[self.cursor.staff_index].items.get(at)? {
+            StaffItem::Note(_) | StaffItem::Chord(_) => Some(at),
+            StaffItem::Rest(_) => (self.entry_index(None) != at).then_some(at),
+            _ => None,
+        }
+    }
+
     /// The last selected item on the staff with the cursor.
     fn last_selected(&self) -> Option<usize> {
         let selection = self.selection.as_ref().filter(|s| !s.is_empty())?;

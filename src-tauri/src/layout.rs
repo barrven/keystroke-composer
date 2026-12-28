@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ use crate::model::{
 use crate::playback::{Timeline, TrackStep};
 use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
+use crate::slurs::{draw_slurs, NoteInk};
 use crate::voices::{group, groups, placements, shares_staff, Placement};
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
@@ -571,6 +573,9 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
         let range = item_ranges[staff_idx].clone();
         let beams = layout_beams(staff, range.clone(), &notehead_xs, placed, center_y);
 
+        // What is drawn of each note, for the slurs to keep clear of
+        let mut note_inks: HashMap<usize, NoteInk> = HashMap::new();
+
         // Draw staff items
         for (item_idx, item) in staff.items.iter().enumerate().take(range.end).skip(range.start) {
             let x = xs[item_idx];
@@ -647,7 +652,10 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 StaffItem::Note(_) | StaffItem::Chord(_) => {
                     let stem = beams.stems.get(&item_idx).copied();
                     let center = head_center(Some(item), x);
+                    let before = primitives.len();
                     draw_note_stack(&mut primitives, center, center_y, item.notes(), stem, placed[item_idx]);
+                    let center = center + placed[item_idx].head_dx;
+                    note_inks.insert(item_idx, NoteInk::of(&primitives[before..], center));
                 }
                 StaffItem::Rest(dur) => {
                     let Placement { filler, rest_steps, head_dx, .. } = placed[item_idx];
@@ -731,6 +739,8 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
             let y = label.y + if label.up { -5.0 } else { 13.0 };
             draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
         }
+        let edges = (left, xs[range.end].min(right));
+        draw_slurs(&mut primitives, &staff.items, range.clone(), &note_inks, placed, edges);
         // Clear of the notes of every voice, so not before all are drawn
         if !shares_staff(&score.staves, staff_idx + 1) {
             for voice in group(&score.staves, staff_idx) {
@@ -1023,8 +1033,8 @@ fn draw_note_stack(
             });
         }
 
-        // Tie / slur curve
-        if note.tie || note.slur {
+        // Tie. Slurs go over several notes; see `slurs.rs`.
+        if note.tie {
             let dir = if marks_below { 1.0 } else { -1.0 };
             out.push(DrawPrimitive::ArcCurve {
                 x1: cx + 5.0 * scale,
@@ -1033,7 +1043,7 @@ fn draw_note_stack(
                 cy: cy + dir * 18.0 * scale,
                 x2: cx + 37.0 * scale,
                 y2: cy + dir * 7.0 * scale,
-                color: if note.tie { "ink" } else { "muted" }.to_string(),
+                color: "ink".to_string(),
                 width: 1.5,
             });
         }
