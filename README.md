@@ -12,11 +12,75 @@ AI agent instructions (cross-LLM): [AGENTS.md](AGENTS.md)
 - Mouse-free, linear stream-based keyboard entry around a persistent staff cursor
 - Strict separation of **data**, **layout**, **rendering**, and **audio**
 
-## Prerequisites
+## Development Setup
 
-- [Rust](https://www.rust-lang.org/) (stable, tested with 1.99+)
-- [Node.js](https://nodejs.org/) 20+ and `npm`
-- Tauri v2 platform prerequisites (on Windows: WebView2 Runtime, MSVC C++ Build Tools)
+Run all commands from the repository root unless a step says otherwise.
+
+### 1. Install the tools
+
+You need [Git](https://git-scm.com/downloads), [Node.js](https://nodejs.org/) 20 or newer (it includes `npm`), and stable [Rust](https://www.rust-lang.org/tools/install) (tested with 1.99 and newer). Then add what Tauri needs on your system:
+
+- **Windows:** [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload, and Rust's default MSVC toolchain. The app also needs the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/), which Windows 11 and up-to-date Windows 10 already have.
+- **macOS:** the Xcode Command Line Tools, installed with `xcode-select --install`. The app has not been built or run on a Mac yet, and printing and PDF export are not expected to work there.
+- **Linux (Debian or Ubuntu):**
+
+  ```sh
+  sudo apt update
+  sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+    libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev
+  ```
+
+For other systems, see the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Open a new terminal after installing, then check that `node --version` and `cargo --version` both work.
+
+### 2. Get the code and its dependencies
+
+```sh
+git clone https://github.com/barrven/keystroke-composer.git
+cd keystroke-composer
+npm install
+```
+
+Cargo downloads the Rust dependencies by itself the first time you run or build the app.
+
+### 3. Run the development version
+
+```sh
+npm run tauri dev
+```
+
+This opens the app in its own window. The first start takes several minutes while Rust compiles; later ones are much faster. Changes in `src/` show up right away. Changes in `src-tauri/` rebuild and restart the app, which loses unsaved scores. Press `Ctrl+C` in the terminal to stop.
+
+### 4. Build the app
+
+```sh
+npm run tauri build
+```
+
+This makes an optimized app for the system you run it on, so build on Windows for Windows and on a Mac for macOS. The results are in `src-tauri/target/release/`:
+
+| System | App | Installers, in `bundle/` |
+| :--- | :--- | :--- |
+| Windows | `keystroke-composer.exe` | `nsis/*-setup.exe` and `msi/*.msi` |
+| macOS | `bundle/macos/Keystroke Composer.app` | `dmg/*.dmg` |
+| Linux | `keystroke-composer` | `deb/*.deb`, `rpm/*.rpm` and `appimage/*.AppImage` |
+
+To build only the app, without installers, use `npm run tauri build -- --no-bundle`.
+
+### Tests and checks
+
+```sh
+npm run typecheck   # TypeScript types
+npm run build       # Frontend only
+
+cd src-tauri
+cargo test          # Rust unit tests
+```
+
+### If something goes wrong
+
+- **Port 1420 is already in use:** another development version is still running. Close it and try again.
+- **Windows, building the `.msi` fails:** turn on **VBSCRIPT** under Settings > System > Optional features.
+- **Windows, `link.exe` fails or the wrong one is used:** another `link.exe`, such as the one from MSYS2, comes before Microsoft's on your `PATH`. Run the commands from the **x64 Native Tools Command Prompt for VS**.
 
 ## Repository Layout
 
@@ -85,27 +149,6 @@ keystroke-composer/
         ├── document.rs          # Opens and saves files, picking the format by extension
         ├── musicxml/            # MusicXML reading and writing (default save format)
         └── ksc.rs               # Older .ksc format (versioned UTF-8 JSON)
-```
-
-## Development Commands
-
-```powershell
-# Run Rust core unit tests
-cd src-tauri
-cargo test
-
-# Install frontend dependencies
-npm install
-
-# Type-check & build frontend
-npm run typecheck
-npm run build
-
-# Run full desktop app in dev mode (Tauri v2)
-npm run tauri dev
-
-# Build release binary
-npm run tauri build
 ```
 
 ## Keyboard Quick Reference
