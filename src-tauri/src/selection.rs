@@ -770,9 +770,8 @@ mod tests {
             grow(&mut ed, &[Extent::BarRight]);
             run(&mut ed, &[key.clone()]);
             assert_eq!(music(&ed, 0), [note(4, Whole)]);
-            // Entering goes on where the selection was, or after the note that is highlighted.
-            let after = if key == EditorCommand::DeleteBefore { 2 } else { 3 };
-            assert_eq!(ed.cursor.item_index, after);
+            // Backspace goes on where the selection was; Delete highlights what comes after it.
+            assert_eq!((ed.cursor.item_index, ed.gap), (3, key == EditorCommand::DeleteBefore));
         }
         let mut ed = two_bars();
         grow(&mut ed, &[Extent::Right]);

@@ -390,7 +390,8 @@ mod tests {
         let first = ed.score.staves[0].items.len();
         ed.apply(EditorCommand::PressDynamic { key: Forte });
         ed.apply(EditorCommand::InsertNote);
-        ed.cursor.item_index = first - 1; // the time signature
+        ed.apply(EditorCommand::JumpStaffStart);
+        ed.apply(EditorCommand::MoveLeft); // the empty space before it
         ed.apply(EditorCommand::InsertNote);
         assert_eq!(ed.score.staves[0].items[first + 1], level(DynamicMarking::F));
         assert!(is_played(&ed.score.staves[0].items[first]));
