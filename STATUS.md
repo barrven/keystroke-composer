@@ -43,7 +43,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
   - Zoom from 25% to 400% (`src/zoom.ts`): `Ctrl` with the wheel, pinch, `Ctrl++` / `Ctrl+-` / `Ctrl+0` or the View menu. The level is kept between sessions, on the computer and not in the score
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
-  - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in **View > Theme** and the settings panel
+  - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in the title bar, **View > Theme** and the settings panel
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
@@ -124,7 +124,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-29 | **Chords with two rhythms become voices** | The shorter part stays in its voice and the longer one is held in another, up to three in all. The rest of that voice is `StaffItem::Space`: time without a printed rest, drawn as a ghost for the voice with the cursor. A fourth voice doesn't fit, so those chords are still shortened and reported. |
 | 2026-12-29 | **Imported stems and beams are only kept where the app would do it differently** | `keep_unusual_stems` and `match_beams` leave the others on automatic, so they follow later edits. |
 | 2026-12-29 | **A line break is an item after a barline on the top staff** | It is for printing the full score; single parts break their own lines. Manual note spacing from NoteWorthy is left out, as the app spaces notes itself. |
-| 2026-12-29 | **The title bar button goes between the last light and the last dark theme used** | One click still turns light into dark with more than two themes. Picking one by name is in the View menu and the settings. System means Light or Dark, and the button leaves it. |
+| 2026-12-29 | **The title bar button is a drop-down of all themes** | At the user's request, in place of the switch between light and dark. It is a menu of `menu-bar.ts` that the arrow keys don't reach from the others. |
 
 ## Learnings / Gotchas
 
