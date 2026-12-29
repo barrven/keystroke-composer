@@ -519,10 +519,10 @@ body {
 }
 
 .kc-paper {
-  /* Centered when it fits; full width and scrollable from its left edge when it doesn't. */
+  /* page.ts gives it the size of the score. Scrollable from its left edge when it doesn't fit. */
   position: relative;
   flex-shrink: 0;
-  margin-inline: auto;
+  min-width: 100%;
   border-radius: var(--kc-radius-lg);
   border: 1px solid var(--kc-border);
   background: var(--kc-bg-paper);
@@ -531,9 +531,17 @@ body {
   transition: background var(--kc-dur-med) var(--kc-ease), border-color var(--kc-dur-med) var(--kc-ease);
 }
 
+/* Covers only the part of the page that shows; page.ts moves it along. */
 #score-canvas {
+  position: absolute;
   display: block;
   outline: none;
+}
+
+/* Placed in the coordinates of the score, at any zoom. */
+.kc-lyric-input,
+.kc-name-input {
+  zoom: var(--kc-zoom, 1);
 }
 
 /* The lyrics button, and the keys shown at the bottom while typing. */

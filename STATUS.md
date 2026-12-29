@@ -41,6 +41,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Fermatas (`U`, `fermatas.rs`) and D.C., D.S., Fine, segno and coda (`D`, `jumps.rs`, `src/jumps.ts`): entered, drawn, printed, played, imported, exported and saved
   - Up to three voices on one staff (`voices.rs`): `Ctrl+1`–`3` or the toolbar, with stems apart; selected, pasted, played, printed, imported and saved
   - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
+  - Zoom from 25% to 400% (`src/zoom.ts`): `Ctrl` with the wheel, pinch, `Ctrl++` / `Ctrl+-` / `Ctrl+0` or the View menu. The level is kept between sessions, on the computer and not in the score
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -118,12 +119,15 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-28 | **`F5` plays from the cursor, `Shift+F5` and the toolbar button from the beginning** | Swapped from the spec at the user's request: hearing the passage being worked on is the common case. |
 | 2026-12-28 | **The staves always fill the window; the notes keep their spacing** | The client sends the room it has (`set_view_width`) and Rust lays the page out at least that wide. Longer music still makes the page wider and scrolls. Print is not affected. |
 | 2026-12-29 | **A click on the title or a staff's name leaves the cursor where it is** | Renaming something shouldn't lose the place in the music. Dragging from there still selects. |
+| 2026-12-29 | **Zoom is in the client; Rust only gets a wider or narrower page to fill** | Scene coordinates stay the same at every size. What the mouse points at stays in place, or the cursor when zooming by keyboard. |
+| 2026-12-29 | **The canvas covers only what shows, plus half a window on each side** | Zoomed in, a long score would need a canvas wider than browsers allow (65,535 pixels), which stays blank. |
 | 2026-12-29 | **Chords with two rhythms become voices** | The shorter part stays in its voice and the longer one is held in another, up to three in all. The rest of that voice is `StaffItem::Space`: time without a printed rest, drawn as a ghost for the voice with the cursor. A fourth voice doesn't fit, so those chords are still shortened and reported. |
 | 2026-12-29 | **Imported stems and beams are only kept where the app would do it differently** | `keep_unusual_stems` and `match_beams` leave the others on automatic, so they follow later edits. |
 | 2026-12-29 | **A line break is an item after a barline on the top staff** | It is for printing the full score; single parts break their own lines. Manual note spacing from NoteWorthy is left out, as the app spaces notes itself. |
 
 ## Learnings / Gotchas
 
+- **Never take the canvas's own position for the page's:** the canvas moves along while scrolling. Go through `src/page.ts` between window and score coordinates.
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
 - **A fermata is an item right after its note, rest or barline.** Find it with `fermata_on`, and the start of a bar with `signatures::bar_start`, or new items end up between a barline and its fermata.
 - **`score.staves` has an entry per voice, not per staff.** Use `voices::groups` for staves as drawn, and send marks meant for the whole staff to the first voice, or `voices::sync` takes them out again.

@@ -1,3 +1,4 @@
+import type { PageView } from "./page";
 import type {
   Accidental,
   ClefType,
@@ -199,12 +200,14 @@ export function resolveFont(role: string, size: number, musicFont: MusicFontId):
 
 /**
  * Stateless, DPR-aware HTML5 2D Canvas renderer for Rust-generated draw primitives.
+ * Draws only the part of the page in `view`: a canvas as wide as a long score would be too large.
  * Resolves semantic colors and SMuFL font metrics instantaneously on theme/font change.
  */
 export function renderScene(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
   scene: LayoutScene,
+  view: PageView,
   theme: ThemeMode,
   musicFont: MusicFontId,
   playheads: readonly Playhead[] = [],
@@ -212,22 +215,21 @@ export function renderScene(
 ): void {
   const palette = PALETTES[theme];
   const dpr = Math.max(1, window.devicePixelRatio || 1);
-  const width = scene.width;
-  const height = scene.height;
 
-  const targetW = Math.round(width * dpr);
-  const targetH = Math.round(height * dpr);
+  const targetW = Math.round(view.width * dpr);
+  const targetH = Math.round(view.height * dpr);
   if (canvas.width !== targetW || canvas.height !== targetH) {
     canvas.width = targetW;
     canvas.height = targetH;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
   }
+  canvas.style.width = `${view.width}px`;
+  canvas.style.height = `${view.height}px`;
 
   ctx.save();
-  ctx.scale(dpr, dpr);
   ctx.fillStyle = palette.paper;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.translate(-Math.round(view.left * dpr), -Math.round(view.top * dpr));
+  ctx.scale(dpr * view.zoom, dpr * view.zoom);
 
   for (const head of playheads) {
     drawRoundedRect(ctx, head.x - 13, head.y, 26, head.height, 6);

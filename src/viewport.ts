@@ -1,3 +1,4 @@
+import type { ScorePage } from "./page";
 import type { EditorFrame } from "./types";
 
 /** Scrolls the stage so that the cursor stays in view on scores larger than the window. */
@@ -14,7 +15,7 @@ export interface CursorView {
   follow(hold: boolean): void;
 }
 
-export function createCursorView(stage: HTMLElement, canvas: HTMLCanvasElement): CursorView {
+export function createCursorView(stage: HTMLElement, page: ScorePage): CursorView {
   let frame: EditorFrame | null = null;
   let place = "";
   let moved = false;
@@ -36,18 +37,19 @@ export function createCursorView(stage: HTMLElement, canvas: HTMLCanvasElement):
 
     const cursor = frame.scene.cursor;
     const view = stage.getBoundingClientRect();
-    const page = canvas.getBoundingClientRect();
+    const at = page.toWindow(cursor.x, cursor.y);
+    const height = cursor.height * page.zoom();
     const room = Math.min(SIDE_ROOM, stage.clientWidth / 4);
-    const x = page.left - view.left + cursor.x;
-    const top = page.top - view.top + cursor.y;
+    const x = at.x - view.left;
+    const top = at.y - view.top;
 
     // Sideways, leave most of the view for the direction the cursor is going in.
     let left = 0;
     if (x > stage.clientWidth - room) left = x - stage.clientWidth * 0.4;
     else if (x < room) left = x - stage.clientWidth * 0.6;
     let down = 0;
-    if (top < 0 || cursor.height > stage.clientHeight) down = top;
-    else down = Math.max(0, top + cursor.height - stage.clientHeight);
+    if (top < 0 || height > stage.clientHeight) down = top;
+    else down = Math.max(0, top + height - stage.clientHeight);
 
     const before = [stage.scrollLeft, stage.scrollTop];
     const maxLeft = stage.scrollWidth - stage.clientWidth;
