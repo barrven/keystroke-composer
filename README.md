@@ -117,6 +117,7 @@ keystroke-composer/
 │   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
 │   ├── themes.ts                # Color themes, and which one is in use
 │   ├── help.ts                  # Keyboard shortcut list and About
+│   ├── hints.ts                 # Shortcuts at the bottom of the window, by context
 │   ├── settings.ts              # Settings window: sound, note entry, new scores, autosave
 │   ├── feedback.ts              # Send Feedback page, posts to barrven.com
 │   ├── export.ts                # Export panel, opened from the File menu
@@ -164,6 +165,7 @@ keystroke-composer/
         ├── soundfont.rs         # Built-in instruments, unpacked as a score needs them
         ├── mixer.rs             # Synthesizer channel per staff, mute and solo
         ├── caret.rs             # Where the cursor stands between notes, and what a click means
+        ├── context.rs           # What the keys act on, for the shortcuts at the bottom
         ├── chord_notes.rs       # Picking, moving and deleting one note of a chord
         ├── gm.rs                # General MIDI instrument names
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
@@ -177,6 +179,8 @@ keystroke-composer/
 ```
 
 ## Keyboard Quick Reference
+
+The bar at the bottom of the window names what the keys act on, such as **Entering notes**, **Chord** or **Barline**, and shows the keys for that. Keys that have just come up are lit for a moment. `F5`, `Ctrl+Z` and `F1` (all shortcuts) stay on the right.
 
 | Key | Action |
 | :--- | :--- |

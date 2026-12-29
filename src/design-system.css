@@ -733,21 +733,7 @@ body {
   }
 }
 
-/* The lyrics button, and the keys shown at the bottom while typing. */
-.kc-lyric-keys {
-  display: none;
-  align-items: center;
-  gap: var(--kc-space-3);
-}
-.kc-lyric-keys strong {
-  white-space: nowrap;
-}
-.typing-lyrics > :not(#lyric-keys) {
-  display: none;
-}
-.typing-lyrics > #lyric-keys {
-  display: flex;
-}
+/* The lyrics button while typing. */
 #btn-lyrics[aria-pressed="true"] {
   background: var(--kc-accent-soft);
   border-color: var(--kc-accent-border);
@@ -784,7 +770,7 @@ body {
   field-sizing: content;
 }
 
-/* ---------- Quiet Bottom Status Bar ---------- */
+/* ---------- Shortcuts at the Bottom ---------- */
 .kc-statusbar {
   height: var(--kc-statusbar-h);
   padding: 0 var(--kc-space-4);
@@ -798,13 +784,79 @@ body {
   user-select: none;
   flex-shrink: 0;
   overflow: hidden;
+  transition: border-color var(--kc-dur-med);
+}
+/* The keys act on something else than the next note. */
+.kc-statusbar.special {
+  border-top-color: var(--kc-accent);
+}
+
+.kc-hint-context {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--kc-border-strong);
+  border-radius: var(--kc-radius-pill);
+  color: var(--kc-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.special > .kc-hint-context {
+  border-color: var(--kc-accent);
+  background: var(--kc-accent);
+  color: var(--kc-bg-paper);
+}
+
+/* Hints without room wrap to a second line, which is cut off, so none shows only in part. */
+.kc-hint-keys {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px var(--kc-space-1);
+  overflow: hidden;
+}
+
+.kc-hint-always {
+  flex-shrink: 0;
+  display: flex;
+  gap: var(--kc-space-1);
+  padding-left: var(--kc-space-2);
+  border-left: 1px solid var(--kc-border-strong);
+}
+
+/* In a small window, the room goes to the keys that change. */
+@media (max-width: 1000px) {
+  .kc-hint-always > :nth-child(2) {
+    display: none;
+  }
 }
 
 .kc-shortcut {
+  height: 22px;
+  padding: 0 4px;
+  border-radius: var(--kc-radius-xs);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
+}
+/* It has just come up. */
+.kc-shortcut.new {
+  animation: kc-hint-new 1.8s ease-out;
+}
+@keyframes kc-hint-new {
+  0%,
+  55% {
+    background: var(--kc-accent-soft);
+    box-shadow: inset 0 0 0 1px var(--kc-accent-border);
+    color: var(--kc-accent-text);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kc-shortcut.new {
+    animation-timing-function: step-end;
+  }
 }
 
 .kc-kbd {

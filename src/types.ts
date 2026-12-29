@@ -89,6 +89,24 @@ export type FlowMark =
   | "DalSegnoAlFine"
   | "DalSegnoAlCoda";
 
+/** What the keys act on; see `context.rs`. */
+export type InputContext =
+  | "Entry"
+  | "AfterNote"
+  | "AfterBarline"
+  | "Barline"
+  | "Clef"
+  | "Key"
+  | "Time"
+  | "Tempo"
+  | "OtherSign"
+  | "Note"
+  | "Chord"
+  | "Rest"
+  | "PickedNote"
+  | "GhostNote"
+  | "Selection";
+
 export type EditorCommand =
   | { action: "MoveUp" }
   | { action: "MoveDown" }
@@ -342,6 +360,7 @@ export interface StatusSnapshot {
   /** Something the user should know about the last command. */
   notice: string | null;
   has_selection: boolean;
+  context: InputContext;
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;
