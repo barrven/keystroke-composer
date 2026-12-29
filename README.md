@@ -119,7 +119,7 @@ keystroke-composer/
 │   ├── feedback.ts              # Send Feedback page, posts to barrven.com
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
-│   ├── score-setup.ts           # Title, composer and staves panel
+│   ├── score-setup.ts           # Score setup window: title, composer, staves and their sounds
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── context-menu.ts          # Right-click menu of the score
 │   ├── transpose.ts             # Transpose dialog
@@ -143,7 +143,8 @@ keystroke-composer/
         ├── fermatas.rs          # Fermatas: entry, how long they hold, drawing
         ├── dynamics.rs          # ppp to fff: entry, and drawing them in line with the wedges
         ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and shape
-        ├── score_setup.rs       # Title, composer, and adding, removing and moving staves
+        ├── score_setup.rs       # Title, composer, and adding, moving, grouping and transposing staves
+        ├── staff_groups.rs      # Staves joined by a brace or bracket
         ├── selection.rs         # Selecting, copying, cutting and pasting
         ├── selected_notes.rs    # Transposing selected notes, and their durations, slurs and articulations
         ├── slurs.rs             # Which notes a slur covers, and drawing it
@@ -210,8 +211,8 @@ keystroke-composer/
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the cursor / from the beginning |
-| `Ctrl+I` | Score setup: title, composer, and adding, removing, moving and naming staves |
-| `Ctrl+M` | Mixer: instrument, mute and solo of each staff |
+| `Ctrl+I` | Score setup: title, composer, and every staff with its name, group, instrument, transposition, mute and solo |
+| `Ctrl+M` | The same window, on the instrument of the staff with the cursor |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
 | `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
@@ -224,12 +225,14 @@ keystroke-composer/
 
 ## Title, Composer and Staves
 
-`Ctrl+I`, or **File > Score Setup**, opens the score setup panel. `Enter` or `Esc` closes it and keeps what you typed.
+`Ctrl+I`, or **File > Score Setup**, opens the score setup window. `Enter` or `Esc` closes it and keeps what you typed.
 
 To change only the title or a staff's name, double-click it on the page. `Enter` keeps it, `Esc` leaves it as it was.
 
-- **Add staff** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away; choose its instrument in the mixer.
-- The arrows, or `Alt+Up` / `Alt+Down` in a name, move a staff. The cross removes it with its notes, and undo brings it back.
+- **Add** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away. **Piano (two staves)** adds a treble and a bass staff joined by a brace.
+- The link button groups a staff with the one above it. A group is joined by a brace or a bracket, with barlines through all its staves, or by a bracket with separate barlines for a choir. When you print parts, staves joined by a brace are one part.
+- **Transposition** is for instruments that sound higher or lower than written, such as a B♭ clarinet or a horn. It changes what you hear, not the notes on the page. While a staff has no notes yet, its key signature follows, so that it matches the other staves.
+- The arrows, or `Alt+Up` / `Alt+Down` in a name, move a staff. A group moves as a whole once the staff is at its edge. The cross removes it with its notes, and undo brings it back.
 - Tempo marks and endings hold for the whole score, so they stay when their staff is removed.
 
 ## Selecting, Copying and Pasting
@@ -310,7 +313,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Sound
 
-Notes sound as you enter them, and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M`, or **View > Mixer**, opens the mixer, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **View** is lit while a staff is on mute or solo.
+Notes sound as you enter them, and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the score setup window, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **File** is lit while a staff is on mute or solo.
 
 To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 

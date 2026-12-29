@@ -37,6 +37,7 @@ impl Score {
                     instrument: MidiPatch::default(),
                     transposition: 0,
                     voice: Voice::Top,
+                    joined: StaffJoin::Apart,
                     items: vec![
                         StaffItem::Clef(ClefType::Treble),
                         StaffItem::KeySignature(0),
@@ -55,6 +56,7 @@ impl Score {
                     },
                     transposition: 0,
                     voice: Voice::Top,
+                    joined: StaffJoin::Apart,
                     items: vec![
                         StaffItem::Clef(ClefType::Bass),
                         StaffItem::KeySignature(0),
@@ -132,7 +134,31 @@ pub struct Staff {
     /// Anything but `Top` shares the lines of the staff before it. See `voices.rs`.
     #[serde(default, skip_serializing_if = "Voice::is_top")]
     pub voice: Voice,
+    /// How this staff is joined to the one drawn above it. See `staff_groups.rs`.
+    #[serde(default, skip_serializing_if = "StaffJoin::is_apart")]
+    pub joined: StaffJoin,
     pub items: Vec<StaffItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StaffJoin {
+    /// Not at all.
+    #[default]
+    Apart,
+    Brace,
+    Bracket,
+    /// A bracket, with barlines that stop between the staves to leave room for words.
+    Choir,
+}
+
+impl StaffJoin {
+    fn is_apart(&self) -> bool {
+        *self == StaffJoin::Apart
+    }
+
+    pub fn shares_barlines(self) -> bool {
+        matches!(self, StaffJoin::Brace | StaffJoin::Bracket)
+    }
 }
 
 /// One of the voices on a staff, in the order they are kept.

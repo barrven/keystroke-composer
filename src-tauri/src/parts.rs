@@ -8,7 +8,7 @@ use crate::beaming::item_ticks;
 use crate::endings::endings_to_follow;
 use crate::hairpins::is_played;
 use crate::jumps::marks_missing;
-use crate::model::{Score, Staff, StaffItem};
+use crate::model::{Score, Staff, StaffItem, StaffJoin};
 use crate::voices::shares_staff;
 
 /// The staves one player reads from.
@@ -19,12 +19,23 @@ pub struct Part {
 }
 
 /// Every part of the score. Staves next to each other with the same name are one part, such as
-/// both hands of a piano. Voices stay with the staff they share.
+/// both hands of a piano, and so are staves joined by a brace. Voices stay with the staff they
+/// share.
 pub fn list_parts(score: &Score) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     for (index, staff) in score.staves.iter().enumerate() {
         let name = part_name(&staff.name);
+        let braced = staff.joined == StaffJoin::Brace;
         match parts.last_mut() {
+            Some(part) if index > 0 && braced => {
+                let known = part.name.split(", ").any(|n| n == name);
+                if is_unnamed(&part.name) {
+                    part.name = name.to_string();
+                } else if !known && !is_unnamed(name) {
+                    part.name = format!("{}, {name}", part.name);
+                }
+                part.staves.push(index);
+            }
             Some(part)
                 if shares_staff(&score.staves, index)
                     || part.name == name && !is_unnamed(name) =>
@@ -53,7 +64,7 @@ pub fn list_parts(score: &Score) -> Vec<Part> {
 
 /// The staff's name without the ` (staff 2)` and ` (voice 2)` that imports add to staves of one
 /// instrument.
-fn part_name(staff_name: &str) -> &str {
+pub(crate) fn part_name(staff_name: &str) -> &str {
     let mut name = staff_name.trim();
     for label in [" (voice ", " (staff "] {
         if let Some((rest, number)) = name.strip_suffix(')').and_then(|n| n.rsplit_once(label)) {
@@ -106,6 +117,9 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
     }
     for staff in &mut staves {
         staff.name.clear();
+    }
+    if let Some(first) = staves.first_mut() {
+        first.joined = StaffJoin::Apart; // the staff above may be in another part
     }
     Score {
         metadata: score.metadata.clone(),
@@ -176,6 +190,22 @@ mod tests {
         let staves: Vec<_> = names.iter().map(|n| (*n, Vec::new())).collect();
         let parts = list_parts(&score(&staves));
         parts.into_iter().map(|p| (p.name, p.staves)).collect()
+    }
+
+    #[test]
+    fn staves_joined_by_a_brace_are_one_part() {
+        let names = ["Flute", "Right", "Left", "Violin 1", "Violin 2"];
+        let mut score = score(&names.map(|n| (n, Vec::new())));
+        score.staves[2].joined = StaffJoin::Brace;
+        score.staves[4].joined = StaffJoin::Bracket;
+        let parts = list_parts(&score);
+        let found: Vec<_> = parts.iter().map(|p| (p.name.as_str(), &p.staves[..])).collect();
+        let expected: [(&str, &[usize]); 4] =
+            [("Flute", &[0]), ("Right, Left", &[1, 2]), ("Violin 1", &[3]), ("Violin 2", &[4])];
+        assert_eq!(found, expected);
+        let joins = |indices: &[usize]| crate::staff_groups::joins(&extract(&score, indices).staves);
+        assert_eq!(joins(&[1, 2]), [StaffJoin::Apart, StaffJoin::Brace]);
+        assert_eq!(joins(&[4]), [StaffJoin::Apart]);
     }
 
     #[test]

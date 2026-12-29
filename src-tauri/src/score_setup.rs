@@ -1,4 +1,5 @@
-//! The score's title and composer, and adding, removing, reordering and naming staves.
+//! The score's title and composer, and adding, removing, reordering, naming, grouping and
+//! transposing staves.
 //!
 //! Tempo marks, endings and marks such as D.C. are written on one staff but hold for all of them.
 //! When their staff goes away or is no longer the top one, they move to another staff.
@@ -14,11 +15,18 @@ use serde::{Deserialize, Serialize};
 use crate::editor::Cursor;
 use crate::endings;
 use crate::jumps;
-use crate::mixer::{with_instrument, DRUM_CHANNEL};
-use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, Voice};
+use crate::mixer::{with_instrument, Mixer, MixerStaff, DRUM_CHANNEL};
+use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, StaffJoin, Voice};
 use crate::selection::opening_end;
 use crate::signatures::{self, last_key, last_time, transposed_key};
+use crate::staff_groups;
 use crate::voices;
+
+/// How many ids one change may hand out.
+pub const MAX_NEW_STAVES: u32 = 2;
+
+/// Most semitones that a staff may sound away from what is written.
+const MAX_TRANSPOSITION: i8 = 48;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value")]
@@ -27,23 +35,38 @@ pub enum SetupChange {
     Composer(String),
     /// Adds an empty staff below the one with the cursor, and moves the cursor there.
     AddStaff(ClefType),
+    /// Adds two staves joined by a brace, below the group with the cursor.
+    AddPiano,
     RemoveStaff(usize),
-    /// Takes a staff out and puts it back as number `to` from the top.
-    MoveStaff { from: usize, to: usize },
+    /// One place up or down; see `staff_groups::moved`.
+    MoveStaff { staff: usize, up: bool },
     RenameStaff { staff: usize, name: String },
+    /// Joins a staff to the one above it, or parts them.
+    JoinStaff { staff: usize, joined: bool },
+    /// How the group of a staff is joined.
+    SetGroupStyle { staff: usize, style: StaffJoin },
+    /// How many semitones above the written notes the staff sounds.
+    SetTransposition { staff: usize, semitones: i8 },
 }
 
 impl SetupChange {
-    /// Whether staves come, go or change places, as opposed to changing only a text.
-    pub fn rearranges(&self) -> bool {
+    /// Whether staves come, go or change places.
+    fn rearranges(&self) -> bool {
         matches!(
             self,
-            SetupChange::AddStaff(_) | SetupChange::RemoveStaff(_) | SetupChange::MoveStaff { .. }
+            SetupChange::AddStaff(_)
+                | SetupChange::AddPiano
+                | SetupChange::RemoveStaff(_)
+                | SetupChange::MoveStaff { .. }
         )
+    }
+
+    pub fn changes_sound(&self) -> bool {
+        self.rearranges() || matches!(self, SetupChange::SetTransposition { .. })
     }
 }
 
-/// What the score setup panel shows.
+/// What the score setup window shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ScoreSetup {
     pub title: String,
@@ -55,16 +78,28 @@ pub struct ScoreSetup {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SetupStaff {
-    pub name: String,
+    #[serde(flatten)]
+    pub sound: MixerStaff,
+    /// Stays with the staff when it moves.
+    pub id: u32,
     pub clef: ClefType,
+    pub transposition: i8,
+    /// To the staff above.
+    pub joined: StaffJoin,
 }
 
 impl ScoreSetup {
-    pub fn of(score: &Score, cursor: &Cursor) -> Self {
+    pub fn of(score: &Score, cursor: &Cursor, ids: &[u32], mixer: &Mixer) -> Self {
         let groups = voices::groups(&score.staves);
-        let staves = groups.iter().map(|group| SetupStaff {
-            name: score.staves[group.start].name.clone(),
-            clef: opening_clef(&score.staves[group.start]),
+        let staves = mixer.staves(&score.staves).into_iter().map(|sound| {
+            let staff = &score.staves[sound.staff_index];
+            SetupStaff {
+                id: ids[sound.staff_index],
+                clef: opening_clef(staff),
+                transposition: staff.transposition,
+                joined: staff.joined,
+                sound,
+            }
         });
         Self {
             title: score.metadata.title.clone(),
@@ -84,7 +119,7 @@ fn opening_clef(staff: &Staff) -> ClefType {
 }
 
 /// Makes the change. Where staves are rearranged, `ids` is rearranged with them, and a new staff
-/// gets `new_id`. Returns something to tell the user.
+/// gets `new_id`, or the one after it. Returns something to tell the user.
 pub fn apply(
     score: &mut Score,
     cursor: &mut Cursor,
@@ -96,6 +131,7 @@ pub fn apply(
         lead_with_top_voice(score);
     }
     let mut groups = voices::groups(&score.staves);
+    let mut joins = staff_groups::joins(&score.staves);
     let count = groups.len();
     match change {
         SetupChange::Title(title) => score.metadata.title = title.trim().to_string(),
@@ -107,11 +143,50 @@ pub fn apply(
         SetupChange::AddStaff(clef) => {
             let beside = voices::group(&score.staves, cursor.staff_index);
             let at = beside.end;
-            let staff = new_staff(score, beside.start, clef);
-            *cursor = Cursor { staff_index: at, item_index: staff.items.len(), pos: 0 };
-            score.staves.insert(at, staff);
-            ids.insert(at, new_id);
-            renumber_tempo_changes(score, |i| Some(i + usize::from(i >= at)));
+            let mut staff = new_staff(score, beside.start, clef);
+            staff.name = unused_name(score, clef_name(clef));
+            // Between two joined staves, it is joined to them.
+            staff.joined = score.staves.get(at).map_or(StaffJoin::Apart, |below| below.joined);
+            insert_staff(score, ids, new_id, at, staff);
+            *cursor = Cursor { staff_index: at, item_index: score.staves[at].items.len(), pos: 0 };
+        }
+        SetupChange::AddPiano => {
+            let current = groups.iter().position(|g| g.contains(&cursor.staff_index))?;
+            let all = staff_groups::groups(&joins);
+            let last = all.iter().find(|g| g.contains(&current))?.end - 1;
+            let at = groups[last].end;
+            let mut upper = new_staff(score, groups[last].start, ClefType::Treble);
+            upper.name = unused_name(score, "Piano");
+            let mut lower = new_staff(score, groups[last].start, ClefType::Bass);
+            lower.name.clone_from(&upper.name);
+            lower.joined = StaffJoin::Brace;
+            insert_staff(score, ids, new_id, at, upper);
+            insert_staff(score, ids, new_id + 1, at + 1, lower);
+            *cursor = Cursor { staff_index: at, item_index: score.staves[at].items.len(), pos: 0 };
+        }
+        SetupChange::JoinStaff { staff, joined } => {
+            staff_groups::join(&mut joins, staff, joined);
+            staff_groups::set_joins(&mut score.staves, &joins);
+        }
+        SetupChange::SetGroupStyle { staff, style } => {
+            staff_groups::set_style(&mut joins, staff, style);
+            staff_groups::set_joins(&mut score.staves, &joins);
+        }
+        SetupChange::SetTransposition { staff, semitones } => {
+            let group = groups.get(staff)?.clone();
+            let first = group.start;
+            let from = score.staves[first].transposition;
+            let to = semitones.clamp(-MAX_TRANSPOSITION, MAX_TRANSPOSITION);
+            score.staves[first].transposition = to;
+            // Written notes stay as they are, and so does their key. Before there are any, the
+            // key follows, to match the other staves.
+            let empty = score.staves[group].iter().all(|s| s.items.iter().all(|i| i.notes().is_empty()));
+            for item in &mut score.staves[first].items {
+                if let (true, StaffItem::KeySignature(fifths)) = (empty, item) {
+                    *fifths = transposed_key(*fifths, from, to);
+                }
+            }
+            voices::sync(score, cursor);
         }
         SetupChange::RemoveStaff(index) => {
             if index >= count {
@@ -130,6 +205,8 @@ pub fn apply(
                 cursor.item_index = cursor.item_index.min(end);
             }
             rearrange(score, cursor, ids, &groups.into_iter().flatten().collect::<Vec<_>>());
+            let left: Vec<usize> = (0..count).filter(|&i| i != index).collect();
+            staff_groups::set_joins(&mut score.staves, &staff_groups::reordered(&joins, &left));
             for staff in &removed {
                 endings::adopt(score, cursor, staff);
                 jumps::adopt(score, cursor, staff);
@@ -140,16 +217,13 @@ pub fn apply(
                 name => format!("{name} removed. Undo brings it back"),
             });
         }
-        SetupChange::MoveStaff { from, to } => {
-            if from >= count || to >= count || from == to {
-                return None;
-            }
+        SetupChange::MoveStaff { staff, up } => {
+            let places = staff_groups::moved(&joins, staff, up)?;
             let old_top = groups[0].clone();
             let tempos = tempo_marks(score, old_top.clone());
-            let group = groups.remove(from);
-            groups.insert(to, group);
-            let order: Vec<usize> = groups.into_iter().flatten().collect();
+            let order: Vec<usize> = places.iter().flat_map(|&i| groups[i].clone()).collect();
             rearrange(score, cursor, ids, &order);
+            staff_groups::set_joins(&mut score.staves, &staff_groups::reordered(&joins, &places));
             if order[0] != 0 {
                 for staff in old_top {
                     let now = order.iter().position(|&i| i == staff).unwrap_or(staff);
@@ -193,7 +267,13 @@ fn renumber_tempo_changes(score: &mut Score, new_index: impl Fn(usize) -> Option
     });
 }
 
-/// An empty staff in the opening key and time of the staff `beside` it.
+fn insert_staff(score: &mut Score, ids: &mut Vec<u32>, id: u32, at: usize, staff: Staff) {
+    score.staves.insert(at, staff);
+    ids.insert(at, id);
+    renumber_tempo_changes(score, |i| Some(i + usize::from(i >= at)));
+}
+
+/// An empty staff without a name, in the opening key and time of the staff `beside` it.
 fn new_staff(score: &Score, beside: usize, clef: ClefType) -> Staff {
     let neighbor = &score.staves[beside];
     let opening = &neighbor.items[..opening_end(&neighbor.items)];
@@ -205,10 +285,11 @@ fn new_staff(score: &Score, beside: usize, clef: ClefType) -> Staff {
     let piano = MidiPatch { channel: free.unwrap_or(0), ..MidiPatch::default() };
     let drums = clef == ClefType::Percussion;
     Staff {
-        name: unused_name(score, clef),
+        name: String::new(),
         instrument: with_instrument(&piano, beside + 1, 0, drums),
         transposition: 0,
         voice: Voice::Top,
+        joined: StaffJoin::Apart,
         items: vec![
             StaffItem::Clef(clef),
             StaffItem::KeySignature(transposed_key(key, neighbor.transposition, 0)),
@@ -217,12 +298,15 @@ fn new_staff(score: &Score, beside: usize, clef: ClefType) -> Staff {
     }
 }
 
-/// The clef's name, with a number when there is a staff called that already.
-fn unused_name(score: &Score, clef: ClefType) -> String {
-    let base = match clef {
+fn clef_name(clef: ClefType) -> &'static str {
+    match clef {
         ClefType::Percussion => "Percussion",
         _ => clef.label(),
-    };
+    }
+}
+
+/// This name, with a number when there is a staff called that already.
+fn unused_name(score: &Score, base: &str) -> String {
     let taken = |name: &str| score.staves.iter().any(|s| s.name.eq_ignore_ascii_case(name));
     let numbered = (2..).map(|n| format!("{base} {n}"));
     let mut names = std::iter::once(base.to_string()).chain(numbered);
@@ -291,7 +375,12 @@ mod tests {
         edit(&mut ed, Title("Untitled Score".into()));
         edit(&mut ed, RenameStaff { staff: 0, name: "Treble ".into() });
         edit(&mut ed, RenameStaff { staff: 9, name: "Nobody".into() });
-        edit(&mut ed, MoveStaff { from: 0, to: 2 });
+        edit(&mut ed, MoveStaff { staff: 0, up: true });
+        edit(&mut ed, MoveStaff { staff: 2, up: false });
+        edit(&mut ed, JoinStaff { staff: 0, joined: true });
+        edit(&mut ed, JoinStaff { staff: 1, joined: false });
+        edit(&mut ed, SetGroupStyle { staff: 1, style: StaffJoin::Bracket });
+        edit(&mut ed, SetTransposition { staff: 2, semitones: 3 });
         edit(&mut ed, RemoveStaff(2));
         assert!(!ed.dirty && !ed.status().can_undo);
     }
@@ -343,9 +432,9 @@ mod tests {
         let mut ed = EditorState::new();
         edit(&mut ed, AddStaff(ClefType::Alto));
         edit(&mut ed, AddStaff(ClefType::Tenor)); // Treble, Alto, Tenor, Bass
-        for (from, to) in [(2, 0), (0, 3), (0, 2), (3, 1), (2, 3)] {
-            edit(&mut ed, MoveStaff { from, to });
-            assert_eq!(ed.status().staff_name, "Tenor", "after moving {from} to {to}");
+        for (staff, up) in [(2, true), (0, false), (1, false), (3, true), (2, false)] {
+            edit(&mut ed, MoveStaff { staff, up });
+            assert_eq!(ed.status().staff_name, "Tenor", "after moving {staff}, up: {up}");
         }
         while ed.cursor.staff_index > 0 {
             edit(&mut ed, RemoveStaff(0));
@@ -363,11 +452,11 @@ mod tests {
         let ids = ed.staff_ids().to_vec();
         ed.cursor.staff_index = 1;
 
-        let setup = ScoreSetup::of(&ed.score, &ed.cursor);
+        let setup = ScoreSetup::of(&ed.score, &ed.cursor, ed.staff_ids(), &Mixer::default());
         assert_eq!((setup.staves.len(), setup.current), (2, 0));
         edit(&mut ed, RenameStaff { staff: 0, name: "Choir".into() });
         assert_eq!(names(&ed), ["Choir", "Choir", "Bass"]);
-        edit(&mut ed, MoveStaff { from: 0, to: 1 });
+        edit(&mut ed, MoveStaff { staff: 0, up: false });
         assert_eq!(names(&ed), ["Bass", "Choir", "Choir"]);
         assert_eq!(ed.staff_ids(), [ids[2], ids[0], ids[1]]);
         assert_eq!(ed.cursor.staff_index, 2);
@@ -384,7 +473,7 @@ mod tests {
     fn a_staff_left_with_its_lower_voice_does_not_join_the_one_above() {
         let mut ed = EditorState::new();
         ed.score.staves[0].voice = Voice::Bottom;
-        edit(&mut ed, MoveStaff { from: 0, to: 1 });
+        edit(&mut ed, MoveStaff { staff: 0, up: false });
         assert_eq!(voices::groups(&ed.score.staves), [0..1, 1..2]);
         assert_eq!(names(&ed), ["Bass", "Treble"]);
     }
@@ -396,14 +485,14 @@ mod tests {
         edit(&mut ed, AddStaff(ClefType::Alto));
         let alto = ed.staff_ids()[1];
         assert!(alto != treble && alto != bass);
-        edit(&mut ed, MoveStaff { from: 2, to: 0 });
+        edit(&mut ed, MoveStaff { staff: 2, up: true });
+        edit(&mut ed, MoveStaff { staff: 1, up: true });
         assert_eq!(ed.staff_ids(), [bass, treble, alto]);
         edit(&mut ed, RemoveStaff(1));
         assert_eq!(ed.staff_ids(), [bass, alto]);
         ed.apply(EditorCommand::Undo);
         assert_eq!(ed.staff_ids(), [bass, treble, alto]);
-        ed.apply(EditorCommand::Undo);
-        ed.apply(EditorCommand::Undo);
+        (0..3).for_each(|_| ed.apply(EditorCommand::Undo));
         assert_eq!(ed.staff_ids(), [treble, bass]);
         ed.apply(EditorCommand::Redo);
         assert_eq!(ed.staff_ids(), [treble, alto, bass]);
@@ -411,6 +500,72 @@ mod tests {
         ed.apply(EditorCommand::Undo);
         edit(&mut ed, AddStaff(ClefType::Alto));
         assert_ne!(ed.staff_ids()[1], alto);
+    }
+
+    fn joins(ed: &EditorState) -> Vec<StaffJoin> {
+        staff_groups::joins(&ed.score.staves)
+    }
+
+    #[test]
+    fn a_piano_is_two_staves_joined_by_a_brace() {
+        use StaffJoin::*;
+        let mut ed = EditorState::new();
+        edit(&mut ed, AddPiano);
+        assert_eq!(names(&ed), ["Treble", "Piano", "Piano", "Bass"]);
+        assert_eq!(joins(&ed), [Apart, Apart, Brace, Apart]);
+        assert_eq!(ed.cursor.staff_index, 1);
+        let clefs: Vec<_> = ed.score.staves.iter().map(opening_clef).collect();
+        assert_eq!(clefs[1..3], [ClefType::Treble, ClefType::Bass]);
+        let ids: BTreeSet<u32> = ed.staff_ids().iter().copied().collect();
+        assert_eq!(ids.len(), 4);
+        // The next one goes below this one, not between its staves, and other staves do.
+        edit(&mut ed, AddPiano);
+        assert_eq!(names(&ed), ["Treble", "Piano", "Piano", "Piano 2", "Piano 2", "Bass"]);
+        edit(&mut ed, AddStaff(ClefType::Alto));
+        assert_eq!(joins(&ed), [Apart, Apart, Brace, Apart, Brace, Brace, Apart]);
+        assert_eq!(ed.staff_ids().iter().collect::<BTreeSet<_>>().len(), 7);
+        (0..3).for_each(|_| ed.apply(EditorCommand::Undo));
+        assert_eq!(names(&ed), ["Treble", "Bass"]);
+    }
+
+    #[test]
+    fn grouping_can_be_undone_and_outlives_other_changes() {
+        use StaffJoin::*;
+        let mut ed = EditorState::new();
+        edit(&mut ed, JoinStaff { staff: 1, joined: true });
+        assert_eq!(joins(&ed), [Apart, Brace]);
+        edit(&mut ed, SetGroupStyle { staff: 0, style: Choir });
+        edit(&mut ed, MoveStaff { staff: 1, up: true });
+        assert_eq!((names(&ed), joins(&ed)), (vec!["Bass", "Treble"], vec![Apart, Choir]));
+        ed.apply(EditorCommand::SelectVoice { voice: Voice::Bottom });
+        assert_eq!(joins(&ed), [Apart, Choir]);
+        edit(&mut ed, RemoveStaff(0));
+        assert_eq!(joins(&ed), [Apart]);
+        (0..4).for_each(|_| ed.apply(EditorCommand::Undo));
+        assert_eq!(joins(&ed), [Apart, Brace]);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(joins(&ed), [Apart, Apart]);
+    }
+
+    #[test]
+    fn transposing_a_staff_keeps_what_is_written() {
+        let mut ed = EditorState::new();
+        let clarinet = |ed: &mut EditorState| edit(ed, SetTransposition { staff: 0, semitones: -2 });
+        clarinet(&mut ed);
+        assert_eq!(ed.score.staves[0].transposition, -2);
+        // Still empty, so its key now matches the C major of the other staff.
+        assert_eq!(ed.score.staves[0].items[1], StaffItem::KeySignature(2));
+        ed.apply(EditorCommand::Undo);
+
+        ed.apply(EditorCommand::InsertNote);
+        let written = ed.score.staves[0].items.clone();
+        let pitch = |ed: &EditorState| build_timeline(&ed.score).events[0].key;
+        let before = pitch(&ed);
+        clarinet(&mut ed);
+        assert_eq!(ed.score.staves[0].items, written);
+        assert_eq!(pitch(&ed) + 2, before);
+        edit(&mut ed, SetTransposition { staff: 0, semitones: 127 });
+        assert_eq!(ed.score.staves[0].transposition, MAX_TRANSPOSITION);
     }
 
     #[test]
@@ -425,7 +580,7 @@ mod tests {
         let duration = build_timeline(&ed.score).duration;
         assert_ne!(top, ed.score.staves[1].items);
 
-        for change in [RemoveStaff(0), MoveStaff { from: 0, to: 1 }] {
+        for change in [RemoveStaff(0), MoveStaff { staff: 0, up: false }] {
             edit(&mut ed, change);
             let same_but_clef = |a: &[StaffItem], b: &[StaffItem]| a[1..] == b[1..];
             assert!(same_but_clef(&ed.score.staves[0].items, &top));

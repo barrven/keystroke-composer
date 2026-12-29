@@ -20,7 +20,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Beat alignment across staves (`spacing.rs`): notes on the same beat share an x, and barlines line up when the staves have the same number of beats before them
   - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the new settings panel (`Ctrl+,`)
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
-  - Built-in General MIDI instruments (`soundfont.rs`) and a mixer panel (`Ctrl+M`, `mixer.rs`, `src/mixer.ts`) with instrument, mute (`F6`) and solo (`Shift+F6`) per staff
+  - Built-in General MIDI instruments (`soundfont.rs`), and instrument, mute (`F6`) and solo (`Shift+F6`) per staff (`mixer.rs`), in the score setup window (`Ctrl+M`)
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
   - System Open/Save/Save As pickers (`src/files.ts`), unsaved-changes prompts on New, Open and close, and MusicXML (`.musicxml`, `.mxl`) as the default format (`document.rs`, `musicxml/`)
   - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the settings panel to make room
@@ -30,12 +30,13 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
   - Dynamics by hand (`dynamics.rs`): `P`, `F`, `Shift+P`, `Shift+F` for `ppp` to `fff`, kept below low notes and level with the wedges next to them
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)
-  - File, Edit, View and Help menus in the title bar (`Alt+F` / `E` / `V` / `H`, `src/menu-bar.ts`), and a shortcut list (`F1`, `src/help.ts`), which must follow `src/keymap.ts`. Score setup, Mixer and Settings are only in the menus. Web pages open through `openLink` (`src/bridge.ts`), and only those listed in `capabilities/default.json`; **View** is lit while a staff is on mute or solo
+  - File, Edit, View and Help menus in the title bar (`Alt+F` / `E` / `V` / `H`, `src/menu-bar.ts`), and a shortcut list (`F1`, `src/help.ts`), which must follow `src/keymap.ts`. Score setup and Settings are only in the menus. Web pages open through `openLink` (`src/bridge.ts`), and only those listed in `capabilities/default.json`; **File** is lit while a staff is on mute or solo
   - **Help > Send Feedback** (`src/feedback.ts`): type, message and optional email, posted to the feedback API of barrven.com
   - Export panel (`Ctrl+E`, `src/export.ts`): PDF, NoteWorthy text (`nwc/export.rs`) and MIDI (`midi.rs`)
   - Changing selected notes together (`selected_notes.rs`): transpose by dialog (`Ctrl+T` or right click, `src/transpose.ts`) or keys, durations and articulations
   - Print panel (`Ctrl+P` / `Ctrl+Shift+P`, `src/print-panel.ts`): full score or one part (`parts.rs`), staff size and paper, with the number of pages
-  - Score setup panel (`Ctrl+I`, `score_setup.rs`, `src/score-setup.ts`): title, composer, and adding, removing, moving and naming staves
+  - Score setup window (`Ctrl+I`, `score_setup.rs`, `src/score-setup.ts`): title, composer, and adding, removing, moving, naming, grouping and transposing staves, with the mixer in the same rows
+  - Staff groups (`staff_groups.rs`): brace, bracket, or bracket with separate barlines, on screen, in print, and in MusicXML and NoteWorthy text. `Staff.joined` says how a staff is joined to the one drawn above it
   - Double-clicking the title or a staff's name changes it on the page (`src/names.ts`; `LayoutScene::names` says where they are)
   - Fermatas (`U`, `fermatas.rs`) and D.C., D.S., Fine, segno and coda (`D`, `jumps.rs`, `src/jumps.ts`): entered, drawn, printed, played, imported, exported and saved
   - Up to three voices on one staff (`voices.rs`): `Ctrl+1`–`3` or the toolbar, with stems apart; selected, pasted, played, printed, imported and saved
@@ -78,7 +79,9 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **MusicXML is the default save format; `.ksc` still opens and saves** | Replaces the earlier `.ksc` default. Files open in other notation programs. |
 | 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming, slur flags on each chord note) while other programs ignore it. Only honored when the file's `<software>` is this app. |
 | 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
-| 2026-12-22 | **Braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. |
+| 2026-12-22 | **Braced staves import as separate staves** | A `Staff` is one linear stream, so this keeps every note. Since 2026-12-29 they are joined by a brace. |
+| 2026-12-29 | **Staff groups don't nest** | One join per staff keeps moving and grouping simple. From MusicXML, a piano keeps its brace and otherwise the larger group wins; the import notice names the rest. |
+| 2026-12-29 | **Transposing a staff never changes its written notes** | The key follows only while the staff is empty, to match the others. |
 | 2026-12-24 | **Each voice is a `Staff` entry of its own, marked `voice`, right after the one it shares its lines with** | Editing, beats and playback work on it as on any staff. Code that means staves as drawn must go by `voices::groups`. |
 | 2026-12-24 | **The first voice owns the name, instrument, clefs, signatures, endings and barline kinds** | `voices::sync` copies them to the others after every command and import, so they can't drift apart. |
 | 2026-12-22 | **Key and time signatures apply to the whole bar on all staves; clef and tempo from the cursor** | Matches how they are written. Staves are matched by bar number, and transposing staves get their own written key. |

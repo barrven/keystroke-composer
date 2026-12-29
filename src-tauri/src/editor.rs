@@ -204,7 +204,7 @@ impl EditorCommand {
                 | EditorCommand::Undo
                 | EditorCommand::Redo
                 | EditorCommand::NewScore
-        ) || matches!(self, EditorCommand::EditSetup { change } if change.rearranges())
+        ) || matches!(self, EditorCommand::EditSetup { change } if change.changes_sound())
     }
 }
 
@@ -1077,7 +1077,7 @@ impl EditorState {
             self.push_undo();
             self.restore(next);
             self.clamp_item_index();
-            self.next_staff_id += 1;
+            self.next_staff_id += score_setup::MAX_NEW_STAVES;
             self.dirty = true;
         }
     }

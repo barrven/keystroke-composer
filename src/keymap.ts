@@ -21,8 +21,7 @@ export type KeyAction =
   | { kind: "feedback" }
   | { kind: "about" }
   | { kind: "github" }
-  | { kind: "setup" }
-  | { kind: "mixer" }
+  | { kind: "setup"; at: "title" | "sound" }
   | { kind: "mute" }
   | { kind: "solo" }
   | { kind: "signature"; which: SignatureKind }
@@ -67,9 +66,9 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       case ",":
         return { kind: "settings" };
       case "i":
-        return { kind: "setup" };
+        return { kind: "setup", at: "title" };
       case "m":
-        return { kind: "mixer" };
+        return { kind: "setup", at: "sound" };
       case "n":
         return { kind: "new" };
       case "arrowleft":

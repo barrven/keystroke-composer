@@ -134,39 +134,6 @@
       </div>
     </nav>
 
-    <!-- Score setup panel, run by src/score-setup.ts -->
-    <div id="panel-setup" class="kc-settings kc-setup" popover aria-label="Score setup">
-      <div class="kc-setup-text">
-        <label for="setup-title">Title</label>
-        <input id="setup-title" class="kc-input" type="text" autocomplete="off" />
-        <label for="setup-composer">Composer</label>
-        <input id="setup-composer" class="kc-input" type="text" autocomplete="off" />
-      </div>
-      <div id="setup-staves" role="group" aria-label="Staves"></div>
-      <form id="setup-add" class="kc-panel-row">
-        <button class="kc-btn" type="submit">Add staff</button>
-        <label for="setup-clef">with clef</label>
-        <select id="setup-clef">
-          <option>Treble</option>
-          <option>Bass</option>
-          <option>Alto</option>
-          <option>Tenor</option>
-          <option>Percussion</option>
-        </select>
-      </form>
-      <p class="kc-hint">
-        New staves go below the marked one, where the cursor is. <kbd class="kc-kbd">Alt+↑↓</kbd> in a name moves its staff.
-        Instruments are in the mixer (<kbd class="kc-kbd">Ctrl+M</kbd>).
-      </p>
-    </div>
-
-    <div id="panel-mixer" class="kc-settings kc-mixer" popover aria-label="Mixer">
-      <div id="mixer-staves"></div>
-      <p class="kc-mixer-hint">
-        <kbd class="kc-kbd">F6</kbd> mutes and <kbd class="kc-kbd">Shift+F6</kbd> solos the staff with the cursor
-      </p>
-    </div>
-
     <div id="settings" class="kc-settings" popover aria-label="Settings">
       <label class="kc-setting">
         <input id="setting-bar-warnings" type="checkbox" autofocus />
@@ -318,11 +285,6 @@
       </button>
     </div>
     <div id="menu-view" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="View">
-      <button data-item="mixer" class="kc-menu-item" type="button" role="menuitem" data-key="m">
-        <span>Mixer</span>
-        <span class="kc-menu-keys">Ctrl+M</span>
-      </button>
-      <div class="kc-menu-separator" role="separator"></div>
       <button data-item="dark" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="d">
         <span>Dark Mode</span>
       </button>
@@ -436,6 +398,42 @@
         <span class="kc-menu-keys">Ctrl+T</span>
       </button>
     </div>
+
+    <!-- Score setup window, run by src/score-setup.ts -->
+    <dialog id="dialog-setup" class="kc-panel kc-dialog kc-setup" aria-labelledby="setup-heading">
+      <h2 id="setup-heading">Score Setup</h2>
+      <div class="kc-setup-text">
+        <label for="setup-title">Title</label>
+        <input id="setup-title" class="kc-input" type="text" autocomplete="off" />
+        <label for="setup-composer">Composer</label>
+        <input id="setup-composer" class="kc-input" type="text" autocomplete="off" />
+      </div>
+      <div class="kc-setup-staves">
+        <div class="kc-setup-row kc-setup-head kc-hint" aria-hidden="true">
+          <span></span><span>Staff</span><span>Clef</span><span>Instrument</span><span>Transposition</span>
+        </div>
+        <div id="setup-staves" role="group" aria-label="Staves"></div>
+      </div>
+      <form id="setup-add" class="kc-panel-row">
+        <button class="kc-btn" type="submit">Add</button>
+        <select id="setup-kind" class="kc-setup-pick" aria-label="What to add">
+          <option value="Treble">Staff with treble clef</option>
+          <option value="Bass">Staff with bass clef</option>
+          <option value="Alto">Staff with alto clef</option>
+          <option value="Tenor">Staff with tenor clef</option>
+          <option value="Percussion">Percussion staff</option>
+          <option value="Piano">Piano (two staves)</option>
+        </select>
+        <span class="kc-hint">below the marked staff, where the cursor is</span>
+      </form>
+      <p class="kc-hint">
+        The link button groups a staff with the one above it. <kbd class="kc-kbd">Alt+↑↓</kbd> in a name moves the staff.
+        Transposition changes how a staff sounds, not the notes on the page.
+      </p>
+      <div class="kc-panel-row kc-dialog-buttons">
+        <button id="setup-done" class="kc-btn" type="button">Done</button>
+      </div>
+    </dialog>
 
     <!-- Help dialogs, run by src/help.ts -->
     <dialog id="dialog-shortcuts" class="kc-panel kc-dialog kc-help" aria-labelledby="shortcuts-title">

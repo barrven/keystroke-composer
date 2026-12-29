@@ -25,11 +25,10 @@ import { createHelpDialogs } from "./help";
 import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
 import { createMenuBar, type ItemState } from "./menu-bar";
-import { createMixerPanel } from "./mixer";
 import { createScorePointer } from "./pointer";
 import { createNameField } from "./names";
 import { createPrintPanel } from "./print-panel";
-import { createSetupPanel } from "./score-setup";
+import { createSetupWindow } from "./score-setup";
 import { createSignaturePanels } from "./signatures";
 import type {
   BeamMode,
@@ -247,7 +246,7 @@ function updateUI(frame: EditorFrame): void {
   jumps.show(frame);
   lyrics.show(frame);
   names.show(frame);
-  mixer.sync();
+  setup.sync();
   if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
   elRedo.disabled = !s.can_redo;
@@ -444,13 +443,7 @@ async function finishTyping(): Promise<void> {
   await names.finish();
 }
 
-const mixer = createMixerPanel({
-  update: updateUI,
-  toast: showToast,
-  focusScore: () => canvas.focus(),
-});
-
-const setup = createSetupPanel({
+const setup = createSetupWindow({
   update: updateUI,
   toast: showToast,
   focusScore: () => canvas.focus(),
@@ -610,13 +603,10 @@ window.addEventListener("keydown", (e) => {
   if (transposeDialog.owns(e.target)) return;
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   if (printPanel.owns(e.target)) return;
-  if (setup.owns(e.target)) return;
+  // The score setup window leaves the playback keys alone, to listen while changing sounds.
+  if (setup.owns(e.target) && !["F5", "F6"].includes(e.key)) return;
   if (help.owns(e.target) || feedback.owns(e.target)) return;
   if (menuBar.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
-  // The mixer leaves the playback keys and Ctrl+M alone, to listen while changing sounds.
-  if (mixer.owns(e.target) && !["F5", "F6"].includes(e.key) && !(e.ctrlKey && e.key === "m")) {
-    return;
-  }
 
   if (e.key === "Alt") {
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -707,15 +697,11 @@ function runAction(action: KeyAction, repeat: boolean): void {
     return;
   }
   if (action.kind === "setup") {
-    if (!repeat) setup.toggle();
-    return;
-  }
-  if (action.kind === "mixer") {
-    if (!repeat) mixer.toggle();
+    if (!repeat) setup.open(action.at);
     return;
   }
   if (action.kind === "mute" || action.kind === "solo") {
-    if (!repeat) mixer.toggleCurrent(action.kind, currentFrame?.status.staff_index ?? 0);
+    if (!repeat) setup.toggleCurrent(action.kind, currentFrame?.status.staff_index ?? 0);
     return;
   }
   if (action.kind === "signature") {
