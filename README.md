@@ -123,6 +123,7 @@ keystroke-composer/
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── context-menu.ts          # Right-click menu of the score
 │   ├── transpose.ts             # Transpose dialog
+│   ├── names.ts                 # Changing the title and staff names by double-clicking them
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── viewport.ts              # Keeps the cursor in view
 │   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
@@ -224,6 +225,8 @@ keystroke-composer/
 ## Title, Composer and Staves
 
 `Ctrl+I`, or **File > Score Setup**, opens the score setup panel. `Enter` or `Esc` closes it and keeps what you typed.
+
+To change only the title or a staff's name, double-click it on the page. `Enter` keeps it, `Esc` leaves it as it was.
 
 - **Add staff** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away; choose its instrument in the mixer.
 - The arrows, or `Alt+Up` / `Alt+Down` in a name, move a staff. The cross removes it with its notes, and undo brings it back.

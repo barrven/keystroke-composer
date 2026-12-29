@@ -27,6 +27,7 @@ import { createLyricsField } from "./lyrics";
 import { createMenuBar, type ItemState } from "./menu-bar";
 import { createMixerPanel } from "./mixer";
 import { createScorePointer } from "./pointer";
+import { createNameField } from "./names";
 import { createPrintPanel } from "./print-panel";
 import { createSetupPanel } from "./score-setup";
 import { createSignaturePanels } from "./signatures";
@@ -245,6 +246,7 @@ function updateUI(frame: EditorFrame): void {
   endings.show(frame);
   jumps.show(frame);
   lyrics.show(frame);
+  names.show(frame);
   mixer.sync();
   if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
@@ -412,7 +414,7 @@ const printPanel = createPrintPanel({
 });
 
 const menuBar = createMenuBar({
-  run: (action) => void lyrics.finish().then(() => runAction(action, false)),
+  run: (action) => void finishTyping().then(() => runAction(action, false)),
   state: menuItemState,
   focusScore: () => canvas.focus(),
 });
@@ -427,6 +429,20 @@ const lyrics = createLyricsField({
   toast: showToast,
   focusScore: () => canvas.focus(),
 });
+
+const names = createNameField({
+  canvas,
+  ready: () => lyrics.finish(),
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
+/** Keeps what is being typed on the score. */
+async function finishTyping(): Promise<void> {
+  await lyrics.finish();
+  await names.finish();
+}
 
 const mixer = createMixerPanel({
   update: updateUI,
@@ -449,14 +465,15 @@ const transposeDialog = createTransposeDialog({
 const contextMenu = createContextMenu({
   canvas,
   hasSelection: () => currentFrame?.status.has_selection ?? false,
-  run: (action) => void lyrics.finish().then(() => runAction(action, false)),
+  run: (action) => void finishTyping().then(() => runAction(action, false)),
   focusScore: () => canvas.focus(),
 });
 
 const pointer = createScorePointer({
   canvas,
   stage,
-  ready: () => lyrics.finish(),
+  ready: finishTyping,
+  onName: names.at,
   update: updateUI,
   toast: showToast,
 });
@@ -501,7 +518,7 @@ function wireWindowControls(): void {
   void win.onCloseRequested((event) => {
     // Closing goes through the unsaved-changes check, which ends by destroying the window.
     event.preventDefault();
-    void lyrics.finish().then(() => files.close());
+    void finishTyping().then(() => files.close());
   });
 }
 
@@ -546,8 +563,7 @@ for (const btn of beamButtons) {
 
 for (const btn of voiceButtons) {
   btn.addEventListener("click", () => {
-    void lyrics
-      .finish()
+    void finishTyping()
       .then(() => applyCommand({ action: "SelectVoice", voice: btn.dataset.voice as Voice }))
       .then(updateUI)
       .catch((err) => showToast(String(err)));
@@ -621,8 +637,8 @@ window.addEventListener("keydown", (e) => {
   if (!action) return;
   e.preventDefault();
 
-  if (!lyrics.active()) runAction(action, e.repeat);
-  else void lyrics.finish().then(() => runAction(action, e.repeat));
+  if (!lyrics.active() && !names.active()) runAction(action, e.repeat);
+  else void finishTyping().then(() => runAction(action, e.repeat));
 });
 
 function runAction(action: KeyAction, repeat: boolean): void {

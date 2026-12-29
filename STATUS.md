@@ -36,6 +36,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Changing selected notes together (`selected_notes.rs`): transpose by dialog (`Ctrl+T` or right click, `src/transpose.ts`) or keys, durations and articulations
   - Print panel (`Ctrl+P` / `Ctrl+Shift+P`, `src/print-panel.ts`): full score or one part (`parts.rs`), staff size and paper, with the number of pages
   - Score setup panel (`Ctrl+I`, `score_setup.rs`, `src/score-setup.ts`): title, composer, and adding, removing, moving and naming staves
+  - Double-clicking the title or a staff's name changes it on the page (`src/names.ts`; `LayoutScene::names` says where they are)
   - Fermatas (`U`, `fermatas.rs`) and D.C., D.S., Fine, segno and coda (`D`, `jumps.rs`, `src/jumps.ts`): entered, drawn, printed, played, imported, exported and saved
   - Up to three voices on one staff (`voices.rs`): `Ctrl+1`–`3` or the toolbar, with stems apart; selected, pasted, played, printed, imported and saved
   - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
@@ -113,6 +114,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-28 | **Feedback is posted by the web view, with a key set at build time** | The barrven.com API allows calls from any origin, so no HTTP library is needed in Rust. The key (`KEYSTROKE_COMPOSER_FEEDBACK_KEY`) only identifies the app, but stays out of the public repo. |
 | 2026-12-28 | **`F5` plays from the cursor, `Shift+F5` and the toolbar button from the beginning** | Swapped from the spec at the user's request: hearing the passage being worked on is the common case. |
 | 2026-12-28 | **The staves always fill the window; the notes keep their spacing** | The client sends the room it has (`set_view_width`) and Rust lays the page out at least that wide. Longer music still makes the page wider and scrolls. Print is not affected. |
+| 2026-12-29 | **A click on the title or a staff's name leaves the cursor where it is** | Renaming something shouldn't lose the place in the music. Dragging from there still selects. |
 
 ## Learnings / Gotchas
 

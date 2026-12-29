@@ -220,6 +220,22 @@ export interface LayoutScene {
   lyric_field: { verse: number; text: string; x: number; y: number } | null;
   /** The part of the page to keep in view: the center of the cursor, and its staff. */
   cursor: { x: number; y: number; height: number };
+  /** The title and the staff names, which can be changed where they are. */
+  names: NameLabel[];
+}
+
+/** The score's title, or the name of a staff; see `layout.rs`. */
+export interface NameLabel {
+  /** Number of the staff from the top, from 0. `null` for the title. */
+  staff: number | null;
+  text: string;
+  /** The text as it looks on the page. */
+  drawn: string;
+  x: number;
+  /** Baseline of the text. */
+  y: number;
+  size: number;
+  font: string;
 }
 
 /** Primitives with their own origin and scale: one system, or the text around the music. */

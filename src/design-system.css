@@ -553,6 +553,19 @@ body {
   field-sizing: content;
 }
 
+/* Lies over the title or staff name it edits; names.ts gives it the place and font of that text. */
+.kc-name-input {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border: 1px solid var(--kc-accent);
+  border-radius: var(--kc-radius-xs);
+  outline: none;
+  background: var(--kc-bg-paper);
+  color: var(--kc-score-ink);
+  field-sizing: content;
+}
+
 /* ---------- Quiet Bottom Status Bar ---------- */
 .kc-statusbar {
   height: var(--kc-statusbar-h);

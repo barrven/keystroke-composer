@@ -180,7 +180,7 @@ function resolveColor(token: string, palette: ScorePalette): string {
   }
 }
 
-function resolveFont(role: string, size: number, musicFont: MusicFontId): string {
+export function resolveFont(role: string, size: number, musicFont: MusicFontId): string {
   switch (role) {
     case "smufl":
       return `${size}px "${musicFont}", "Leland", "Bravura", serif`;

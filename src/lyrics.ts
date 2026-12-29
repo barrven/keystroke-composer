@@ -19,7 +19,7 @@ export interface LyricsField {
 }
 
 /** Ctrl shortcuts that edit the text rather than the score. */
-const TEXT_SHORTCUTS = ["a", "c", "v", "x", "backspace", "delete", "arrowleft", "arrowright"];
+export const TEXT_SHORTCUTS = ["a", "c", "v", "x", "backspace", "delete", "arrowleft", "arrowright"];
 
 export function createLyricsField(host: LyricsHost): LyricsField {
   const input = document.getElementById("lyric-input") as HTMLInputElement;
