@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::beaming::item_ticks;
 use crate::editor::Cursor;
-use crate::fermatas::fermata_on;
+use crate::fermatas::marks_end;
 use crate::model::{active_clef_at, Accidental, ClefType, Score, Staff, StaffItem};
 use crate::voices::shares_staff;
 
@@ -207,7 +207,7 @@ pub(crate) fn bar_start(items: &[StaffItem], bar: usize) -> Option<usize> {
     };
     let mut barlines = (0..items.len()).filter(|&i| matches!(items[i], StaffItem::Barline(_)));
     let barline = barlines.nth(before)?;
-    Some(fermata_on(items, barline).unwrap_or(barline) + 1)
+    Some(marks_end(items, barline))
 }
 
 pub(crate) fn markings_end(items: &[StaffItem], at: usize) -> usize {

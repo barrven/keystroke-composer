@@ -151,7 +151,7 @@ fn set_durations(score: &mut Score, ranges: &Ranges, cmd: &EditorCommand) -> Res
     for item in selected(score, ranges) {
         let list = if item.is_grace() { &mut graces } else { &mut others };
         match item {
-            StaffItem::Rest(duration) => list.push(duration),
+            StaffItem::Rest(duration) | StaffItem::Space(duration) => list.push(duration),
             item => list.extend(notes_mut(item).iter_mut().map(|n| &mut n.duration)),
         }
     }
@@ -219,7 +219,7 @@ impl Reader {
             StaffItem::Clef(clef) => self.clef = *clef,
             StaffItem::KeySignature(fifths) => self.key = key_signature_accidentals(*fifths),
             StaffItem::Barline(_) => self.bar.clear(),
-            StaffItem::Rest(_) => self.ties.clear(),
+            StaffItem::Rest(_) | StaffItem::Space(_) => self.ties.clear(),
             _ => {}
         }
     }

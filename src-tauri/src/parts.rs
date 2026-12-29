@@ -115,7 +115,10 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
             }
         }
     }
+    let is_whole_score = indices.len() == score.staves.len();
     for staff in &mut staves {
+        // A part has fewer notes on a line, so the breaks of the score don't suit it.
+        staff.items.retain(|i| is_whole_score || *i != StaffItem::LineBreak);
         staff.name.clear();
     }
     if let Some(first) = staves.first_mut() {

@@ -1,23 +1,28 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::beaming::{item_ticks, match_beams, stem_directions, FileBeam};
 use crate::editor::Cursor;
 use crate::endings::EndingPasses;
 use crate::fermatas::{extra_sixteenths, fermata_on};
 use crate::jumps::remove_known;
+use crate::line_breaks;
 use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
-    Staff, StaffItem, StaffJoin, Voice,
+    Staff, StaffItem, StaffJoin, StemMode, Voice,
 };
-use crate::playback::length;
+use crate::playback::{duration_ticks, length};
 use crate::staff_groups;
-use crate::voices;
+use crate::voices::{self, BarPlace};
 
 use super::records::Record;
+use super::split::{chord, split, Held};
 use super::{NwcImport, FLOW_STYLES};
 
 /// Farthest notehead from the center line that is accepted; anything beyond is a damaged value.
 const MAX_POS: i32 = 60;
+/// On one staff.
+const MAX_VOICES: usize = 3;
 
 /// What an import had to drop or change, in the order it is reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,6 +31,7 @@ enum Loss {
     LyricsAbove,
     TwoRhythms,
     RestWithNote,
+    HeldSlurs,
     MixedOctaveClefs,
     OctaveClefs,
     MixedKey,
@@ -52,9 +58,8 @@ enum Loss {
     StaffLines,
     SymbolText,
     PluginObjects,
-    StemsAndBeams,
-    Spacing,
-    Credits,
+    CurveDirections,
+    MultiBarRests,
     Unknown,
 }
 
@@ -65,6 +70,7 @@ impl Loss {
             Loss::LyricsAbove => "lyrics above the staff, now below",
             Loss::TwoRhythms => "chords with two rhythms, now the shorter one",
             Loss::RestWithNote => "rests written together with a note",
+            Loss::HeldSlurs => "slurs from a held note into another voice",
             Loss::MixedOctaveClefs => "octave clefs mixed with normal ones, now an octave off",
             Loss::OctaveClefs => "the 8 on octave clefs, though the pitch is kept",
             Loss::MixedKey => "non-standard key signatures",
@@ -91,9 +97,8 @@ impl Loss {
             Loss::StaffLines => "staves without five lines",
             Loss::SymbolText => "symbol-font text",
             Loss::PluginObjects => "NoteWorthy plug-in objects",
-            Loss::StemsAndBeams => "manual stem directions and beams, now automatic",
-            Loss::Spacing => "line breaks and spacing",
-            Loss::Credits => "lyricist and comments",
+            Loss::CurveDirections => "slurs and ties set to go above or below, now automatic",
+            Loss::MultiBarRests => "signs for rests of several bars",
             Loss::Unknown => "items that could not be read",
         }
     }
@@ -104,9 +109,7 @@ impl Loss {
             self,
             Loss::LyricsAbove
                 | Loss::OctaveClefs
-                | Loss::StemsAndBeams
-                | Loss::Spacing
-                | Loss::Credits
+                | Loss::CurveDirections
         )
     }
 }
@@ -122,6 +125,12 @@ impl Losses {
     fn add_if(&mut self, condition: bool, loss: Loss) {
         if condition {
             self.add(loss);
+        }
+    }
+
+    fn add_times(&mut self, loss: Loss, times: usize) {
+        if times > 0 {
+            *self.0.entry(loss).or_default() += times;
         }
     }
 
@@ -142,6 +151,8 @@ pub fn to_score(records: &[Record]) -> Result<NwcImport, String> {
     score.staves.clear();
     let mut staves: Vec<LayeredStaff> = Vec::new();
     let mut current: Option<StaffBuilder> = None;
+    // Without a single beam, nobody has decided about them.
+    let has_beams = records.iter().any(|r| beam_of(r) != FileBeam::None);
 
     for record in records {
         match record.kind.as_str() {
@@ -156,27 +167,30 @@ pub fn to_score(records: &[Record]) -> Result<NwcImport, String> {
                     .filter(|line| !line.is_empty())
                     .collect::<Vec<_>>()
                     .join("\n");
-                let extra = !field("Lyricist").is_empty() || !field("Comments").is_empty();
-                losses.add_if(extra, Loss::Credits);
+                score.metadata.lyricist = field("Lyricist").to_string();
+                score.metadata.comments = field("Comments").to_string();
             }
             "Editor" | "PgSetup" | "PgMargins" | "Font" => {}
             "AddStaff" => {
                 if let Some(done) = current.take() {
                     staves.push(done.finish(&mut losses));
                 }
-                current = Some(StaffBuilder::new(record));
+                current = Some(StaffBuilder::new(record, has_beams));
             }
             _ => current
                 // Clipboard text has no staff header
-                .get_or_insert_with(|| StaffBuilder::new(record))
+                .get_or_insert_with(|| StaffBuilder::new(record, has_beams))
                 .add(record, &mut losses),
         }
     }
     if let Some(done) = current {
         staves.push(done.finish(&mut losses));
     }
+    let breaks: BTreeSet<usize> = staves.iter().flat_map(|s| s.breaks.iter().copied()).collect();
     score.staves = join_layers(staves, &mut losses);
     voices::sync(&mut score, &mut Cursor::default());
+    line_breaks::set(&mut score, &mut Cursor::default(), &breaks);
+    keep_unusual_stems(&mut score);
     if score.staves.is_empty() {
         return Err("This NoteWorthy file has no staves.".to_string());
     }
@@ -196,6 +210,10 @@ struct LayeredStaff {
     joined_to_next: StaffJoin,
     /// How many more of its stems are forced up than down.
     stems_up: i32,
+    /// The longer parts of chords with two rhythms, for a voice of their own.
+    held: Vec<Held>,
+    /// Line breaks, as how many barlines come before each.
+    breaks: BTreeSet<usize>,
 }
 
 /// Turns layered staves into voices of one staff, as long as that keeps their pitches right.
@@ -220,7 +238,7 @@ fn join_layers(staves: Vec<LayeredStaff>, losses: &mut Losses) -> Vec<Staff> {
                 let first = &group[0].staff;
                 let mut items = staff.staff.items.clone();
                 voices::sync_signs(&first.items, &mut items, None);
-                let fits = group.len() < 3
+                let fits = group.len() < MAX_VOICES
                     && first.transposition == staff.staff.transposition
                     && keys(&items) == keys(&staff.staff.items);
                 if fits {
@@ -244,29 +262,72 @@ fn join_layers(staves: Vec<LayeredStaff>, losses: &mut Losses) -> Vec<Staff> {
             let sound = |s: &Staff| (s.instrument.bank, s.instrument.program);
             losses.add_if(sound(&layer.staff) != sound(&first), Loss::LayeredInstruments);
         }
-        // Stems of the first voice point up, whichever staff that was.
+        // Stems of the first voice point up, whichever staff that was. A staff that is only there
+        // now and then stays second, so that the first voice is the one that goes on.
         if let [a, b] = &mut group[..] {
-            if a.stems_up < 0 && b.stems_up > 0 {
+            let gaps = |s: &LayeredStaff| {
+                s.staff.items.iter().filter(|i| matches!(i, StaffItem::Space(_))).count()
+            };
+            if a.stems_up < 0 && b.stems_up > 0 && gaps(b) <= gaps(a) {
                 std::mem::swap(a, b);
             }
         }
         // NoteWorthy needs these on every staff.
         let (top, others) = group.split_at_mut(1);
         others.iter_mut().for_each(|o| remove_known(&mut o.staff.items, &top[0].staff));
-        let count = group.len();
-        for (i, layer) in group.into_iter().enumerate() {
+        let mut room = MAX_VOICES - group.len();
+        let mut voices: Vec<Vec<StaffItem>> = Vec::new();
+        for mut layer in group {
+            let (held, lost) = split(&mut layer.staff, layer.held, room);
+            losses.add_times(Loss::TwoRhythms, lost.chords);
+            losses.add_times(Loss::RestWithNote, lost.rests);
+            losses.add_times(Loss::HeldSlurs, lost.slurs);
+            room -= held.len();
+            voices.push(layer.staff.items);
+            voices.extend(held);
+        }
+        for voice in &mut voices[1..] {
+            unhide_unused_bars(voice);
+        }
+        let count = voices.len();
+        for (i, items) in voices.into_iter().enumerate() {
             let voice = match i {
                 0 => Voice::Top,
                 _ if i + 1 == count => Voice::Bottom,
                 _ => Voice::Middle,
             };
-            joined.push(Staff { voice, items: layer.staff.items, ..first.clone() });
+            joined.push(Staff { voice, items, ..first.clone() });
         }
     }
     joins.pop(); // there is nothing below the last staff
     losses.add_if(staff_groups::even_out(&mut joins), Loss::MixedGroups);
     staff_groups::set_joins(&mut joined, &joins);
     joined
+}
+
+/// Gaps in bars where a lower voice has no notes become plain rests, which aren't printed there.
+pub(super) fn unhide_unused_bars(voice: &mut [StaffItem]) {
+    let bars = voice.split_mut(|i| matches!(i, StaffItem::Barline(_)));
+    for item in bars.filter(|bar| bar.iter().all(|i| i.notes().is_empty())).flatten() {
+        if let StaffItem::Space(duration) = *item {
+            *item = StaffItem::Rest(duration);
+        }
+    }
+}
+
+/// Leaves stems to the app where it draws them as the file does, so that they follow later changes.
+fn keep_unusual_stems(score: &mut Score) {
+    let mut plain = score.staves.clone();
+    let items = plain.iter_mut().flat_map(|s| &mut s.items);
+    items.for_each(|i| i.set_stem_mode(StemMode::Auto));
+    let placements = voices::placements(&plain);
+    for ((staff, plain), placements) in score.staves.iter_mut().zip(&plain).zip(&placements) {
+        for (item, up) in staff.items.iter_mut().zip(stem_directions(plain, placements)) {
+            if item.stem_mode().up() == up {
+                item.set_stem_mode(StemMode::Auto);
+            }
+        }
+    }
 }
 
 /// The first tempo mark standing before any note or rest of its staff.
@@ -286,7 +347,7 @@ fn opening_tempo(staves: &[Staff]) -> Option<u16> {
 fn is_timed(item: &StaffItem) -> bool {
     matches!(
         item,
-        StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)
+        StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_) | StaffItem::Space(_)
     )
 }
 
@@ -301,6 +362,11 @@ struct StaffBuilder {
     with_next: bool,
     joined_to_next: StaffJoin,
     stems_up: i32,
+    held: Vec<Held>,
+    breaks: BTreeSet<usize>,
+    /// How each note is beamed in the file, by item index.
+    beams: Vec<(usize, FileBeam)>,
+    has_beams: bool,
     ending_bar: Option<BarlineType>,
     /// Octave shift (-1, 0, 1) of the current clef and of every clef that had notes under it.
     octave: i8,
@@ -318,7 +384,7 @@ struct StaffBuilder {
 }
 
 impl StaffBuilder {
-    fn new(record: &Record) -> Self {
+    fn new(record: &Record, has_beams: bool) -> Self {
         let label = |key| record.get(key).map(str::trim).filter(|v| !v.is_empty());
         let name = label("Name").or(label("Label")).unwrap_or("Staff");
         Self {
@@ -333,6 +399,10 @@ impl StaffBuilder {
             with_next: false,
             joined_to_next: StaffJoin::Apart,
             stems_up: 0,
+            held: Vec::new(),
+            breaks: BTreeSet::new(),
+            beams: Vec::new(),
+            has_beams,
             ending_bar: Some(BarlineType::Final),
             octave: 0,
             octaves_used: Vec::new(),
@@ -358,7 +428,9 @@ impl StaffBuilder {
                 return;
             }
             _ if kind.starts_with("Lyric") => return self.verse(record, losses),
-            "Spacer" | "Boundary" | "RestMultiBar" => return losses.add(Loss::Spacing),
+            // The app spaces notes and staves itself
+            "Spacer" | "Boundary" => return,
+            "RestMultiBar" => return losses.add(Loss::MultiBarRests),
             "SustainPedal" => return losses.add(Loss::PedalMarks),
             "MPC" => return losses.add(Loss::MidiControllers),
             "Instrument" => return losses.add(Loss::InstrumentChanges),
@@ -386,7 +458,7 @@ impl StaffBuilder {
             _ => None,
         };
         match known {
-            Some(()) => losses.add_if(hidden, Loss::HiddenItems),
+            Some(()) => losses.add_if(hidden && kind != "Rest", Loss::HiddenItems),
             None => losses.add(Loss::Unknown),
         }
     }
@@ -519,6 +591,9 @@ impl StaffBuilder {
         losses.add_if(repeats > 2, Loss::RepeatCounts);
         self.push(StaffItem::Barline(barline));
         self.hold_last(losses);
+        if record.get("SysBreak") == Some("Y") {
+            self.breaks.insert(self.place().0);
+        }
         self.bar_start = self.staff.items.len();
         Some(())
     }
@@ -553,9 +628,11 @@ impl StaffBuilder {
             dots: 0,
             triplet: false,
         };
-        if bar[index] != StaffItem::Rest(whole) {
-            return;
-        }
+        let rest = match bar[index] {
+            StaffItem::Rest(duration) if duration == whole => StaffItem::Rest,
+            StaffItem::Space(duration) if duration == whole => StaffItem::Space,
+            _ => return,
+        };
         let mut rests = Vec::new();
         while left > 0 {
             // A dotted whole rest only when it fills the bar, so 8/4 becomes two whole rests.
@@ -565,7 +642,7 @@ impl StaffBuilder {
             let Some(&(length, base, dots)) = SPELLINGS.iter().find(fits) else {
                 break;
             };
-            rests.push(StaffItem::Rest(Duration {
+            rests.push(rest(Duration {
                 base,
                 dots,
                 triplet: false,
@@ -577,32 +654,34 @@ impl StaffBuilder {
         losses.add(Loss::FullBarRests);
     }
 
+    /// The bar and time of whatever comes next.
+    fn place(&self) -> BarPlace {
+        let mut place = (0, 0);
+        self.staff.items.iter().for_each(|item| voices::advance(&mut place, item));
+        place
+    }
+
     /// `Note` and `Chord`, plus `RestChord` (a rest and notes starting together).
     fn notes(&mut self, record: &Record, losses: &mut Losses) -> Option<()> {
         let has_rest = record.kind == "RestChord";
         // `Dur` belongs to `Pos`, `Dur2` to `Pos2`. In a RestChord `Dur` is the rest.
-        let mut length = parse_duration(record, "Dur")?;
-        if let Some(second) = parse_duration(record, "Dur2") {
-            let two_rhythms = !has_rest && second != length;
-            losses.add_if(two_rhythms, Loss::TwoRhythms);
-            // The next item starts when the shorter voice is done.
-            if second.quarter_units() < length.quarter_units() {
-                length = second;
-            }
-        }
+        let first = parse_duration(record, "Dur")?;
+        let second = parse_duration(record, "Dur2");
         let grace = record.has("Dur", "Grace");
-        let mut notes: Vec<NoteEvent> = Vec::new();
+        let mut parts: Vec<Vec<NoteEvent>> = Vec::new();
         let mut special_heads = false;
-        for (pos_key, dur_key) in [("Pos", "Dur"), ("Pos2", "Dur2")] {
+        for (pos_key, dur_key, duration) in [("Pos", "Dur", Some(first)), ("Pos2", "Dur2", second)] {
+            let mut notes = Vec::new();
             for text in record.list(pos_key) {
                 let head = parse_pos(text)?;
                 special_heads |= head.special;
                 notes.push(NoteEvent {
                     grace,
                     beam: BeamMode::Auto,
+                    stem: StemMode::Auto,
                     lyrics: Vec::new(),
                     pos: head.pos,
-                    duration: length,
+                    duration: duration.unwrap_or(first),
                     accidental: head.accidental,
                     tie: head.tie,
                     slur: record.has(dur_key, "Slur"),
@@ -613,35 +692,65 @@ impl StaffBuilder {
                     },
                 });
             }
+            parts.push(notes);
         }
-        notes.sort_by_key(|note| note.pos);
-        notes.dedup_by(|a, b| {
-            let same = a.pos == b.pos;
-            if same {
-                b.tie |= a.tie;
-                b.accidental = b.accidental.or(a.accidental);
-            }
-            same
-        });
-
-        self.common_losses(record, losses);
-        self.stems_up += match record.list("Opts").find_map(|o| o.strip_prefix("Stem=")) {
-            Some("Up") => 1,
-            Some("Down") => -1,
-            _ => 0,
-        };
-        losses.add_if(has_rest, Loss::RestWithNote);
-        losses.add_if(special_heads, Loss::Noteheads);
-        losses.add_if(record.has("Opts", "Muted"), Loss::MutedNotes);
-        self.hairpin_at(record);
-        if notes.is_empty() {
+        if parts.iter().all(Vec::is_empty) {
             return None;
         }
-        notes[0].lyrics = self.syllables(record, &notes);
-        self.push(match notes.len() {
-            1 => StaffItem::Note(notes.remove(0)),
-            _ => StaffItem::Chord(notes),
-        });
+
+        self.common_losses(record, losses);
+        let stem = match record.list("Opts").find_map(|o| o.strip_prefix("Stem=")) {
+            Some("Up") => Some(true),
+            Some("Down") => Some(false),
+            _ => None,
+        };
+        self.stems_up += stem.map_or(0, |up| if up { 1 } else { -1 });
+        losses.add_if(special_heads, Loss::Noteheads);
+        losses.add_if(record.has("Opts", "Muted"), Loss::MutedNotes);
+
+        let (mut main, held) = if has_rest {
+            parts.retain(|p| !p.is_empty());
+            parts.iter_mut().for_each(|p| set_stems(p, stem));
+            let rest = StaffItem::Rest(first);
+            let notes = chord(parts.concat());
+            // The next item starts when the shorter part is done.
+            if item_ticks(&notes) <= item_ticks(&rest) { (notes, Some(rest)) } else { (rest, Some(notes)) }
+        } else {
+            let average = |p: &[NoteEvent]| p.iter().map(|n| n.pos as f32).sum::<f32>() / p.len() as f32;
+            let [a, b] = &mut parts[..] else {
+                return None;
+            };
+            let ticks = |p: &[NoteEvent]| p.first().map_or(0, |n| duration_ticks(n.duration));
+            if a.is_empty() || b.is_empty() || grace || ticks(a) == ticks(b) {
+                let mut all = std::mem::take(a);
+                // One stem for both, so one length as well
+                all.append(b);
+                set_stems(&mut all, stem);
+                (chord(all), None)
+            } else {
+                // Each part has its own stem, the other way than the other one.
+                let up = stem.unwrap_or(average(a) >= average(b));
+                set_stems(a, Some(up));
+                set_stems(b, Some(!up));
+                let first_is_short = ticks(a) < ticks(b);
+                let (a, b) = (chord(std::mem::take(a)), chord(std::mem::take(b)));
+                if first_is_short { (a, Some(b)) } else { (b, Some(a)) }
+            }
+        };
+        let mut held = held;
+        let sung = if main.notes().is_empty() { held.as_mut() } else { Some(&mut main) };
+        if let Some(sung) = sung {
+            let lyrics = self.syllables(record, sung.notes());
+            match sung {
+                StaffItem::Note(note) => note.lyrics = lyrics,
+                StaffItem::Chord(notes) => notes[0].lyrics = lyrics,
+                _ => {}
+            }
+        }
+        self.hairpin_at(record);
+        self.held.extend(held.map(|item| Held { place: self.place(), item }));
+        self.beams.push((self.staff.items.len(), beam_of(record)));
+        self.push(main);
         self.hold_last(losses);
         if !self.octaves_used.contains(&self.octave) {
             self.octaves_used.push(self.octave);
@@ -686,7 +795,8 @@ impl StaffBuilder {
         let duration = parse_duration(record, "Dur")?;
         self.common_losses(record, losses);
         self.hairpin_at(record);
-        self.push(StaffItem::Rest(duration));
+        let hidden = record.get("Visibility") == Some("Never");
+        self.push(if hidden { StaffItem::Space(duration) } else { StaffItem::Rest(duration) });
         self.hold_last(losses);
         Some(())
     }
@@ -701,7 +811,7 @@ impl StaffBuilder {
         if any(&["Fermata"]) {
             self.fermata = self.fermata.or(Some(None));
         }
-        losses.add_if(any(&["Stem", "Beam"]), Loss::StemsAndBeams);
+        losses.add_if(has_direction(record), Loss::CurveDirections);
     }
 
     /// Hairpins are a flag on each note they cover; the model marks their start and end instead.
@@ -851,6 +961,9 @@ impl StaffBuilder {
             losses.add(Loss::Lyrics);
         }
         self.fill_full_bar_rest(losses);
+        if self.has_beams {
+            self.staff.items = match_beams(std::mem::take(&mut self.staff.items), &self.beams);
+        }
         self.set_hairpin(None);
         // With nothing after it, a fermata can only be meant for the last note
         if self.fermata.is_some() {
@@ -893,8 +1006,32 @@ impl StaffBuilder {
             with_next: self.with_next,
             joined_to_next: self.joined_to_next,
             stems_up: self.stems_up,
+            held: self.held,
+            breaks: self.breaks,
         }
     }
+}
+
+/// Stems of whole notes don't show.
+fn set_stems(notes: &mut [NoteEvent], up: Option<bool>) {
+    if let Some(up) = up {
+        let with_stem = notes.iter_mut().filter(|n| n.duration.base != DurationBase::Whole);
+        with_stem.for_each(|n| n.stem = StemMode::from_up(up));
+    }
+}
+
+/// `Beam=First`, `Beam` and `Beam=End`; notes without it have their own flag.
+fn beam_of(record: &Record) -> FileBeam {
+    match record.list("Opts").find(|o| o.split('=').next() == Some("Beam")) {
+        None => FileBeam::None,
+        Some("Beam=First") => FileBeam::Starts,
+        Some(_) => FileBeam::Continues,
+    }
+}
+
+/// Whether a slur or tie is set to go `Upward` or `Downward`.
+fn has_direction(record: &Record) -> bool {
+    record.list("Opts").any(|o| o.starts_with("Slur=") || o.starts_with("Tie="))
 }
 
 fn parse_duration(record: &Record, key: &str) -> Option<Duration> {

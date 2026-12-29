@@ -1091,8 +1091,15 @@ button.kc-readout:focus-visible {
   align-items: center;
   gap: 8px 12px;
 }
+#setup-comments {
+  height: var(--kc-control-h);
+  min-height: var(--kc-control-h);
+  max-height: 30vh;
+  padding: 5px 8px;
+  resize: vertical;
+}
 #setup-staves {
-  max-height: max(150px, calc(100vh - 330px));
+  max-height: max(150px, calc(100vh - 370px));
   overflow-y: auto;
   scrollbar-gutter: stable;
 }

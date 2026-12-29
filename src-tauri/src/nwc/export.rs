@@ -5,11 +5,12 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::beaming::{beamed_items, layout_beams};
+use crate::beaming::{beamed_items, stem_directions};
 use crate::endings::{ending_groups, endings_to_follow, EndingPasses};
 use crate::fermatas::{extra_sixteenths, fermata_on};
 use crate::hairpins::{hairpins, takes_no_place, HairpinKind};
 use crate::jumps::{marks_missing, FlowMark};
+use crate::line_breaks;
 use crate::lyrics::{continues, Lyric};
 use crate::mixer::{plays_drums, DRUM_CHANNEL};
 use crate::model::{
@@ -48,11 +49,13 @@ pub fn export_nwctxt(score: &Score) -> NwcExport {
     let first = copyright.next().unwrap_or("");
     let rest = copyright.collect::<Vec<_>>().join(" ");
     out.line(&format!(
-        "|SongInfo|Title:{}|Author:{}|Lyricist:\"\"|Copyright1:{}|Copyright2:{}|Comments:\"\"",
+        "|SongInfo|Title:{}|Author:{}|Lyricist:{}|Copyright1:{}|Copyright2:{}|Comments:{}",
         quote(&info.title),
         quote(&info.composer),
+        quote(&info.lyricist),
         quote(first),
         quote(&rest),
+        quote(&info.comments),
     ));
 
     let channels = channels(&score.staves);
@@ -149,11 +152,15 @@ struct Context {
     triplet: Option<&'static str>,
     beam: Option<&'static str>,
     stem: Option<&'static str>,
+    /// The same, also where it is left to the pitch.
+    drawn_stem: Option<&'static str>,
     hairpin: Option<&'static str>,
     lyric: Option<&'static str>,
     /// How far a rest makes way for another voice.
     rest_steps: i32,
     hidden: bool,
+    /// Printing starts a new line after this barline.
+    starts_line: bool,
 }
 
 impl Writer {
@@ -280,7 +287,7 @@ impl Writer {
                 self.fermata(sixteenths);
             }
             match item {
-                StaffItem::Rest(_) if split_rests.contains(&i) => {
+                StaffItem::Rest(_) | StaffItem::Space(_) if split_rests.contains(&i) => {
                     let half = Duration { base: DurationBase::Half, ..Default::default() };
                     self.item(&StaffItem::Rest(half), &contexts[i]);
                 }
@@ -329,15 +336,19 @@ impl Writer {
             StaffItem::TimeSignature { numerator, denominator } => {
                 self.line(&format!("|TimeSig|Signature:{numerator}/{denominator}"));
             }
-            StaffItem::Barline(kind) => self.line(match kind {
-                BarlineType::Single => "|Bar",
-                BarlineType::Double => "|Bar|Style:Double",
-                BarlineType::RepeatStart => "|Bar|Style:MasterRepeatOpen",
-                BarlineType::RepeatEnd => "|Bar|Style:MasterRepeatClose",
-                BarlineType::Final => "|Bar|Style:SectionClose",
-            }),
+            StaffItem::Barline(kind) => {
+                let style = match kind {
+                    BarlineType::Single => "",
+                    BarlineType::Double => "|Style:Double",
+                    BarlineType::RepeatStart => "|Style:MasterRepeatOpen",
+                    BarlineType::RepeatEnd => "|Style:MasterRepeatClose",
+                    BarlineType::Final => "|Style:SectionClose",
+                };
+                let line_break = if context.starts_line { "|SysBreak:Y" } else { "" };
+                self.line(&format!("|Bar{style}{line_break}"));
+            }
             StaffItem::Note(_) | StaffItem::Chord(_) => self.notes(item.notes(), context),
-            StaffItem::Rest(duration) => {
+            StaffItem::Rest(duration) | StaffItem::Space(duration) => {
                 let dur = duration_text(*duration, context);
                 let mut options: Vec<String> = context.hairpin.iter().map(|h| h.to_string()).collect();
                 if context.rest_steps != 0 {
@@ -369,6 +380,7 @@ impl Writer {
             },
             StaffItem::Ending(_) => {} // written from the endings the staff follows
             StaffItem::Fermata => {}   // written before its note
+            StaffItem::LineBreak => {} // written with its barline
             StaffItem::Flow(mark) => self.flow(*mark),
         }
     }
@@ -409,7 +421,7 @@ impl Writer {
         self.merged_marks += usize::from(!exact);
         if let [lower, upper] = &groups[..] {
             // The second part has its stem the other way, so the first one is on the stem's side.
-            let stem = context.stem.unwrap_or("Stem=Up");
+            let stem = context.stem.or(context.drawn_stem).unwrap_or("Stem=Up");
             let (first, second) = if stem == "Stem=Up" { (upper, lower) } else { (lower, upper) };
             let ((dur, pos), (dur2, pos2)) = (text(first), text(second));
             let options = options(&Context { stem: Some(stem), ..context.clone() });
@@ -502,8 +514,10 @@ fn contexts(staff: &Staff, placements: &[Placement]) -> Vec<Context> {
     let items = &staff.items;
     let mut out = vec![Context::default(); items.len()];
 
-    // Only the stem directions are used, and they don't depend on where the notes stand.
-    let stems = layout_beams(staff, 0..items.len(), &vec![0.0; items.len()], placements, 0.0).stems;
+    let name = |up: bool| if up { "Stem=Up" } else { "Stem=Down" };
+    for (context, up) in out.iter_mut().zip(stem_directions(staff, placements)) {
+        context.drawn_stem = up.map(name);
+    }
     for group in beamed_items(staff) {
         for (n, &i) in group.iter().enumerate() {
             out[i].beam = Some(match n {
@@ -511,13 +525,13 @@ fn contexts(staff: &Staff, placements: &[Placement]) -> Vec<Context> {
                 _ if n + 1 == group.len() => "Beam=End",
                 _ => "Beam",
             });
-            out[i].stem = stems.get(&i).map(|s| if s.up { "Stem=Up" } else { "Stem=Down" });
+            out[i].stem = out[i].drawn_stem;
         }
     }
 
     for (context, placement) in out.iter_mut().zip(placements) {
         if let (None, Some(up)) = (context.stem, placement.stem_up) {
-            context.stem = Some(if up { "Stem=Up" } else { "Stem=Down" });
+            context.stem = Some(name(up));
         }
         context.rest_steps = placement.rest_steps;
         context.hidden = placement.filler;
@@ -534,6 +548,10 @@ fn contexts(staff: &Staff, placements: &[Placement]) -> Vec<Context> {
         }
     }
 
+    for (_, barline) in line_breaks::places(std::slice::from_ref(staff)) {
+        out[barline].starts_line = true;
+    }
+
     mark_lyrics(items, &mut out);
     out
 }
@@ -543,7 +561,7 @@ fn mark_triplets(items: &[StaffItem], out: &mut [Context]) {
     let mut group: Option<(Vec<usize>, u64, u64)> = None; // items, total, shortest
     for (i, item) in items.iter().enumerate() {
         let duration = match item {
-            StaffItem::Rest(duration) => *duration,
+            StaffItem::Rest(duration) | StaffItem::Space(duration) => *duration,
             _ => match item.notes().first() {
                 Some(note) => note.duration,
                 None => continue,
@@ -591,7 +609,7 @@ fn mark_lyrics(items: &[StaffItem], out: &mut [Context]) {
 }
 
 fn starts_syllable(items: &[StaffItem], index: usize) -> bool {
-    let timed = |i: &&StaffItem| matches!(i, StaffItem::Rest(_)) || !i.notes().is_empty();
+    let timed = |i: &&StaffItem| matches!(i, StaffItem::Rest(_) | StaffItem::Space(_)) || !i.notes().is_empty();
     let previous = items[..index].iter().rev().filter(timed).find(|i| !i.is_grace());
     !items[index].is_grace() && !previous.is_some_and(|p| continues(p, &items[index]))
 }
@@ -644,13 +662,14 @@ fn lone_whole_rests(items: &[StaffItem]) -> HashSet<usize> {
             }
             Some(StaffItem::Barline(_)) | None => {
                 if let [only] = timed[..] {
-                    if items[only] == StaffItem::Rest(whole) && bar_ticks != duration_ticks(whole) {
+                    if matches!(items[only], StaffItem::Rest(d) | StaffItem::Space(d) if d == whole)
+                        && bar_ticks != duration_ticks(whole) {
                         found.insert(only);
                     }
                 }
                 timed.clear();
             }
-            Some(StaffItem::Rest(_)) => timed.push(i),
+            Some(StaffItem::Rest(_) | StaffItem::Space(_)) => timed.push(i),
             Some(item) if !item.notes().is_empty() && !item.is_grace() => timed.push(i),
             _ => {}
         }
@@ -659,7 +678,7 @@ fn lone_whole_rests(items: &[StaffItem]) -> HashSet<usize> {
 }
 
 fn is_timed(item: &StaffItem) -> bool {
-    matches!(item, StaffItem::Rest(_)) || !item.notes().is_empty()
+    matches!(item, StaffItem::Rest(_) | StaffItem::Space(_)) || !item.notes().is_empty()
 }
 
 fn is_signature(item: &StaffItem) -> bool {
@@ -724,11 +743,11 @@ mod tests {
     use crate::endings::routes;
     use crate::hairpins::is_hairpin_mark;
     use super::*;
-    use crate::model::{Articulations, BeamMode, DynamicMarking};
+    use crate::model::{Articulations, BeamMode, DynamicMarking, StemMode};
     use crate::musicxml::tests::Rng;
     use crate::nwc::import_nwc;
     use crate::playback::build_timeline;
-    use crate::voices::group;
+    use crate::voices::{self, group};
 
     fn reopen(score: &Score) -> Score {
         let export = export_nwctxt(score);
@@ -758,13 +777,14 @@ mod tests {
         score
     }
 
-    /// What NoteWorthy has no place for, removed: a third set of marks in a chord, manual beams,
-    /// empty items, stray hairpin ends.
+    /// Also without beams, stems and line breaks, which are compared as drawn.
+    /// What NoteWorthy has no place for, removed: a third set of marks in a chord, empty items, stray hairpin ends.
     fn plain(items: &[StaffItem]) -> Vec<StaffItem> {
         let mut out = Vec::new();
         for item in items {
             let mut item = item.clone();
             item.set_beam_mode(BeamMode::Auto);
+            item.set_stem_mode(StemMode::Auto);
             match &mut item {
                 StaffItem::Chord(notes) => {
                     let original = notes.clone();
@@ -784,6 +804,7 @@ mod tests {
                     }
                 }
                 StaffItem::Ending(passes) if passes.is_empty() => continue,
+                StaffItem::LineBreak => continue,
                 _ => {}
             }
             match &mut item {
@@ -853,7 +874,8 @@ mod tests {
                 let items = std::mem::take(&mut staff.items);
                 for (i, item) in items.into_iter().enumerate() {
                     if split.contains(&i) {
-                        staff.items.extend([StaffItem::Rest(half), StaffItem::Rest(half)]);
+                        let rest = if matches!(item, StaffItem::Space(_)) { StaffItem::Space } else { StaffItem::Rest };
+                        staff.items.extend([rest(half), rest(half)]);
                     } else {
                         staff.items.push(item);
                     }
@@ -872,9 +894,24 @@ mod tests {
                 }
             }
             crate::voices::sync(&mut score, &mut Default::default());
+            for i in (0..score.staves.len()).filter(|&i| group(&score.staves, i).start != i).collect::<Vec<_>>() {
+                crate::nwc::convert::unhide_unused_bars(&mut score.staves[i].items);
+            }
             let back = reopen(&score);
             let context = || format!("seed {seed}\n{}", export_nwctxt(&score).text);
             assert_eq!(back.staves.len(), score.staves.len());
+            let drawn = |score: &Score| -> Vec<_> {
+                let placements = voices::placements(&score.staves);
+                let notes = |s: &Staff, up: Vec<Option<bool>>| -> Vec<_> {
+                    let beams = beamed_items(s);
+                    let beam = |i: usize| beams.iter().position(|b| b.contains(&i));
+                    let notes = (0..s.items.len()).filter(|&i| !s.items[i].notes().is_empty());
+                    notes.map(|i| (beam(i), up[i])).collect()
+                };
+                score.staves.iter().zip(&placements).map(|(s, p)| notes(s, stem_directions(s, p))).collect()
+            };
+            assert_eq!(drawn(&back), drawn(&score), "{}", context());
+            assert_eq!(line_breaks::of(&back), line_breaks::of(&score), "{}", context());
             for ((a, b), endings) in
                 back.staves.iter().zip(&score.staves).zip(endings_to_follow(&score.staves))
             {
@@ -952,7 +989,7 @@ mod tests {
         let chord = |notes: Vec<NoteEvent>| single(vec![StaffItem::Chord(notes)]);
         let score = chord(vec![note(-2, false), note(0, true), note(4, true)]);
         let export = export_nwctxt(&score);
-        let line = "|Chord|Dur:4th,Slur|Pos:0,4|Opts:Stem=Up|Dur2:4th|Pos2:-2\r\n";
+        let line = "|Chord|Dur:4th|Pos:-2|Opts:Stem=Down|Dur2:4th,Slur|Pos2:0,4\r\n";
         assert!(export.text.contains(line), "{}", export.text);
         assert!(export.differences.is_empty());
         assert_eq!(reopen(&score).staves[0].items.last(), score.staves[0].items.last());
@@ -960,7 +997,7 @@ mod tests {
         let mut notes = vec![note(-2, false), note(0, true), note(4, true)];
         notes[2].articulations.accent = true;
         let export = export_nwctxt(&chord(notes));
-        assert!(export.text.contains("|Dur:4th,Slur,Accent|Pos:0,4|"), "{}", export.text);
+        assert!(export.text.contains("|Dur2:4th,Slur,Accent|Pos2:0,4\r\n"), "{}", export.text);
         assert_eq!(export.differences.len(), 1);
     }
 

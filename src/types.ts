@@ -60,6 +60,8 @@ export type Interval = { Semitones: number } | { Steps: number };
 export type SetupChange =
   | { kind: "Title"; value: string }
   | { kind: "Composer"; value: string }
+  | { kind: "Lyricist"; value: string }
+  | { kind: "Comments"; value: string }
   | { kind: "AddStaff"; value: ClefType }
   | { kind: "AddPiano" }
   | { kind: "RemoveStaff"; value: number }
@@ -132,6 +134,8 @@ export type EditorCommand =
   | { action: "ToggleHairpin"; kind: "Crescendo" | "Diminuendo" }
   | { action: "PressDynamic"; key: "Piano" | "Forte" | "MezzoPiano" | "MezzoForte" }
   | { action: "ToggleFermata" }
+  | { action: "ToggleLineBreak" }
+  | { action: "ToggleStem" }
   | { action: "ToggleFlowMark"; mark: FlowMark }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }
@@ -378,6 +382,9 @@ export interface SetupStaff extends MixerStaff {
 export interface ScoreSetup {
   title: string;
   composer: string;
+  lyricist: string;
+  /** Notes about the score, which are saved but not printed. */
+  comments: string;
   staves: SetupStaff[];
   /** Index of the staff with the cursor. */
   current: number;

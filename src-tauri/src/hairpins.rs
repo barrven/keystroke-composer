@@ -87,7 +87,7 @@ fn has_music(items: &[StaffItem]) -> bool {
 
 /// Marks that take no place of their own on the staff, which the cursor passes over.
 pub(crate) fn takes_no_place(item: &StaffItem) -> bool {
-    matches!(item, StaffItem::Dynamic(_) | StaffItem::Fermata)
+    matches!(item, StaffItem::Dynamic(_) | StaffItem::Fermata | StaffItem::LineBreak)
 }
 
 /// Index of the nearest item before `index` that has a place of its own.
@@ -326,7 +326,7 @@ impl Loudness {
         let mut ticks = vec![0];
         for item in items {
             now += match item {
-                StaffItem::Rest(d) => duration_ticks(*d),
+                StaffItem::Rest(d) | StaffItem::Space(d) => duration_ticks(*d),
                 _ if item.is_grace() => 0,
                 _ => item.notes().first().map_or(0, |n| duration_ticks(n.duration)),
             };

@@ -8,8 +8,11 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::layout::{STAFF_LINE_SPACING, STEP_Y};
-use crate::model::{BeamMode, Duration, DurationBase, NoteEvent, Staff, StaffItem};
-use crate::voices::Placement;
+use crate::model::{
+    BeamMode, Duration, DurationBase, MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode,
+    Voice,
+};
+use crate::voices::{placements, Placement};
 
 /// Ticks per quarter note. The smallest value that keeps every supported duration
 /// (down to a double-dotted triplet 64th) a whole number.
@@ -19,7 +22,7 @@ const TICKS_PER_WHOLE: u32 = TICKS_PER_QUARTER * 4;
 pub const BEAM_THICKNESS: f32 = STAFF_LINE_SPACING * 0.5;
 /// Distance between the outer edges of neighbouring beams in a stack.
 const BEAM_PITCH: f32 = STAFF_LINE_SPACING * 0.75;
-const STEM_LENGTH: f32 = STAFF_LINE_SPACING * 3.5;
+pub(crate) const STEM_LENGTH: f32 = STAFF_LINE_SPACING * 3.5;
 const STUB_LENGTH: f32 = STAFF_LINE_SPACING;
 const MAX_RISE: f32 = STAFF_LINE_SPACING;
 const MAX_SLOPE: f32 = 0.25;
@@ -57,7 +60,7 @@ fn base_ticks(base: DurationBase) -> u32 {
 /// Musical length of an item; 0 for everything but rests, notes and chords, and for grace notes.
 pub(crate) fn item_ticks(item: &StaffItem) -> u32 {
     match item {
-        StaffItem::Rest(d) => duration_ticks(*d),
+        StaffItem::Rest(d) | StaffItem::Space(d) => duration_ticks(*d),
         _ if item.is_grace() => 0,
         _ => item
             .notes()
@@ -239,7 +242,10 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
     for (item_index, (item, at)) in staff.items.iter().zip(&positions).enumerate() {
         let tick = at.tick;
         match item {
-            StaffItem::TimeSignature { .. } | StaffItem::Barline(_) | StaffItem::Rest(_) => {
+            StaffItem::TimeSignature { .. }
+            | StaffItem::Barline(_)
+            | StaffItem::Rest(_)
+            | StaffItem::Space(_) => {
                 auto_group = None
             }
             _ if item.is_grace() => {
@@ -329,6 +335,104 @@ pub struct TripletLabel {
     pub up: bool,
 }
 
+/// How another program beamed a note.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum FileBeam {
+    None,
+    Starts,
+    Continues,
+}
+
+/// Sets manual beaming wherever automatic beaming would differ from an imported file.
+pub(crate) fn match_beams(items: Vec<StaffItem>, wanted: &[(usize, FileBeam)]) -> Vec<StaffItem> {
+    let mut staff = Staff {
+        name: String::new(),
+        instrument: MidiPatch::default(),
+        transposition: 0,
+        voice: Voice::Top,
+        joined: StaffJoin::Apart,
+        items,
+    };
+    // Setting one note can change how automatic beaming treats the next, hence several passes.
+    for _ in 0..8 {
+        let joined: HashSet<usize> = beamed_items(&staff)
+            .iter()
+            .flat_map(|group| group[1..].iter().copied())
+            .collect();
+        let mut changed = false;
+        for &(index, beam) in wanted {
+            let item = &mut staff.items[index];
+            if !item.is_beamable() || joined.contains(&index) == (beam == FileBeam::Continues) {
+                continue;
+            }
+            let mode = match beam {
+                FileBeam::Continues => BeamMode::Join,
+                FileBeam::Starts => BeamMode::Break,
+                FileBeam::None => BeamMode::Flag,
+            };
+            changed |= item.beam_mode() != mode;
+            item.set_beam_mode(mode);
+        }
+        if !changed {
+            break;
+        }
+    }
+    staff.items
+}
+
+/// Which way the stem of every note points; `None` for everything else.
+pub(crate) fn stem_directions(staff: &Staff, placements: &[Placement]) -> Vec<Option<bool>> {
+    // They don't depend on where the notes stand.
+    let xs = vec![0.0; staff.items.len()];
+    let beams = layout_beams(staff, 0..staff.items.len(), &xs, placements, 0.0);
+    let own = |(i, item): (usize, &StaffItem)| {
+        if item.notes().is_empty() {
+            return None;
+        }
+        let (lowest, highest) = pos_range(item.notes());
+        let up = item.is_grace() || placements[i].stem_up.unwrap_or(lowest + highest < 0);
+        Some(beams.stems.get(&i).map_or(up, |stem| stem.up))
+    };
+    staff.items.iter().enumerate().map(own).collect()
+}
+
+/// Turns the stems of notes around, or lets them follow the pitch again when they already are.
+/// Beamed notes share a direction. Returns what to tell the user, if anything.
+pub fn toggle_stems(score: &mut Score, targets: &[(usize, usize)]) -> Option<String> {
+    let staves = &score.staves;
+    let grouped: Vec<Vec<Vec<usize>>> = staves.iter().map(beamed_items).collect();
+    let mut notes: Vec<(usize, usize)> = Vec::new();
+    for &(staff, item) in targets {
+        let note = &staves[staff].items[item];
+        if note.notes().is_empty() || note.is_grace() {
+            continue;
+        }
+        match grouped[staff].iter().find(|g| g.contains(&item)) {
+            Some(group) => notes.extend(group.iter().map(|&i| (staff, i))),
+            None => notes.push((staff, item)),
+        }
+    }
+    if notes.is_empty() {
+        return Some("Go to a note first to turn its stem around".into());
+    }
+    let is_set = |&(staff, item): &(usize, usize)| staves[staff].items[item].stem_mode() != StemMode::Auto;
+    let modes: Vec<StemMode> = if notes.iter().all(is_set) {
+        vec![StemMode::Auto; notes.len()]
+    } else {
+        let placed = placements(staves);
+        let now: Vec<_> = staves.iter().zip(&placed).map(|(s, p)| stem_directions(s, p)).collect();
+        let turned = |&(staff, item): &(usize, usize)| match staves[staff].items[item].stem_mode() {
+            StemMode::Auto => StemMode::from_up(now[staff][item] != Some(true)),
+            set => set,
+        };
+        notes.iter().map(turned).collect()
+    };
+    for ((staff, item), mode) in notes.into_iter().zip(modes) {
+        score.staves[staff].items[item].set_stem_mode(mode);
+    }
+    None
+}
+
 #[derive(Debug, Default)]
 pub struct StaffBeams {
     /// Stems of beamed notes, by item index. Notes missing here keep their own stem and flag.
@@ -381,7 +485,10 @@ fn layout_group(
     // Grace notes always point up, so they read apart from the notes they lead into.
     let grace = item(first).is_grace();
     let scale = if grace { GRACE_SCALE } else { 1.0 };
-    let up = grace || placements[first.item_index].stem_up.unwrap_or(lowest + highest < 0);
+    let up = grace || group
+            .iter()
+            .find_map(|m| placements[m.item_index].stem_up)
+            .unwrap_or(lowest + highest < 0);
     // Direction from noteheads to beam, in canvas y.
     let dir = if up { -1.0 } else { 1.0 };
 

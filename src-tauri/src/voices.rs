@@ -77,7 +77,7 @@ pub(crate) fn sync_signs(
             old_clef = *clef;
         }
         // An ending would be a second one next to that of the first voice.
-        if is_shared_sign(item) || matches!(item, StaffItem::Ending(_)) {
+        if is_shared_sign(item) || matches!(item, StaffItem::Ending(_) | StaffItem::LineBreak) {
             continue;
         }
         if *item == StaffItem::Fermata {
@@ -284,7 +284,7 @@ pub(crate) fn make_room(items: &mut Vec<StaffItem>, at: usize, ticks: u32) {
     let filled: u32 = items[start..end].iter().map(item_ticks).sum();
     let too_long = (filled + ticks).saturating_sub(Meter::new(numerator, denominator).measure);
     let mut taken = 0;
-    while taken < too_long && matches!(items.get(at), Some(StaffItem::Rest(_))) {
+    while taken < too_long && matches!(items.get(at), Some(StaffItem::Rest(_) | StaffItem::Space(_))) {
         taken += item_ticks(&items.remove(at));
     }
     items.splice(at..at, rests(taken.saturating_sub(too_long)));
@@ -293,8 +293,10 @@ pub(crate) fn make_room(items: &mut Vec<StaffItem>, at: usize, ticks: u32) {
 /// How an item is drawn so that the voices on a staff stay apart.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Placement {
-    /// Set where several voices have notes in the same bar. Otherwise the pitch decides.
+    /// Set by hand, or where several voices sound together. Otherwise the pitch decides.
     pub stem_up: Option<bool>,
+    /// Whether other voices sound together with this item, so that it keeps to its own side.
+    pub shared: bool,
     /// How far noteheads and rests move right to clear those of another voice.
     pub head_dx: f32,
     /// Further shifts of accidentals and dots, on top of `head_dx`.
@@ -302,7 +304,8 @@ pub struct Placement {
     pub dots_dx: f32,
     /// Lines and spaces that a rest moves up.
     pub rest_steps: i32,
-    /// A rest in a bar where its voice has no notes. It only keeps count, so it isn't printed.
+    /// A space, or a rest in a bar where its voice has no notes. It only keeps count, so it isn't
+    /// printed.
     pub filler: bool,
 }
 
@@ -323,7 +326,7 @@ pub fn placements(staves: &[Staff]) -> Vec<Vec<Placement>> {
 
 fn place_group(voices: &[Staff]) -> Vec<Vec<Placement>> {
     let mut out: Vec<Vec<Placement>> =
-        voices.iter().map(|v| vec![Placement::default(); v.items.len()]).collect();
+        voices.iter().map(|v| v.items.iter().map(set_by_hand).collect()).collect();
     if voices.len() < 2 {
         return out;
     }
@@ -337,17 +340,35 @@ fn place_group(voices: &[Staff]) -> Vec<Vec<Placement>> {
         .collect();
     let has_notes = |voice: usize, bar: usize| in_use[voice].get(bar) == Some(&true);
 
+    // Where each voice leaves its time to the others
+    let spaces: Vec<Vec<Range<u32>>> = voices.iter().map(|v| spaces(&v.items)).collect();
+    let sounds = |voice: usize, bar: usize, start: u32, end: u32| {
+        // Spaces that follow each other are one, so an item is in one of them or in none.
+        let left_out = spaces[voice].iter().any(|s| s.start <= start && end <= s.end && start < s.end);
+        has_notes(voice, bar) && !left_out
+    };
+
     let mut columns: BTreeMap<u32, Vec<(usize, usize)>> = BTreeMap::new();
     let mut rests = Vec::new();
     for (v, voice) in voices.iter().enumerate() {
         let (mut bar, mut tick) = (0, 0);
         for (i, item) in voice.items.iter().enumerate() {
             let placement = &mut out[v][i];
-            let shared = (1..voices.len()).any(|other| has_notes(other, bar));
-            let last = !(v + 1..voices.len()).any(|other| has_notes(other, bar));
-            placement.filler = v > 0 && !has_notes(v, bar) && matches!(item, StaffItem::Rest(_));
+            let end = tick + item_ticks(item);
+            // A bar without spaces is shared from start to end
+            let among = |others: Range<usize>| {
+                others.into_iter().any(|o| if o == v { has_notes(v, bar) } else { sounds(o, bar, tick, end) })
+            };
+            let alone = !(0..voices.len()).any(|o| o != v && sounds(o, bar, tick, end))
+                && (0..voices.len()).any(|o| o != v && has_notes(o, bar));
+            let shared = among(1..voices.len()) && !alone;
+            let last = !among(v + 1..voices.len());
+            let is_space = matches!(item, StaffItem::Space(_));
+            placement.filler =
+                is_space || v > 0 && !has_notes(v, bar) && matches!(item, StaffItem::Rest(_));
             if shared || v > 0 && placement.filler {
-                placement.stem_up = Some(!last || v == 0);
+                placement.shared = true;
+                placement.stem_up = placement.stem_up.or(Some(!last || v == 0));
                 placement.rest_steps = match (v, last) {
                     (0, _) => REST_STEPS,
                     (_, true) => -REST_STEPS,
@@ -376,6 +397,31 @@ fn place_group(voices: &[Staff]) -> Vec<Vec<Placement>> {
         out[v][i].head_dx = right.fold(0.0, f32::max);
     }
     out
+}
+
+fn set_by_hand(item: &StaffItem) -> Placement {
+    Placement {
+        stem_up: item.stem_mode().up(),
+        filler: matches!(item, StaffItem::Space(_)),
+        ..Placement::default()
+    }
+}
+
+/// The stretches of a voice that are left to the others.
+fn spaces(items: &[StaffItem]) -> Vec<Range<u32>> {
+    let mut found: Vec<Range<u32>> = Vec::new();
+    let mut tick = 0;
+    for item in items {
+        let end = tick + item_ticks(item);
+        if matches!(item, StaffItem::Space(_)) {
+            match found.last_mut() {
+                Some(last) if last.end == tick => last.end = end,
+                _ => found.push(tick..end),
+            }
+        }
+        tick = end;
+    }
+    found
 }
 
 /// Notes of one voice that start together with those of other voices.

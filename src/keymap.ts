@@ -205,6 +205,12 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "b":
     case "B":
       return { kind: "editor", cmd: { action: "CycleBeamMode" } };
+    case "s":
+    case "S":
+      return { kind: "editor", cmd: { action: "ToggleStem" } };
+    case "n":
+    case "N":
+      return { kind: "editor", cmd: { action: "ToggleLineBreak" } };
     case "7":
       return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Sharp" } };
     case "8":

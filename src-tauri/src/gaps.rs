@@ -5,7 +5,7 @@
 //! A gap is given by the index of the item it is before. The empty slot at the end of a staff is
 //! not one of them: there, the cursor's index is the number of items.
 
-use crate::fermatas::fermata_on;
+use crate::fermatas::marks_end;
 use crate::hairpins::{is_played, item_before, skip_marks, takes_no_place};
 use crate::layout::{head_center, item_span};
 use crate::model::StaffItem;
@@ -39,7 +39,7 @@ pub(crate) fn past_signs(items: &[StaffItem], index: usize) -> (usize, bool) {
 /// The gap at the start of the bar that the barline at `barline` opens. `None` at the end of the
 /// staff, which has its own slot.
 pub(crate) fn start_of_bar(items: &[StaffItem], barline: usize) -> Option<usize> {
-    let start = fermata_on(items, barline).unwrap_or(barline) + 1;
+    let start = marks_end(items, barline);
     let index = skip_marks(items, markings_end(items, start));
     is_gap(items, index).then_some(index)
 }

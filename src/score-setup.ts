@@ -11,7 +11,7 @@ import type {
 } from "./types";
 
 /**
- * The score setup window: title, composer, and the staves with their names, groups and sounds.
+ * The score setup window: title, composer, lyricist, comments, and the staves with their names, groups and sounds.
  * Every rule about them is in Rust.
  */
 
@@ -32,6 +32,8 @@ export interface SetupWindow {
   /** Shows changes made elsewhere, such as undo or opening a score. */
   sync(): void;
 }
+
+type TextField = HTMLInputElement | HTMLTextAreaElement;
 
 interface Row {
   root: HTMLElement;
@@ -96,6 +98,8 @@ export function createSetupWindow(host: SetupHost): SetupWindow {
   const list = byId("setup-staves");
   const title = byId("setup-title") as HTMLInputElement;
   const composer = byId("setup-composer") as HTMLInputElement;
+  const lyricist = byId("setup-lyricist") as HTMLInputElement;
+  const comments = byId("setup-comments") as HTMLTextAreaElement;
   const kind = byId("setup-kind") as HTMLSelectElement;
   const menuButton = byId("btn-file");
   const menuTitle = menuButton.title;
@@ -104,7 +108,7 @@ export function createSetupWindow(host: SetupHost): SetupWindow {
   let staves: SetupStaff[] = [];
   let families: InstrumentFamily[] | null = null;
   /** What each field said when it was filled in, to send only what the user changed. */
-  const filled = new Map<HTMLInputElement, string>();
+  const filled = new Map<TextField, string>();
   /** Changes run one after the other, so that a staff's number is right when it is used. */
   let queue: Promise<void> = Promise.resolve();
   /** The score is being updated from here, which shows the result itself. */
@@ -139,7 +143,7 @@ export function createSetupWindow(host: SetupHost): SetupWindow {
     });
   }
 
-  function commit(field: HTMLInputElement, toChange: (text: string) => SetupChange): void {
+  function commit(field: TextField, toChange: (text: string) => SetupChange): void {
     if (!filled.has(field) || filled.get(field) === field.value) return;
     filled.set(field, field.value);
     change(toChange(field.value));
@@ -147,16 +151,20 @@ export function createSetupWindow(host: SetupHost): SetupWindow {
 
   const commitTitle = () => commit(title, (value) => ({ kind: "Title", value }));
   const commitComposer = () => commit(composer, (value) => ({ kind: "Composer", value }));
+  const commitLyricist = () => commit(lyricist, (value) => ({ kind: "Lyricist", value }));
+  const commitComments = () => commit(comments, (value) => ({ kind: "Comments", value }));
   const commitName = (staff: number) =>
     commit(rows[staff].name, (name) => ({ kind: "RenameStaff", value: { staff, name } }));
 
   function commitAll(): void {
     commitTitle();
     commitComposer();
+    commitLyricist();
+    commitComments();
     rows.forEach((_, i) => commitName(i));
   }
 
-  function fill(field: HTMLInputElement, text: string): void {
+  function fill(field: TextField, text: string): void {
     // Text that is being typed stays.
     if (field === document.activeElement && filled.has(field) && filled.get(field) !== field.value) return;
     if (field.value !== text) field.value = text;
@@ -331,6 +339,8 @@ export function createSetupWindow(host: SetupHost): SetupWindow {
     staves = setup.staves;
     fill(title, setup.title);
     fill(composer, setup.composer);
+    fill(lyricist, setup.lyricist);
+    fill(comments, setup.comments);
     while (rows.length > staves.length) {
       const row = rows.pop()!;
       filled.delete(row.name);
@@ -380,6 +390,8 @@ export function createSetupWindow(host: SetupHost): SetupWindow {
 
   title.addEventListener("change", commitTitle);
   composer.addEventListener("change", commitComposer);
+  lyricist.addEventListener("change", commitLyricist);
+  comments.addEventListener("change", commitComments);
   byId("setup-add").addEventListener("submit", (e) => {
     e.preventDefault();
     commitAll();
@@ -414,6 +426,7 @@ export function createSetupWindow(host: SetupHost): SetupWindow {
       if (!e.repeat) dialog.close();
       return;
     }
+    if (e.target instanceof HTMLTextAreaElement) return;
     if (e.target instanceof HTMLInputElement) {
       if (e.key === "Enter") {
         e.preventDefault();
