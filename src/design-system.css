@@ -535,6 +535,26 @@ body {
   outline: none;
 }
 
+/* The lyrics button, and the keys shown at the bottom while typing. */
+.kc-lyric-keys {
+  display: none;
+  align-items: center;
+  gap: var(--kc-space-3);
+}
+.kc-lyric-keys strong {
+  white-space: nowrap;
+}
+.typing-lyrics > :not(#lyric-keys) {
+  display: none;
+}
+.typing-lyrics > #lyric-keys {
+  display: flex;
+}
+#btn-lyrics[aria-pressed="true"] {
+  background: var(--kc-accent-soft);
+  border-color: var(--kc-accent-border);
+}
+
 /* Lies over the syllable it edits, with its text in the same place as on the score. */
 .kc-lyric-input {
   position: absolute;

@@ -125,6 +125,7 @@ export type EditorCommand =
   | { action: "ToggleAccent" }
   | { action: "ToggleTenuto" }
   | { action: "StartLyrics" }
+  | { action: "EditLyricAt"; x: number; y: number; or_note: boolean }
   | { action: "TypeLyrics"; text: string }
   | { action: "LeaveLyric"; text: string | null; to: LyricMove }
   | { action: "CycleBarline" }

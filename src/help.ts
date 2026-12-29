@@ -43,7 +43,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
       ["H / Shift+H", "Crescendo, diminuendo"],
       ["U", "Fermata"],
       ["B", "Beam of the note"],
-      ["L", "Lyrics"],
+      ["L", "Lyrics. Double-click a word to edit it"],
       ["E", "1st, 2nd, ... ending"],
       ["D", "D.C., D.S., Fine and coda"],
     ],

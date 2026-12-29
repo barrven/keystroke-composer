@@ -1,11 +1,13 @@
 import type { KeyAction } from "./keymap";
 
-/** The menu that a right click on the score opens, for what is selected. */
+/** The menu that a right click on the score opens, for what is selected or under the mouse. */
 
 interface ContextMenuHost {
   canvas: HTMLCanvasElement;
   hasSelection(): boolean;
   run(action: KeyAction): void;
+  /** Starts typing the lyrics at this place in the window. */
+  editLyrics(clientX: number, clientY: number): void;
   /** Gives the keyboard back to the score. */
   focusScore(): void;
 }
@@ -25,19 +27,24 @@ const ACTIONS: Record<string, KeyAction> = {
 export function createContextMenu(host: ContextMenuHost): ContextMenu {
   const menu = document.getElementById("menu-score")!;
   const items = Array.from(menu.querySelectorAll<HTMLButtonElement>("[role=menuitem]"));
+  /** Where the click was that opened the menu. */
+  let place = { x: 0, y: 0 };
   const enabled = () => items.filter((item) => !item.disabled);
 
   for (const item of items) {
     item.addEventListener("pointerenter", () => item.focus());
     item.addEventListener("click", () => {
       menu.hidePopover();
-      host.run(ACTIONS[item.dataset.score!]);
+      if (item.dataset.score === "lyrics") host.editLyrics(place.x, place.y);
+      else host.run(ACTIONS[item.dataset.score!]);
     });
   }
 
   function open(x: number, y: number): void {
+    place = { x, y };
     for (const item of items) {
-      item.disabled = item.dataset.score !== "paste" && !host.hasSelection();
+      const needsSelection = !["paste", "lyrics"].includes(item.dataset.score!);
+      item.disabled = needsSelection && !host.hasSelection();
     }
     menu.showPopover();
     menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;

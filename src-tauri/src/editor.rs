@@ -143,6 +143,9 @@ pub enum EditorCommand {
     ToggleTenuto,
     /// Starts typing words under the notes. Ends with any command that isn't about lyrics.
     StartLyrics,
+    /// Starts on the syllable, or the empty place for one, at a point on the page. With
+    /// `or_note`, a point elsewhere means the note there.
+    EditLyricAt { x: i32, y: i32, or_note: bool },
     /// Text as typed or pasted; see `lyric_entry.rs`.
     TypeLyrics { text: String },
     /// Keeps `text` on the current note, unless it wasn't changed, and moves on.
@@ -425,6 +428,7 @@ impl EditorState {
                 | EditorCommand::SelectAll
                 | EditorCommand::SelectArea { .. }
                 | EditorCommand::StartLyrics
+                | EditorCommand::EditLyricAt { .. }
                 | EditorCommand::EditSetup { .. }
         );
         let place = (self.cursor.staff_index, self.cursor.item_index);
@@ -693,14 +697,15 @@ impl EditorState {
             EditorCommand::ToggleTenuto => {
                 self.entry.articulations.tenuto = !self.entry.articulations.tenuto;
             }
-            EditorCommand::StartLyrics => {
-                let items = &self.score.staves[self.cursor.staff_index].items;
-                match lyric_entry::start(items, self.cursor.item_index) {
-                    Some(at) => {
-                        self.cursor.item_index = at;
-                        self.lyric_verse = Some(0);
-                    }
-                    None => self.notice = Some("Enter some notes first, then type their words".into()),
+            EditorCommand::StartLyrics => self.start_lyrics(),
+            EditorCommand::EditLyricAt { x, y, or_note } => {
+                let (x, y) = (x as f32, y as f32);
+                if let Some((staff_index, item_index, verse)) = lyric_entry::at_point(&self.score, x, y) {
+                    self.cursor = Cursor { staff_index, item_index, pos: self.cursor.pos };
+                    self.lyric_verse = Some(verse);
+                } else if or_note {
+                    self.point_at(x, y);
+                    self.start_lyrics();
                 }
             }
             EditorCommand::TypeLyrics { text } => {
@@ -834,6 +839,17 @@ impl EditorState {
             | EditorCommand::Cut
             | EditorCommand::Paste
             | EditorCommand::Transpose { .. } => unreachable!("handled in selection.rs"),
+        }
+    }
+
+    fn start_lyrics(&mut self) {
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        match lyric_entry::start(items, self.cursor.item_index) {
+            Some(at) => {
+                self.cursor.item_index = at;
+                self.lyric_verse = Some(0);
+            }
+            None => self.notice = Some("Enter some notes first, then type their words".into()),
         }
     }
 
@@ -1697,5 +1713,23 @@ mod tests {
         set(&mut ed, BarlineType::RepeatStart);
         set(&mut ed, BarlineType::Double);
         assert_eq!(bars(&ed, 1), [BarlineType::RepeatStart]);
+    }
+
+    #[test]
+    fn lyrics_start_where_the_mouse_points() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::InsertNote);
+        let first = ed.score.staves[0].items.len() - 2;
+        ed.apply(EditorCommand::EditLyricAt { x: 0, y: 0, or_note: false });
+        assert_eq!(ed.lyric_verse, None);
+        // On the first note, not in a line of lyrics
+        let xs = crate::selection::item_xs(&ed.score);
+        let x = xs[0][first] as i32 + 16;
+        let y = crate::layout::first_staff_top(&ed.score) as i32 + 24;
+        ed.apply(EditorCommand::EditLyricAt { x, y, or_note: false });
+        assert_eq!(ed.lyric_verse, None);
+        ed.apply(EditorCommand::EditLyricAt { x, y, or_note: true });
+        assert_eq!((ed.lyric_verse, ed.cursor.item_index), (Some(0), first));
     }
 }
