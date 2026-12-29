@@ -591,7 +591,7 @@ mod tests {
             run(&mut ed, &[MoveLeft]);
             assert_eq!(ed.cursor.item_index, at);
         }
-        run(&mut ed, &[InsertNote]);
+        run(&mut ed, &[MoveRight, MoveRight, MoveRight, InsertNote]);
         assert_eq!(kinds(&ed), "nnrn|n");
     }
 
