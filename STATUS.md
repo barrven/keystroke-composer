@@ -43,6 +43,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
   - Zoom from 25% to 400% (`src/zoom.ts`): `Ctrl` with the wheel, pinch, `Ctrl++` / `Ctrl+-` / `Ctrl+0` or the View menu. The level is kept between sessions, on the computer and not in the score
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
+  - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in **View > Theme** and the settings panel
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
@@ -51,7 +52,6 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
   - [ ] **More MusicXML notation** — slashes on grace notes and tuplets other than triplets are dropped on import
-  - [ ] **Expand theme palettes** using `[data-palette="..."]` overrides in `src/design-system.css`
 
 ## Decisions
 
@@ -124,6 +124,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-29 | **Chords with two rhythms become voices** | The shorter part stays in its voice and the longer one is held in another, up to three in all. The rest of that voice is `StaffItem::Space`: time without a printed rest, drawn as a ghost for the voice with the cursor. A fourth voice doesn't fit, so those chords are still shortened and reported. |
 | 2026-12-29 | **Imported stems and beams are only kept where the app would do it differently** | `keep_unusual_stems` and `match_beams` leave the others on automatic, so they follow later edits. |
 | 2026-12-29 | **A line break is an item after a barline on the top staff** | It is for printing the full score; single parts break their own lines. Manual note spacing from NoteWorthy is left out, as the app spaces notes itself. |
+| 2026-12-29 | **The title bar button goes between the last light and the last dark theme used** | One click still turns light into dark with more than two themes. Picking one by name is in the View menu and the settings. System means Light or Dark, and the button leaves it. |
 
 ## Learnings / Gotchas
 
@@ -134,6 +135,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **`cursor.item_index` is not always highlighted:** with `EditorState::gap` the cursor is before it. Use `highlighted_item` or `current_item`.
 - **Dynamics, hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
+- **A color theme is in two places:** `[data-theme]` in `src/design-system.css` and `PALETTES` in `src/canvas.ts`. Keep the paper, ink and accent the same in both.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.
 - **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.

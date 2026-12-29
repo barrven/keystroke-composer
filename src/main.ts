@@ -36,14 +36,13 @@ import type {
   EditorFrame,
   MusicFontId,
   PlayheadTrack,
-  ThemeMode,
   Voice,
 } from "./types";
+import { createThemes } from "./themes";
 import { createTransposeDialog } from "./transpose";
 import { createCursorView } from "./viewport";
 import { createZoom } from "./zoom";
 
-const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
 const BAR_WARNINGS_KEY = "kc.barWarnings";
 
@@ -80,9 +79,6 @@ const elLyrics = document.getElementById("btn-lyrics") as HTMLButtonElement;
 const elPlayIcon = document.getElementById("icon-play")!;
 const elStopIcon = document.getElementById("icon-stop")!;
 const stage = document.getElementById("canvas-wrap")!;
-const elThemeBtn = document.getElementById("btn-theme") as HTMLButtonElement;
-const elSun = document.getElementById("icon-sun")!;
-const elMoon = document.getElementById("icon-moon")!;
 const elSettings = document.getElementById("settings")!;
 const elBarWarnings = document.getElementById("setting-bar-warnings") as HTMLInputElement;
 const elToast = document.getElementById("toast")!;
@@ -131,15 +127,9 @@ const POSITION_POLL_MS = 100;
 
 let playback: Playback | null = null;
 
-let theme: ThemeMode = loadTheme();
+const themes = createThemes({ changed: scheduleRender, focusScore: () => canvas.focus() });
 let musicFont: MusicFontId = loadMusicFont();
 let showBarWarnings = localStorage.getItem(BAR_WARNINGS_KEY) !== "off";
-
-function loadTheme(): ThemeMode {
-  const saved = localStorage.getItem(THEME_KEY);
-  if (saved === "light" || saved === "dark") return saved;
-  return "dark";
-}
 
 function loadMusicFont(): MusicFontId {
   const saved = localStorage.getItem(FONT_KEY);
@@ -147,21 +137,6 @@ function loadMusicFont(): MusicFontId {
     return saved;
   }
   return "Leland";
-}
-
-function applyTheme(next: ThemeMode): void {
-  theme = next;
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem(THEME_KEY, next);
-  elSun.classList.toggle("hidden", next !== "dark");
-  elMoon.classList.toggle("hidden", next !== "light");
-  elThemeBtn.title =
-    next === "dark" ? "Switch to light mode" : "Switch to dark mode";
-  scheduleRender();
-}
-
-function toggleTheme(): void {
-  applyTheme(theme === "dark" ? "light" : "dark");
 }
 
 function setBarWarnings(show: boolean): void {
@@ -193,15 +168,15 @@ function scheduleRender(): void {
         context,
         currentFrame.scene,
         page.place(),
-        theme,
+        themes.current(),
         musicFont,
         currentPlayheads(),
         showBarWarnings,
       );
       // The playhead, the lyrics field and the mouse each keep their own place in view.
       cursorView.follow(playback !== null || lyrics.active() || pointer.active());
-      renderNotePreview(previewCanvas, pCtx, currentFrame.status, theme, musicFont);
-      renderClefPreview(clefCanvas, cCtx, currentFrame.status.clef, theme, musicFont);
+      renderNotePreview(previewCanvas, pCtx, currentFrame.status, themes.current(), musicFont);
+      renderClefPreview(clefCanvas, cCtx, currentFrame.status.clef, themes.current(), musicFont);
     }
   });
 }
@@ -504,8 +479,14 @@ function menuItemState(item: string): ItemState {
     case "copy":
     case "transpose":
       return { disabled: !status?.has_selection };
+    case "system":
+    case "light":
+    case "sage":
+    case "classic":
     case "dark":
-      return { checked: theme === "dark" };
+    case "nordic":
+    case "synthwave":
+      return { checked: themes.choice() === item };
     case "barWarnings":
       return { checked: showBarWarnings };
     case "Leland":
@@ -552,11 +533,6 @@ function wireWindowControls(): void {
 }
 
 // Wire toolbar controls
-elThemeBtn.addEventListener("click", () => {
-  toggleTheme();
-  canvas.focus();
-});
-
 for (const btn of fontButtons) {
   btn.addEventListener("click", () => {
     const id = btn.dataset.font as MusicFontId | undefined;
@@ -686,7 +662,7 @@ function runAction(action: KeyAction, repeat: boolean): void {
     return;
   }
   if (action.kind === "theme") {
-    toggleTheme();
+    themes.choose(action.to);
     return;
   }
   if (action.kind === "barWarnings") {
@@ -861,7 +837,6 @@ new ResizeObserver(([entry]) => {
 
 // Bootstrap
 wireWindowControls();
-applyTheme(theme);
 applyMusicFont(musicFont);
 canvas.focus();
 

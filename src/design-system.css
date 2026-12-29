@@ -1,8 +1,9 @@
 /* ============================================================================
  * Keystroke Composer — Design System (Tokens, Themes & Matching UI Primitives)
  * ============================================================================
- * Future color palettes can be added as `[data-palette="<name>"]` overrides
- * without touching component styles.
+ * Each color theme is a `[data-theme="<name>"]` block. A new one also needs a palette for
+ * the score in src/canvas.ts, its name in src/themes.ts, and an entry in the View menu and
+ * the settings panel in index.html.
  */
 
 :root {
@@ -108,6 +109,150 @@
   --kc-shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 44px rgba(0, 0, 0, 0.45);
   --kc-shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.55);
   --kc-scrollbar: rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- Sage Theme ---------- */
+[data-theme="sage"] {
+  color-scheme: light;
+
+  --kc-bg-window: #dde5da;
+  --kc-bg-chrome: rgba(240, 245, 238, 0.94);
+  --kc-bg-surface: #fbfdf9;
+  --kc-bg-surface-hover: #edf3ea;
+  --kc-bg-surface-active: #dee8d9;
+  --kc-bg-paper: #fbfcf6;
+
+  --kc-border: rgba(31, 51, 36, 0.12);
+  --kc-border-strong: rgba(31, 51, 36, 0.22);
+
+  --kc-text: #1c2a20;
+  --kc-text-muted: #4c5e50;
+  --kc-text-subtle: #728274;
+
+  --kc-accent: #3a7a55;
+  --kc-accent-soft: rgba(58, 122, 85, 0.1);
+  --kc-accent-border: rgba(58, 122, 85, 0.4);
+  --kc-accent-text: #2c6142;
+
+  --kc-warn: #b45309;
+  --kc-warn-soft: rgba(180, 83, 9, 0.11);
+  --kc-danger: #c2413b;
+  --kc-danger-text: #ffffff;
+
+  --kc-score-ink: #1b2a20;
+  --kc-score-muted: #56675a;
+  --kc-score-staff: #5f7063;
+  --kc-shadow-paper: 0 1px 2px rgba(31, 51, 36, 0.1), 0 14px 36px rgba(31, 51, 36, 0.1);
+  --kc-shadow-toast: 0 10px 30px rgba(31, 51, 36, 0.2);
+  --kc-scrollbar: rgba(31, 51, 36, 0.24);
+}
+
+/* ---------- Classic Theme (gray window, white paper, navy) ---------- */
+[data-theme="classic"] {
+  color-scheme: light;
+
+  --kc-bg-window: #c8c5bd;
+  --kc-bg-chrome: rgba(233, 230, 223, 0.94);
+  --kc-bg-surface: #f8f7f3;
+  --kc-bg-surface-hover: #e4e1d8;
+  --kc-bg-surface-active: #d6d2c6;
+  --kc-bg-paper: #ffffff;
+
+  --kc-border: rgba(0, 0, 0, 0.18);
+  --kc-border-strong: rgba(0, 0, 0, 0.34);
+
+  --kc-text: #121212;
+  --kc-text-muted: #4b4943;
+  --kc-text-subtle: #716e66;
+
+  --kc-accent: #1f3a93;
+  --kc-accent-soft: rgba(31, 58, 147, 0.1);
+  --kc-accent-border: rgba(31, 58, 147, 0.4);
+  --kc-accent-text: #1a2f78;
+
+  --kc-warn: #b45309;
+  --kc-warn-soft: rgba(180, 83, 9, 0.11);
+  --kc-danger: #c42b1c;
+  --kc-danger-text: #ffffff;
+
+  --kc-score-ink: #000000;
+  --kc-score-muted: #4f4f4f;
+  --kc-score-staff: #4a4a4a;
+  --kc-shadow-paper: 0 1px 2px rgba(0, 0, 0, 0.1), 0 14px 36px rgba(0, 0, 0, 0.1);
+  --kc-shadow-toast: 0 10px 30px rgba(0, 0, 0, 0.2);
+  --kc-scrollbar: rgba(0, 0, 0, 0.24);
+}
+
+/* ---------- Nordic Theme (after the Nord palette) ---------- */
+[data-theme="nordic"] {
+  color-scheme: dark;
+
+  --kc-bg-window: #232831;
+  --kc-bg-chrome: rgba(46, 52, 64, 0.94);
+  --kc-bg-surface: #3b4252;
+  --kc-bg-surface-hover: #434c5e;
+  --kc-bg-surface-active: #4c566a;
+  --kc-bg-paper: #2b303b;
+
+  --kc-border: rgba(236, 239, 244, 0.1);
+  --kc-border-strong: rgba(236, 239, 244, 0.19);
+
+  --kc-text: #eceff4;
+  --kc-text-muted: #b4bfd1;
+  --kc-text-subtle: #8b98af;
+
+  --kc-accent: #88c0d0;
+  --kc-accent-soft: rgba(136, 192, 208, 0.14);
+  --kc-accent-border: rgba(136, 192, 208, 0.48);
+  --kc-accent-text: #a3d3e0;
+
+  --kc-warn: #ebcb8b;
+  --kc-warn-soft: rgba(235, 203, 139, 0.15);
+  --kc-danger: #bf616a;
+  --kc-danger-text: #ffffff;
+
+  --kc-score-ink: #e5e9f0;
+  --kc-score-muted: #a3afc3;
+  --kc-score-staff: #6f7d96;
+  --kc-shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 44px rgba(0, 0, 0, 0.35);
+  --kc-shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --kc-scrollbar: rgba(236, 239, 244, 0.2);
+}
+
+/* ---------- Synthwave Theme ---------- */
+[data-theme="synthwave"] {
+  color-scheme: dark;
+
+  --kc-bg-window: #150d20;
+  --kc-bg-chrome: rgba(36, 26, 51, 0.94);
+  --kc-bg-surface: #32264b;
+  --kc-bg-surface-hover: #3e305c;
+  --kc-bg-surface-active: #4b3b70;
+  --kc-bg-paper: #1f162d;
+
+  --kc-border: rgba(216, 180, 255, 0.1);
+  --kc-border-strong: rgba(216, 180, 255, 0.19);
+
+  --kc-text: #f8f3ff;
+  --kc-text-muted: #b9a8d8;
+  --kc-text-subtle: #8e7cb4;
+
+  --kc-accent: #ff7edb;
+  --kc-accent-soft: rgba(255, 126, 219, 0.14);
+  --kc-accent-border: rgba(255, 126, 219, 0.48);
+  --kc-accent-text: #ffa3e6;
+
+  --kc-warn: #fede5d;
+  --kc-warn-soft: rgba(254, 222, 93, 0.15);
+  --kc-danger: #f43f5e;
+  --kc-danger-text: #ffffff;
+
+  --kc-score-ink: #f3ecff;
+  --kc-score-muted: #a896cb;
+  --kc-score-staff: #6f5e98;
+  --kc-shadow-paper: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 44px rgba(0, 0, 0, 0.35);
+  --kc-shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --kc-scrollbar: rgba(216, 180, 255, 0.2);
 }
 
 /* ---------- Base Reset ---------- */
@@ -695,6 +840,10 @@ body {
   justify-content: space-between;
   gap: 12px;
   margin-top: 10px;
+}
+
+.kc-setting-row select.kc-input {
+  width: auto;
 }
 
 /* ---------- Signature Controls ---------- */

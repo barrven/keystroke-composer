@@ -115,6 +115,7 @@ keystroke-composer/
 │   ├── endings.ts               # Ending panel
 │   ├── jumps.ts                 # D.C., D.S. and coda panel
 │   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
+│   ├── themes.ts                # Color themes, and the title bar button that switches them
 │   ├── help.ts                  # Keyboard shortcut list and About
 │   ├── feedback.ts              # Send Feedback page, posts to barrven.com
 │   ├── export.ts                # Export panel, opened from the File menu
@@ -222,13 +223,17 @@ keystroke-composer/
 | `Ctrl+M` | The same window, on the instrument of the staff with the cursor |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
-| `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
+| `Ctrl+,` | Settings, such as the color theme, the music font and hiding the wavy warning on bars with the wrong number of beats |
 | `Alt+F` / `Alt+E` / `Alt+V` / `Alt+I` / `Alt+H` | File / Edit / View / Insert / Help menu. **Insert** lists what you can add, with its key |
 | `F1` | List of keyboard shortcuts |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |
 | `Ctrl+E` | Export as PDF, NoteWorthy text or MIDI |
+
+## Color Themes
+
+**View > Theme**, or the settings panel, has three light themes (Light, Sage and Classic) and three dark ones (Dark, Nordic and Synthwave). **System** uses Light or Dark, whichever the computer is set to. The button in the title bar switches between the light and the dark theme you used last. Prints and PDFs are always black on white.
 
 ## Title, Composer and Staves
 

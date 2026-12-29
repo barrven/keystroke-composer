@@ -22,7 +22,6 @@ export type Voice = "Top" | "Middle" | "Bottom";
 export type ClefType = "Treble" | "Bass" | "Alto" | "Tenor" | "Percussion";
 
 export type MusicFontId = "Leland" | "Bravura" | "Petaluma";
-export type ThemeMode = "light" | "dark";
 
 export type PaperSize = "Letter" | "A4";
 
