@@ -188,6 +188,7 @@ export function resolveFont(role: string, size: number, musicFont: MusicFontId):
     case "title":
       return `600 ${size}px Georgia, "Times New Roman", serif`;
     case "serif":
+    case "lyric":
       return `${size}px Georgia, "Times New Roman", serif`;
     case "italic":
       return `italic ${size}px Georgia, serif`;

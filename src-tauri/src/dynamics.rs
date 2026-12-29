@@ -41,19 +41,37 @@ impl DynamicKey {
 /// or changes or removes the one that is there. Returns what to tell the user, if anything.
 pub fn press(items: &mut Vec<StaffItem>, cursor: &mut usize, key: DynamicKey) -> Option<String> {
     let markings = key.markings();
+    change(items, cursor, |now| match markings.iter().position(|m| *m == now) {
+        Some(i) => markings.get(i + 1).copied(),
+        None => Some(markings[0]),
+    }, markings[0])
+}
+
+/// Puts `marking` where `press` would, in place of the one that is there.
+pub fn set(items: &mut Vec<StaffItem>, cursor: &mut usize, marking: DynamicMarking) {
+    change(items, cursor, |_| Some(marking), marking);
+}
+
+/// Changes the dynamic at the cursor to what `next` says, or removes it, or adds `first`.
+fn change(
+    items: &mut Vec<StaffItem>,
+    cursor: &mut usize,
+    next: impl Fn(DynamicMarking) -> Option<DynamicMarking>,
+    first: DynamicMarking,
+) -> Option<String> {
     let from = (*cursor).max(opening_end(items)).min(items.len());
     let owner = (from..items.len()).find(|&i| is_played(&items[i])).unwrap_or(items.len());
     let Some(index) = levels_of(items, owner).next() else {
-        items.insert(owner, StaffItem::Dynamic(markings[0]));
+        items.insert(owner, StaffItem::Dynamic(first));
         if *cursor >= owner {
             *cursor += 1;
         }
         return None;
     };
-    let current = markings.iter().position(|m| items[index] == StaffItem::Dynamic(*m));
-    match current.map_or(Some(&markings[0]), |i| markings.get(i + 1)) {
+    let StaffItem::Dynamic(now) = items[index] else { return None };
+    match next(now) {
         Some(next) => {
-            items[index] = StaffItem::Dynamic(*next);
+            items[index] = StaffItem::Dynamic(next);
             None
         }
         None => {
@@ -320,6 +338,17 @@ mod tests {
         let xs = system_item_xs(&ed.score.staves, 0.0).remove(0);
         let items = ed.score.staves[0].items.iter().zip(xs);
         items.filter(|(i, _)| is_played(i)).map(|(i, x)| head_center(Some(i), x)).collect()
+    }
+
+    #[test]
+    fn a_chosen_dynamic_replaces_the_one_there() {
+        let mut items = vec![note(), note()];
+        let mut cursor = 1;
+        for marking in [DynamicMarking::Pp, DynamicMarking::Fff, DynamicMarking::Fff] {
+            set(&mut items, &mut cursor, marking);
+            assert_eq!(items, [note(), level(marking), note()]);
+            assert_eq!(cursor, 2);
+        }
     }
 
     #[test]

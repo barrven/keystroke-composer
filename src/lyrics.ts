@@ -1,5 +1,6 @@
 import { applyCommand } from "./bridge";
-import type { EditorCommand, EditorFrame, LyricMove } from "./types";
+import { resolveFont } from "./canvas";
+import type { DrawPrimitive, EditorCommand, EditorFrame, LyricMove } from "./types";
 
 /** The text field on the score for typing words under the notes. Rust decides where it goes. */
 
@@ -16,6 +17,8 @@ export interface LyricsField {
   /** Keeps the text and closes the field. */
   finish(): Promise<void>;
   show(frame: EditorFrame): void;
+  /** Whether there is a word at this place on the page. */
+  at(x: number, y: number): boolean;
 }
 
 /** Ctrl shortcuts that edit the text rather than the score. */
@@ -23,6 +26,11 @@ export const TEXT_SHORTCUTS = ["a", "c", "v", "x", "backspace", "delete", "arrow
 
 export function createLyricsField(host: LyricsHost): LyricsField {
   const input = document.getElementById("lyric-input") as HTMLInputElement;
+  const button = document.getElementById("btn-lyrics")!;
+  const legend = document.getElementById("statusbar")!;
+  const verse = document.getElementById("lyric-verse")!;
+  const measure = document.createElement("canvas").getContext("2d")!;
+  let words: Extract<DrawPrimitive, { type: "Text" }>[] = [];
   let active = false;
   /** Text of the syllable as the score has it. */
   let loaded = "";
@@ -133,18 +141,30 @@ export function createLyricsField(host: LyricsHost): LyricsField {
   return {
     active: () => active,
     finish,
+    at: (x, y) =>
+      words.some((word) => {
+        if (y < word.y - word.size || y > word.y + word.size * 0.3) return false;
+        measure.font = resolveFont(word.font, word.size, "Leland");
+        return Math.abs(x - word.x) <= measure.measureText(word.text).width / 2 + 3;
+      }),
     show: (frame) => {
+      words = frame.scene.primitives.filter(
+        (p) => p.type === "Text" && p.font === "lyric" && p.text !== "-",
+      ) as typeof words;
       if (waiting > 0) return;
       const field = frame.scene.lyric_field;
       const hadFocus = document.activeElement === input;
       active = field !== null;
       input.classList.toggle("hidden", field === null);
+      button.setAttribute("aria-pressed", String(active));
+      legend.classList.toggle("typing-lyrics", active);
       if (!field) {
         if (hadFocus) host.focusScore();
         return;
       }
       input.style.left = `${field.x}px`;
       input.style.top = `${field.y}px`;
+      verse.textContent = `Verse ${field.verse + 1}`;
       input.setAttribute("aria-label", `Lyrics, verse ${field.verse + 1}`);
       const typed = input.value;
       loaded = field.text;

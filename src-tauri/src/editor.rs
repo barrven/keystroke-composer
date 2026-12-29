@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::item_ticks;
 use crate::document::LoadedDocument;
 use crate::dynamics::{self, DynamicKey};
-use crate::endings::{self, EndingPasses};
+use crate::endings::{self, BarlinePlace, EndingPasses};
 use crate::fermatas;
 use crate::gaps;
 use crate::hairpins::{self, HairpinKind};
@@ -11,8 +11,8 @@ use crate::jumps::{self, FlowMark};
 use crate::lyric_entry::{self, LyricMove};
 use crate::mixer;
 use crate::model::{
-    active_clef_at, pitch_name, Accidental, Articulations, BeamMode, ClefType, Duration,
-    DurationBase, NoteEvent, Score, StaffItem, Voice,
+    active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
+    Duration, DurationBase, DynamicMarking, NoteEvent, Score, StaffItem, Voice,
 };
 use crate::selected_notes::Interval;
 use crate::score_setup::{self, SetupChange};
@@ -143,18 +143,25 @@ pub enum EditorCommand {
     ToggleTenuto,
     /// Starts typing words under the notes. Ends with any command that isn't about lyrics.
     StartLyrics,
+    /// Starts on the syllable, or the empty place for one, at a point on the page. With
+    /// `or_note`, a point elsewhere means the note there.
+    EditLyricAt { x: i32, y: i32, or_note: bool },
     /// Text as typed or pasted; see `lyric_entry.rs`.
     TypeLyrics { text: String },
     /// Keeps `text` on the current note, unless it wasn't changed, and moves on.
     LeaveLyric { text: Option<String>, to: LyricMove },
     /// Changes the barline at the cursor to a repeat sign, double or final barline.
     CycleBarline,
+    /// Makes the barline at the cursor one of `kind`, or enters one.
+    SetBarline { kind: BarlineType },
     /// 1st, 2nd, ... ending from the cursor's bar on; no numbers removes it.
     SetEnding { numbers: Vec<u8> },
     /// Starts a crescendo or diminuendo wedge at the cursor, or ends the one there.
     ToggleHairpin { kind: HairpinKind },
     /// Writes `ppp` to `fff` at the cursor, or changes or removes the one there.
     PressDynamic { key: DynamicKey },
+    /// Writes this dynamic at the cursor, in place of the one there.
+    SetDynamic { marking: DynamicMarking },
     /// Puts a fermata on the note or rest at the cursor, or takes it away.
     ToggleFermata,
     /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
@@ -196,9 +203,11 @@ impl EditorCommand {
                 | EditorCommand::TypeLyrics { .. }
                 | EditorCommand::LeaveLyric { .. }
                 | EditorCommand::CycleBarline
+                | EditorCommand::SetBarline { .. }
                 | EditorCommand::SetEnding { .. }
                 | EditorCommand::ToggleHairpin { .. }
                 | EditorCommand::PressDynamic { .. }
+                | EditorCommand::SetDynamic { .. }
                 | EditorCommand::ToggleFermata
                 | EditorCommand::ToggleFlowMark { .. }
                 | EditorCommand::Undo
@@ -419,6 +428,7 @@ impl EditorState {
                 | EditorCommand::SelectAll
                 | EditorCommand::SelectArea { .. }
                 | EditorCommand::StartLyrics
+                | EditorCommand::EditLyricAt { .. }
                 | EditorCommand::EditSetup { .. }
         );
         let place = (self.cursor.staff_index, self.cursor.item_index);
@@ -687,14 +697,15 @@ impl EditorState {
             EditorCommand::ToggleTenuto => {
                 self.entry.articulations.tenuto = !self.entry.articulations.tenuto;
             }
-            EditorCommand::StartLyrics => {
-                let items = &self.score.staves[self.cursor.staff_index].items;
-                match lyric_entry::start(items, self.cursor.item_index) {
-                    Some(at) => {
-                        self.cursor.item_index = at;
-                        self.lyric_verse = Some(0);
-                    }
-                    None => self.notice = Some("Enter some notes first, then type their words".into()),
+            EditorCommand::StartLyrics => self.start_lyrics(),
+            EditorCommand::EditLyricAt { x, y, or_note } => {
+                let (x, y) = (x as f32, y as f32);
+                if let Some((staff_index, item_index, verse)) = lyric_entry::at_point(&self.score, x, y) {
+                    self.cursor = Cursor { staff_index, item_index, pos: self.cursor.pos };
+                    self.lyric_verse = Some(verse);
+                } else if or_note {
+                    self.point_at(x, y);
+                    self.start_lyrics();
                 }
             }
             EditorCommand::TypeLyrics { text } => {
@@ -727,6 +738,11 @@ impl EditorState {
                 }
                 self.edited_from(score, cursor);
             }
+            EditorCommand::SetBarline { kind } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                self.set_barline(kind, selected, first_selected);
+                self.edited_from(score, cursor);
+            }
             EditorCommand::SetEnding { numbers } => {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 let passes = EndingPasses::from_numbers(numbers);
@@ -746,6 +762,15 @@ impl EditorState {
                     self.cursor.item_index = first;
                 }
                 self.notice = dynamics::press(items, &mut self.cursor.item_index, key);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::SetDynamic { marking } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let items = &mut self.score.staves[self.cursor.staff_index].items;
+                if let Some(first) = first_selected {
+                    self.cursor.item_index = first;
+                }
+                dynamics::set(items, &mut self.cursor.item_index, marking);
                 self.edited_from(score, cursor);
             }
             EditorCommand::ToggleFermata => {
@@ -814,6 +839,17 @@ impl EditorState {
             | EditorCommand::Cut
             | EditorCommand::Paste
             | EditorCommand::Transpose { .. } => unreachable!("handled in selection.rs"),
+        }
+    }
+
+    fn start_lyrics(&mut self) {
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        match lyric_entry::start(items, self.cursor.item_index) {
+            Some(at) => {
+                self.cursor.item_index = at;
+                self.lyric_verse = Some(0);
+            }
+            None => self.notice = Some("Enter some notes first, then type their words".into()),
         }
     }
 
@@ -934,6 +970,48 @@ impl EditorState {
             false => index,
         };
         self.keep_rest = true;
+    }
+
+    /// A repeat starts before the note at the cursor. Other barlines go where the next item would.
+    fn set_barline(&mut self, kind: BarlineType, selected: Option<usize>, first_selected: Option<usize>) {
+        let staff_index = self.cursor.staff_index;
+        let items = &self.score.staves[staff_index].items;
+        let starts = kind == BarlineType::RepeatStart;
+        let on = first_selected.unwrap_or(self.cursor.item_index);
+        let place = if starts { dynamics::before_level(items, on) } else { self.entry_index(selected) };
+        let index = match endings::barline_place(items, self.cursor.item_index, place, kind) {
+            BarlinePlace::Opening => {
+                self.notice = Some("The music repeats from the beginning without a sign".into());
+                return;
+            }
+            BarlinePlace::Change(index) => index,
+            BarlinePlace::Insert(at) => {
+                let to = Cursor { item_index: at, ..self.cursor };
+                match voices::shared_barline(&self.score, &to) {
+                    Some(_) if starts => {
+                        self.notice = Some("Put the cursor on the first note of a bar".into());
+                        return;
+                    }
+                    Some(shared) => shared,
+                    None => {
+                        let ends_staff = !items[at..].iter().any(|i| matches!(i, StaffItem::Barline(_)));
+                        let before_cursor = at <= self.cursor.item_index && at < items.len();
+                        self.score.staves[staff_index].items.insert(at, StaffItem::Barline(kind));
+                        if before_cursor {
+                            self.cursor.item_index += 1;
+                        } else {
+                            self.go_past_barline(at);
+                        }
+                        if !ends_staff {
+                            return; // the other staves have this barline somewhere else
+                        }
+                        at
+                    }
+                }
+            }
+        };
+        let bar = endings::barline_number(&self.score.staves[staff_index].items, index);
+        endings::set_barlines(&mut self.score, bar, kind);
     }
 
     /// Goes to the start of the bar that a barline opens, ready to enter its first note.
@@ -1602,5 +1680,58 @@ mod tests {
         assert_eq!((ed.cursor.item_index, ed.gap), (11, true)); // before the dynamic's note
         ed.apply(EditorCommand::DeleteBefore);
         assert_eq!((ed.cursor.item_index, ed.gap), (8, false));
+    }
+
+    #[test]
+    fn a_chosen_barline_ends_the_bar_or_changes_the_one_there() {
+        let mut ed = with_music(&[Some(1)]);
+        ed.score.staves[1].items = ed.score.staves[0].items.clone();
+        ed.cursor.item_index = 3;
+        let set = |ed: &mut EditorState, kind| ed.apply(EditorCommand::SetBarline { kind });
+        let bars = |ed: &EditorState, staff: usize| -> Vec<BarlineType> {
+            let items = ed.score.staves[staff].items.iter();
+            items.filter_map(|i| if let StaffItem::Barline(kind) = i { Some(*kind) } else { None }).collect()
+        };
+        set(&mut ed, BarlineType::RepeatStart);
+        assert!(ed.notice.is_some());
+        assert!(!ed.dirty);
+
+        set(&mut ed, BarlineType::RepeatEnd);
+        assert_eq!(bars(&ed, 0), [BarlineType::RepeatEnd]);
+        set(&mut ed, BarlineType::Double); // right after it, so that one
+        assert_eq!(bars(&ed, 0), [BarlineType::Double]);
+        enter_at(&mut ed, 5);
+        ed.cursor.item_index = 5;
+        set(&mut ed, BarlineType::RepeatStart); // before that note
+        assert_eq!(bars(&ed, 0), [BarlineType::RepeatStart]);
+        set(&mut ed, BarlineType::Final); // after it
+        assert_eq!(bars(&ed, 0), [BarlineType::RepeatStart, BarlineType::Final]);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(bars(&ed, 0), [BarlineType::RepeatStart]);
+
+        // Another staff has the same bar, so its barline follows.
+        ed.score.staves[1].items.push(StaffItem::Barline(BarlineType::Single));
+        ed.cursor.item_index = 5;
+        set(&mut ed, BarlineType::RepeatStart);
+        set(&mut ed, BarlineType::Double);
+        assert_eq!(bars(&ed, 1), [BarlineType::RepeatStart]);
+    }
+
+    #[test]
+    fn lyrics_start_where_the_mouse_points() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::InsertNote);
+        let first = ed.score.staves[0].items.len() - 2;
+        ed.apply(EditorCommand::EditLyricAt { x: 0, y: 0, or_note: false });
+        assert_eq!(ed.lyric_verse, None);
+        // On the first note, not in a line of lyrics
+        let xs = crate::selection::item_xs(&ed.score);
+        let x = xs[0][first] as i32 + 16;
+        let y = crate::layout::first_staff_top(&ed.score) as i32 + 24;
+        ed.apply(EditorCommand::EditLyricAt { x, y, or_note: false });
+        assert_eq!(ed.lyric_verse, None);
+        ed.apply(EditorCommand::EditLyricAt { x, y, or_note: true });
+        assert_eq!((ed.lyric_verse, ed.cursor.item_index), (Some(0), first));
     }
 }

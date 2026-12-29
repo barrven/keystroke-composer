@@ -125,10 +125,6 @@ export function createNameField(host: NameHost): NameField {
     });
   });
 
-  canvas.addEventListener("pointermove", (e) => {
-    canvas.style.cursor = e.buttons === 0 && find(e.clientX, e.clientY) ? "text" : "";
-  });
-
   input.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     const key = e.key.toLowerCase();

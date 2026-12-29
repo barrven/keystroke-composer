@@ -2,7 +2,7 @@ import type { SignatureKind } from "./signatures";
 import type { EditorCommand, Extent, Interval, MusicFontId } from "./types";
 import type { ZoomChange } from "./zoom";
 
-export type MenuName = "file" | "edit" | "view" | "help";
+export type MenuName = "file" | "edit" | "view" | "insert" | "help";
 
 export type KeyAction =
   | { kind: "editor"; cmd: EditorCommand }
@@ -33,7 +33,7 @@ export type KeyAction =
   | { kind: "play"; fromCursor: boolean }
   | { kind: "stop" };
 
-const MENU_KEYS: Record<string, MenuName> = { f: "file", e: "edit", v: "view", h: "help" };
+const MENU_KEYS: Record<string, MenuName> = { f: "file", e: "edit", v: "view", i: "insert", h: "help" };
 
 /** With Shift, the keys that move the cursor select what it passes. */
 function move(e: KeyboardEvent, plain: EditorCommand, to: Extent): KeyAction {
