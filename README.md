@@ -48,7 +48,7 @@ Cargo downloads the Rust dependencies by itself the first time you run or build 
 npm run tauri dev
 ```
 
-This opens the app in its own window. The first start takes several minutes while Rust compiles; later ones are much faster. Changes in `src/` show up right away. Changes in `src-tauri/` rebuild and restart the app, which loses unsaved scores. Press `Ctrl+C` in the terminal to stop.
+This opens the app in its own window. The first start takes several minutes while Rust compiles; later ones are much faster. Changes in `src/` show up right away. Changes in `src-tauri/` rebuild and restart the app, which then offers the last autosaved copy of an unsaved score. Press `Ctrl+C` in the terminal to stop.
 
 ### 4. Build the app
 
@@ -117,6 +117,7 @@ keystroke-composer/
 │   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
 │   ├── themes.ts                # Color themes, and which one is in use
 │   ├── help.ts                  # Keyboard shortcut list and About
+│   ├── settings.ts              # Settings window: sound, note entry, new scores, autosave
 │   ├── feedback.ts              # Send Feedback page, posts to barrven.com
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
@@ -167,6 +168,8 @@ keystroke-composer/
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
         ├── nwc/                 # NoteWorthy import (.nwctxt, .nwc) and export (.nwctxt)
         ├── midi.rs              # MIDI file export, from the playback timeline
+        ├── settings.rs          # Settings for the whole app, and what a new score starts with
+        ├── recovery.rs          # Copies of unsaved work, offered after a crash
         ├── document.rs          # Opens and saves files, picking the format by extension
         ├── musicxml/            # MusicXML reading and writing (default save format)
         └── ksc.rs               # Older .ksc format (versioned UTF-8 JSON)
@@ -223,7 +226,7 @@ keystroke-composer/
 | `Ctrl+M` | The same window, on the instrument of the staff with the cursor |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
-| `Ctrl+,` | Settings, such as the color theme, the music font and hiding the wavy warning on bars with the wrong number of beats |
+| `Ctrl+,` | Settings for the whole app: volume, sound while entering notes, tapping `Alt`, new scores and autosave |
 | `Alt+F` / `Alt+E` / `Alt+V` / `Alt+I` / `Alt+H` | File / Edit / View / Insert / Help menu. **Insert** lists what you can add, with its key |
 | `F1` | List of keyboard shortcuts |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
@@ -233,7 +236,16 @@ keystroke-composer/
 
 ## Color Themes
 
-The palette button in the title bar, **View > Theme** and the settings panel have three light themes (Light, Sage and Classic) and three dark ones (Dark, Nordic and Synthwave). **System** uses Light or Dark, whichever the computer is set to. Prints and PDFs are always black on white.
+The palette button in the title bar and **View > Theme** have three light themes (Light, Sage and Classic) and three dark ones (Dark, Nordic and Synthwave). **System** uses Light or Dark, whichever the computer is set to. Prints and PDFs are always black on white.
+
+## Settings
+
+`Ctrl+,`, or **File > Settings**, has what holds for the whole app. Changes count at once and are kept for the next start. How the score looks (theme, music font, and the wavy warning on bars with the wrong number of beats) is in the **View** menu.
+
+- **Volume** is for everything you hear, on top of the instruments' own levels. Press `F5` in the window to hear it.
+- **Play notes as I enter them** and **Tapping Alt enters a note** can be turned off.
+- **New scores** sets the staves, tempo and composer that `Ctrl+N` and the next start of the app begin with. The open score doesn't change.
+- **Autosave** keeps a copy of unsaved work, every minute unless you change it. It never writes to your own file. If the app ends without asking about your changes, the next start offers the copy.
 
 ## Title, Composer and Staves
 
@@ -327,7 +339,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Sound
 
-Notes sound as you enter them, and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the score setup window, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **File** is lit while a staff is on mute or solo.
+Notes sound as you enter them (unless turned off in the settings), and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the score setup window, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **File** is lit while a staff is on mute or solo.
 
 To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 

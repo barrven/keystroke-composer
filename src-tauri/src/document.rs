@@ -157,7 +157,7 @@ pub fn resolve_export_path(path: &str, extension: &str) -> Result<String, String
 }
 
 /// Writes to a neighboring file first, so a failed save never damages the existing score.
-fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));
     let temp: PathBuf = path.with_file_name(name);

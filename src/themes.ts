@@ -24,9 +24,8 @@ function loadChoice(): ThemeChoice {
   return THEMES.find((theme) => theme === saved) ?? "dark";
 }
 
-/** Also runs the list in the settings panel. The menus are in src/menu-bar.ts. */
+/** The menus are in src/menu-bar.ts. */
 export function createThemes(host: { changed(): void }): ThemeControl {
-  const list = document.getElementById("setting-theme") as HTMLSelectElement;
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
   let choice = loadChoice();
@@ -38,7 +37,6 @@ export function createThemes(host: { changed(): void }): ThemeControl {
 
   function show(): void {
     document.documentElement.dataset.theme = current();
-    list.value = choice;
     host.changed();
   }
 
@@ -48,7 +46,6 @@ export function createThemes(host: { changed(): void }): ThemeControl {
     show();
   }
 
-  list.addEventListener("change", () => choose(list.value as ThemeChoice));
   systemDark.addEventListener("change", () => {
     if (choice === "system") show();
   });

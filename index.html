@@ -140,37 +140,6 @@
       </div>
     </nav>
 
-    <div id="settings" class="kc-settings" popover aria-label="Settings">
-      <label class="kc-setting">
-        <input id="setting-bar-warnings" type="checkbox" autofocus />
-        <span>Mark bars with the wrong number of beats</span>
-      </label>
-      <div class="kc-setting-row">
-        <label for="setting-theme">Theme</label>
-        <select id="setting-theme" class="kc-input">
-          <option value="system">System</option>
-          <optgroup label="Light">
-            <option value="light">Light</option>
-            <option value="sage">Sage</option>
-            <option value="classic">Classic</option>
-          </optgroup>
-          <optgroup label="Dark">
-            <option value="dark">Dark</option>
-            <option value="nordic">Nordic</option>
-            <option value="synthwave">Synthwave</option>
-          </optgroup>
-        </select>
-      </div>
-      <div class="kc-setting-row">
-        <span>Music font</span>
-        <div class="kc-segmented" role="group" aria-label="Music font">
-          <button class="kc-seg-item" type="button" data-font="Leland" aria-pressed="true" title="Leland (MuseScore Studio modern)">Leland</button>
-          <button class="kc-seg-item" type="button" data-font="Bravura" aria-pressed="false" title="Bravura (Steinberg classic)">Bravura</button>
-          <button class="kc-seg-item" type="button" data-font="Petaluma" aria-pressed="false" title="Petaluma (Jazz / handwritten)">Petaluma</button>
-        </div>
-      </div>
-    </div>
-
     <!-- Signature panels, filled in by src/signatures.ts -->
     <div id="panel-clef" class="kc-panel" popover tabindex="-1" aria-label="Clef">
       <div id="clef-choices" class="kc-choices"></div>
@@ -750,6 +719,64 @@
       </div>
     </dialog>
 
+    <!-- Settings window, run by src/settings.ts -->
+    <dialog id="dialog-settings" class="kc-panel kc-dialog kc-settings" aria-labelledby="settings-title">
+      <form id="settings-form" novalidate>
+        <h2 id="settings-title">Settings</h2>
+        <fieldset>
+          <legend>Sound</legend>
+          <label for="setting-volume">Volume</label>
+          <div class="kc-settings-volume">
+            <input id="setting-volume" type="range" min="0" max="100" step="5" title="F5 plays the score while you set it" />
+            <output id="setting-volume-text" for="setting-volume"></output>
+          </div>
+          <label class="kc-setting">
+            <input id="setting-entry-sounds" type="checkbox" />
+            <span>Play notes as I enter them</span>
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>Note entry</legend>
+          <label class="kc-setting">
+            <input id="setting-alt" type="checkbox" />
+            <span>Tapping <kbd class="kc-kbd">Alt</kbd> enters a note, like <kbd class="kc-kbd">Enter</kbd></span>
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>New scores</legend>
+          <label for="setting-staves">Staves</label>
+          <select id="setting-staves" class="kc-input">
+            <option value="TrebleAndBass">Treble and bass</option>
+            <option value="Treble">One treble staff</option>
+            <option value="Bass">One bass staff</option>
+            <option value="Piano">Piano</option>
+            <option value="VoiceAndPiano">Voice and piano</option>
+            <option value="Choir">Choir (SATB)</option>
+            <option value="StringQuartet">String quartet</option>
+          </select>
+          <label for="setting-tempo">Tempo</label>
+          <input id="setting-tempo" class="kc-input" type="number" min="10" max="400" step="1" title="Quarter notes per minute, from 10 to 400" />
+          <label for="setting-composer">Composer</label>
+          <input id="setting-composer" class="kc-input" type="text" autocomplete="off" placeholder="None" />
+        </fieldset>
+        <fieldset>
+          <legend>Files</legend>
+          <label for="setting-autosave">Autosave</label>
+          <select id="setting-autosave" class="kc-input">
+            <option value="0">Off</option>
+            <option value="30">Every 30 seconds</option>
+            <option value="60">Every minute</option>
+            <option value="300">Every 5 minutes</option>
+            <option value="600">Every 10 minutes</option>
+          </select>
+          <p class="kc-hint">Keeps a copy of unsaved work and offers it back after a crash. Your own file changes only when you save.</p>
+        </fieldset>
+        <div class="kc-panel-row kc-dialog-buttons">
+          <button class="kc-btn" type="submit">Done</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Help dialogs, run by src/help.ts -->
     <dialog id="dialog-shortcuts" class="kc-panel kc-dialog kc-help" aria-labelledby="shortcuts-title">
       <form method="dialog">
@@ -844,7 +871,7 @@
         <span class="kc-shortcut"><kbd class="kc-kbd">Esc</kbd> Done</span>
       </div>
       <span class="kc-shortcut"><kbd class="kc-kbd">↑↓←→</kbd> Move</span>
-      <span class="kc-shortcut"><kbd class="kc-kbd">Enter</kbd> / <kbd class="kc-kbd">Alt</kbd> Note</span>
+      <span class="kc-shortcut"><kbd class="kc-kbd">Enter</kbd><span id="alt-key"> / <kbd class="kc-kbd">Alt</kbd></span> Note</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+Enter</kbd> Chord</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Space</kbd> Rest</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Tab</kbd> Bar</span>

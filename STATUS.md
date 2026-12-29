@@ -18,12 +18,12 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Added clean tap-`Alt` note insertion shortcut alongside `Enter`
   - Added automatic beaming plus a per-note manual override (`Beam` toolbar control, `B` key) in `beaming.rs`
   - Beat alignment across staves (`spacing.rs`): notes on the same beat share an x, and barlines line up when the staves have the same number of beats before them
-  - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the new settings panel (`Ctrl+,`)
+  - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the View menu
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
   - Built-in General MIDI instruments (`soundfont.rs`), and instrument, mute (`F6`) and solo (`Shift+F6`) per staff (`mixer.rs`), in the score setup window (`Ctrl+M`)
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
   - System Open/Save/Save As pickers (`src/files.ts`), unsaved-changes prompts on New, Open and close, and MusicXML (`.musicxml`, `.mxl`) as the default format (`document.rs`, `musicxml/`)
-  - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the settings panel to make room
+  - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the View menu
   - Printing (`Ctrl+P`) and PDF export (`Ctrl+Shift+P`): `pagination.rs` breaks the score into systems and pages (Letter or A4), `print.ts` shows them as SVG, `pdf.rs` saves the PDF
   - Lyrics (`lyrics.rs`), grace notes, 64ths and 1st/2nd endings (`endings.rs`): imported from NoteWorthy and MusicXML, drawn, played, printed and saved
   - Hand entry of lyrics (`L`, the toolbar, double-clicking a word or right-clicking a note; `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
@@ -43,7 +43,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
   - Zoom from 25% to 400% (`src/zoom.ts`): `Ctrl` with the wheel, pinch, `Ctrl++` / `Ctrl+-` / `Ctrl+0` or the View menu. The level is kept between sessions, on the computer and not in the score
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
-  - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in the title bar, **View > Theme** and the settings panel
+  - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in the title bar and **View > Theme**
+  - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
@@ -125,6 +126,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-29 | **Imported stems and beams are only kept where the app would do it differently** | `keep_unusual_stems` and `match_beams` leave the others on automatic, so they follow later edits. |
 | 2026-12-29 | **A line break is an item after a barline on the top staff** | It is for printing the full score; single parts break their own lines. Manual note spacing from NoteWorthy is left out, as the app spaces notes itself. |
 | 2026-12-29 | **The title bar button is a drop-down of all themes** | At the user's request, in place of the switch between light and dark. It is a menu of `menu-bar.ts` that the arrow keys don't reach from the others. |
+| 2026-12-29 | **Settings has what holds for the whole app; how the score looks is only in View** | They used to show the same three things. Settings that Rust needs are in `settings.json` in the app's data folder; the View choices stay in `localStorage`. |
+| 2026-12-29 | **Autosave writes a recovery copy, never the score's own file** | Saving stays the user's decision, also for files that would lose content. Each running app locks its own copy in `recovery/`, so a copy whose lock is free was left by a crash. It is only deleted after saving, opening or starting another score, or closing by choice. |
 
 ## Learnings / Gotchas
 
@@ -146,7 +149,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **NoteWorthy text export** is checked by importing it again, not in NoteWorthy itself. NoteWorthy stores beams and stems per note, wants endings on every staff, holds two sets of marks per chord (`Dur`/`Pos` and `Dur2`/`Pos2`, with a fixed stem direction), and sends a repeat without an opening sign back to the last opening sign, section bar or the beginning. `write_exports` in `nwc/export.rs` writes samples to try there.
 - **Beam bits in binary `.nwc`:** 1 begins, 2 goes on, 3 ends (some descriptions swap 2 and 3; the order in 121 files settles it). In a chord with two rhythms, the header has the stem of the part that is beamed.
 - **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
-- **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
+- **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit; unsaved work is offered back as of the last autosave. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
 - **Hearing the app without a sound card:** an ALSA `file` device over `null` in `~/.asoundrc` records what it plays. `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored` writes instrument samples as WAV.
 - **`rustysynth` needs `opt-level = 3` in dev builds** (set in `Cargo.toml`); unoptimized synthesis risks audible dropouts.
 - **Windows linker shadowing (`MSYS2` vs `MSVC`):** On this machine, `C:\msys64\usr\bin\link.exe` appears ahead of MSVC on `PATH`, causing `rustc` to fail with `0xc0000142` / `NtCreateDirectoryObject`. Load VS 2022 Build Tools first (`"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"`) before running `cargo` / `npm run tauri dev`.

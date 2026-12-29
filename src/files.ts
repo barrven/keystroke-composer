@@ -2,11 +2,15 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import {
   applyCommand,
+  discardWork,
   exportPdf,
   exportScore,
+  findUnsavedWork,
+  finishSession,
   isTauriRuntime,
   openScore,
   printLayout,
+  recoverWork,
   saveScore,
 } from "./bridge";
 import { clearPrintView, preparePrintView } from "./print";
@@ -209,7 +213,39 @@ export function createFileActions(host: FileHost) {
 
     close: () =>
       run(async () => {
-        if (await settleUnsaved()) await getCurrentWindow().destroy();
+        if (!(await settleUnsaved())) return;
+        // At worst, the next start offers work that is already saved.
+        await finishSession().catch(() => {});
+        await getCurrentWindow().destroy();
+      }),
+
+    /** Offers work that was not saved when the app ended by itself, one score after the other. */
+    offerRecovery: () =>
+      run(async () => {
+        for (;;) {
+          const found = await findUnsavedWork();
+          if (!found) return;
+          const name = found.file_path ? basename(found.file_path) : found.title || "Untitled Score";
+          const when = new Date(found.saved_at * 1000).toLocaleString([], {
+            dateStyle: "medium",
+            timeStyle: "short",
+          });
+          const answer = await message(
+            `The app closed before your changes to ${name} were saved. There is a copy from ${when}.`,
+            {
+              title: "Recover unsaved work?",
+              kind: "warning",
+              buttons: { yes: "Recover", no: "Delete the copy", cancel: "Ask me later" },
+            },
+          );
+          if (answer === "Recover") {
+            host.update(await recoverWork(found.id));
+            host.toast(`Recovered ${name}. Save it to keep it.`);
+            return;
+          }
+          if (answer !== "Delete the copy") return;
+          await discardWork(found.id);
+        }
       }),
   };
 }

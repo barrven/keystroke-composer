@@ -4,6 +4,7 @@ import "@vexflow-fonts/petaluma/index.css";
 import "./design-system.css";
 import "./print.css";
 
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   applyCommand,
@@ -30,6 +31,7 @@ import { createNameField } from "./names";
 import { createScorePage } from "./page";
 import { createPrintPanel } from "./print-panel";
 import { createSetupWindow } from "./score-setup";
+import { createSettingsWindow } from "./settings";
 import { createSignaturePanels } from "./signatures";
 import type {
   BeamMode,
@@ -79,16 +81,12 @@ const elLyrics = document.getElementById("btn-lyrics") as HTMLButtonElement;
 const elPlayIcon = document.getElementById("icon-play")!;
 const elStopIcon = document.getElementById("icon-stop")!;
 const stage = document.getElementById("canvas-wrap")!;
-const elSettings = document.getElementById("settings")!;
-const elBarWarnings = document.getElementById("setting-bar-warnings") as HTMLInputElement;
+const elAltKey = document.getElementById("alt-key")!;
 const elToast = document.getElementById("toast")!;
 const elImportNotice = document.getElementById("import-notice")!;
 const elImportNoticeTitle = document.getElementById("import-notice-title")!;
 const elImportNoticeList = document.getElementById("import-notice-list")!;
 const elImportNoticeClose = document.getElementById("import-notice-close")!;
-const fontButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>("[data-font]"),
-);
 
 const beamControl = document.getElementById("beam-control")!;
 const beamButtons = Array.from(
@@ -141,7 +139,6 @@ function loadMusicFont(): MusicFontId {
 
 function setBarWarnings(show: boolean): void {
   showBarWarnings = show;
-  elBarWarnings.checked = show;
   localStorage.setItem(BAR_WARNINGS_KEY, show ? "on" : "off");
   scheduleRender();
 }
@@ -149,9 +146,6 @@ function setBarWarnings(show: boolean): void {
 function applyMusicFont(next: MusicFontId): void {
   musicFont = next;
   localStorage.setItem(FONT_KEY, next);
-  for (const btn of fontButtons) {
-    btn.setAttribute("aria-pressed", String(btn.dataset.font === next));
-  }
   void document.fonts.load(`48px "${next}"`).then(() => scheduleRender());
   scheduleRender();
 }
@@ -364,6 +358,12 @@ const files = createFileActions({
   showUnsupported: showImportNotice,
 });
 
+const settings = createSettingsWindow({
+  changed: (next) => elAltKey.classList.toggle("hidden", !next.alt_enters_note),
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
 const feedback = createFeedbackDialog({
   toast: showToast,
   focusScore: () => canvas.focus(),
@@ -533,24 +533,6 @@ function wireWindowControls(): void {
 }
 
 // Wire toolbar controls
-for (const btn of fontButtons) {
-  btn.addEventListener("click", () => {
-    const id = btn.dataset.font as MusicFontId | undefined;
-    if (id) {
-      applyMusicFont(id);
-      showToast(`Music font: ${id}`);
-    }
-    canvas.focus();
-  });
-}
-
-elBarWarnings.checked = showBarWarnings;
-elBarWarnings.addEventListener("change", () => setBarWarnings(elBarWarnings.checked));
-
-elSettings.addEventListener("toggle", (e) => {
-  if ((e as ToggleEvent).newState === "closed") canvas.focus();
-});
-
 elPlay.addEventListener("click", () => {
   if (playback) handleStop();
   else void handlePlay(false);
@@ -617,7 +599,6 @@ window.addEventListener("pointerdown", () => {
 
 window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
-  if (elSettings.contains(e.target as Node)) return;
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
   if (jumps.owns(e.target)) return;
   if (transposeDialog.owns(e.target)) return;
@@ -625,6 +606,7 @@ window.addEventListener("keydown", (e) => {
   if (printPanel.owns(e.target)) return;
   // The score setup window leaves the playback keys alone, to listen while changing sounds.
   if (setup.owns(e.target) && !["F5", "F6"].includes(e.key)) return;
+  if (settings.owns(e.target) && e.key !== "F5") return; // to hear the volume
   if (help.owns(e.target) || feedback.owns(e.target)) return;
   if (menuBar.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
 
@@ -718,7 +700,7 @@ function runAction(action: KeyAction, repeat: boolean): void {
     return;
   }
   if (action.kind === "settings") {
-    elSettings.togglePopover();
+    if (!repeat) settings.toggle();
     return;
   }
   if (action.kind === "setup") {
@@ -769,6 +751,7 @@ window.addEventListener("keyup", (e) => {
   if (e.key === "Alt" && altTapArmed) {
     altTapArmed = false;
     e.preventDefault();
+    if (!settings.current().alt_enters_note) return;
     void applyCommand({ action: "InsertNote" })
       .then(updateUI)
       .catch((err) => showToast(String(err)));
@@ -849,4 +832,9 @@ void Promise.all([
 
 void getFrame()
   .then(updateUI)
+  .then(() => (isTauriRuntime() ? files.offerRecovery() : undefined))
   .catch((err) => showToast(String(err)));
+
+if (isTauriRuntime()) {
+  void listen<string>("autosave-failed", (e) => showToast(e.payload));
+}

@@ -23,9 +23,11 @@ pub mod pagination;
 pub mod parts;
 pub mod pdf;
 pub mod playback;
+pub mod recovery;
 pub mod selected_notes;
 pub mod score_setup;
 pub mod selection;
+pub mod settings;
 pub mod signatures;
 pub mod slurs;
 pub mod soundfont;
@@ -33,10 +35,13 @@ pub mod spacing;
 pub mod staff_groups;
 pub mod voices;
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use audio::AudioEngine;
 use document::{ExportFormat, Exported};
@@ -46,13 +51,20 @@ use mixer::{channel_setups, Mixer, MixerStaff};
 use layout::{build_layout, build_playhead, LayoutScene, PlayheadTrack};
 use pagination::{print_pages, printed_title, PaperSize, PrintLayout, PrintOptions};
 use parts::{list_parts, Part};
+use recovery::{FoundCopy, Recovery, UnsavedWork};
 use score_setup::ScoreSetup;
+use settings::Settings;
 
-/// Lock `editor` before `mixer` when both are needed.
+/// Lock `editor` before `mixer` when both are needed, and `recovery` before `editor`.
 struct AppState {
     editor: Mutex<EditorState>,
     mixer: Mutex<Mixer>,
     audio: AudioEngine,
+    settings: Mutex<Settings>,
+    /// `None` when the system names no place for the app's files.
+    settings_path: Option<PathBuf>,
+    /// The reason when copies of unsaved work can't be kept.
+    recovery: Mutex<Result<Recovery, String>>,
 }
 
 /// Everything the canvas needs to follow a playback without further layout calls.
@@ -79,6 +91,36 @@ impl AppState {
         self.audio.set_silent(Vec::new());
         self.audio.prepare(channel_setups(&editor.score));
         Ok(())
+    }
+
+    fn settings(&self) -> Result<Settings, String> {
+        Ok(self.settings.lock().map_err(|_| "Settings mutex poisoned")?.clone())
+    }
+
+    /// The work the recovery copy was for has been saved or replaced. Call without holding `editor`.
+    fn work_settled(&self) {
+        if let Ok(Ok(recovery)) = self.recovery.lock().as_deref_mut() {
+            // A copy that can't be removed is no reason to report that saving failed.
+            let _ = recovery.clear();
+        }
+    }
+
+    /// Copies unsaved work, unless the copy already has it.
+    fn autosave(&self) -> Result<(), String> {
+        let mut recovery = self.recovery.lock().map_err(|_| "Recovery mutex poisoned")?;
+        let recovery = recovery.as_mut().map_err(|e| e.clone())?;
+        let work = {
+            let editor = self.editor.lock().map_err(|_| "Editor state mutex poisoned")?;
+            if !editor.dirty || !recovery.is_behind(&editor.score) {
+                return Ok(());
+            }
+            UnsavedWork {
+                score: editor.score.clone(),
+                file_path: editor.file_path.clone(),
+                unsupported: editor.unsupported.clone(),
+            }
+        };
+        recovery.write(work)
     }
 
     /// Keeps mute and solo with their staves. `before` holds the ids the staves had.
@@ -122,6 +164,8 @@ fn set_view_width(state: State<'_, AppState>, width: f32) -> Result<EditorFrame,
 
 #[tauri::command]
 fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<EditorFrame, String> {
+    let entry_sounds = state.settings()?.entry_sounds;
+    let replaces_score = matches!(cmd, EditorCommand::NewScore);
     let mut editor = state
         .editor
         .lock()
@@ -158,11 +202,17 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     }
     if let Some(notes) = editor
         .entered_item(&cmd)
+        .filter(|_| entry_sounds)
         .and_then(|item| playback::audition(&editor.score, editor.cursor.staff_index, item))
     {
         state.audio.audition(notes);
     }
-    Ok(frame_from(&editor))
+    let frame = frame_from(&editor);
+    drop(editor);
+    if replaces_score {
+        state.work_settled();
+    }
+    Ok(frame)
 }
 
 /// Result of a save request. Nothing is written when `needs_confirmation` is set.
@@ -190,9 +240,14 @@ fn save_score(
         document::save_document(&path, &editor.score)?;
         editor.mark_saved(path);
     }
+    let frame = frame_from(&editor);
+    drop(editor);
+    if !needs_confirmation {
+        state.work_settled();
+    }
     Ok(SaveOutcome {
         needs_confirmation,
-        frame: frame_from(&editor),
+        frame,
     })
 }
 
@@ -205,7 +260,92 @@ fn open_score(state: State<'_, AppState>, path: String) -> Result<EditorFrame, S
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
     editor.load_document(loaded);
     state.score_replaced(&editor)?;
+    let frame = frame_from(&editor);
+    drop(editor);
+    state.work_settled();
+    Ok(frame)
+}
+
+/// Unsaved work that an earlier run of the app left behind, the newest first.
+#[tauri::command]
+fn find_unsaved_work(state: State<'_, AppState>) -> Result<Option<FoundCopy>, String> {
+    let recovery = state.recovery.lock().map_err(|_| "Recovery mutex poisoned")?;
+    Ok(recovery.as_ref().ok().and_then(Recovery::found))
+}
+
+#[tauri::command]
+fn recover_work(state: State<'_, AppState>, id: String) -> Result<EditorFrame, String> {
+    let mut recovery = state.recovery.lock().map_err(|_| "Recovery mutex poisoned")?;
+    let work = recovery.as_mut().map_err(|e| e.clone())?.recover(&id);
+    let mut editor = state.editor.lock().map_err(|_| "Editor state mutex poisoned")?;
+    editor.load_unsaved(work.ok_or("The recovery copy is gone")?);
+    state.score_replaced(&editor)?;
     Ok(frame_from(&editor))
+}
+
+#[tauri::command]
+fn discard_work(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let mut recovery = state.recovery.lock().map_err(|_| "Recovery mutex poisoned")?;
+    recovery.as_mut().map_err(|e| e.clone())?.discard(&id)
+}
+
+/// The user has saved or given up the score and closes the window. Without this call, as when the
+/// system shuts down, the copy of unsaved work stays.
+#[tauri::command]
+fn finish_session(state: State<'_, AppState>) -> Result<(), String> {
+    match &mut *state.recovery.lock().map_err(|_| "Recovery mutex poisoned")? {
+        Ok(recovery) => recovery.close(),
+        Err(_) => Ok(()),
+    }
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
+    state.settings()
+}
+
+/// Applies and saves the settings. Returns them with every value inside its limits.
+#[tauri::command]
+fn change_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+    let settings = settings.checked();
+    state.audio.set_volume(settings.volume);
+    state
+        .editor
+        .lock()
+        .map_err(|_| "Editor state mutex poisoned")?
+        .new_score
+        .clone_from(&settings.new_score);
+    let mut current = state.settings.lock().map_err(|_| "Settings mutex poisoned")?;
+    current.clone_from(&settings);
+    let path = state.settings_path.as_ref().ok_or("There is no place to save the settings")?;
+    settings.save(path)?;
+    Ok(settings)
+}
+
+/// Lets the user hear a volume before it is saved.
+#[tauri::command]
+fn try_volume(state: State<'_, AppState>, percent: u8) {
+    state.audio.set_volume(percent);
+}
+
+/// Copies unsaved work every so often. The first failure in a row is told to the user.
+fn autosave_loop(app: AppHandle) {
+    let state = app.state::<AppState>();
+    let mut last = Instant::now();
+    let mut failing = false;
+    loop {
+        thread::sleep(Duration::from_secs(1));
+        let every = state.settings().map_or(0, |s| s.autosave_seconds);
+        if every == 0 || last.elapsed() < Duration::from_secs(every.into()) {
+            continue;
+        }
+        let result = state.autosave();
+        if let (Err(message), false) = (&result, failing) {
+            let _ = app.emit("autosave-failed", message);
+        }
+        failing = result.is_err();
+        last = Instant::now();
+    }
 }
 
 /// Plays the score from the beginning or from the cursor. Runs off the main thread because the
@@ -377,12 +517,26 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // A SoundFont placed here replaces the bundled instruments.
-            let custom_font = app.path().app_data_dir().ok().map(|d| d.join("soundfont.sf2"));
+            let data = app.path().app_data_dir().ok();
+            let custom_font = data.as_ref().map(|d| d.join("soundfont.sf2"));
+            let settings_path = data.as_ref().map(|d| d.join("settings.json"));
+            let settings = settings_path.as_deref().map(Settings::load).unwrap_or_default();
+            let recovery = data
+                .ok_or_else(|| "There is no place to keep a recovery copy".to_string())
+                .and_then(|d| Recovery::start(d.join("recovery")));
+            let mut editor = EditorState::new();
+            editor.new_score.clone_from(&settings.new_score);
+            editor.apply(EditorCommand::NewScore);
             app.manage(AppState {
-                editor: Mutex::new(EditorState::new()),
+                editor: Mutex::new(editor),
                 mixer: Mutex::default(),
-                audio: AudioEngine::start(custom_font),
+                audio: AudioEngine::start(custom_font, settings.volume),
+                settings: Mutex::new(settings),
+                settings_path,
+                recovery: Mutex::new(recovery),
             });
+            let handle = app.handle().clone();
+            thread::spawn(move || autosave_loop(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -391,6 +545,13 @@ pub fn run() {
             apply_command,
             save_score,
             open_score,
+            find_unsaved_work,
+            recover_work,
+            discard_work,
+            finish_session,
+            get_settings,
+            change_settings,
+            try_volume,
             print_layout,
             get_parts,
             export_pdf,

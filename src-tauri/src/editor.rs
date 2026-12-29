@@ -15,9 +15,11 @@ use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
     Duration, DurationBase, DynamicMarking, NoteEvent, Score, StaffItem, Voice,
 };
+use crate::recovery::UnsavedWork;
 use crate::selected_notes::Interval;
 use crate::score_setup::{self, SetupChange};
 use crate::selection::{music_start, opening_end, staff_above, staff_below, Clip, Extent, Selection};
+use crate::settings::NewScore;
 use crate::signatures::{self, SignatureChange};
 use crate::voices;
 
@@ -233,6 +235,8 @@ struct UndoSnapshot {
 
 pub struct EditorState {
     pub score: Score,
+    /// What a new score starts with.
+    pub new_score: NewScore,
     pub cursor: Cursor,
     pub entry: EntryState,
     pub selection: Option<Selection>,
@@ -274,6 +278,7 @@ impl EditorState {
         let initial_index = score.staves.first().map(|s| s.items.len()).unwrap_or(0);
         Self {
             score,
+            new_score: NewScore::default(),
             cursor: Cursor {
                 staff_index: 0,
                 item_index: initial_index,
@@ -328,6 +333,13 @@ impl EditorState {
         self.load_score(document.score, document.save_path);
         self.unsupported = document.unsupported;
         self.dirty = dirty;
+    }
+
+    /// Goes on with work that was never saved.
+    pub fn load_unsaved(&mut self, work: UnsavedWork) {
+        self.load_score(work.score, work.file_path);
+        self.unsupported = work.unsupported;
+        self.dirty = true;
     }
 
     /// Whether saving to `path` would replace the opened file with one that has less in it.
@@ -844,7 +856,7 @@ impl EditorState {
                 }
             }
             EditorCommand::NewScore => {
-                self.load_score(Score::new_starter(), None);
+                self.load_score(self.new_score.score(), None);
             }
             EditorCommand::Extend { .. }
             | EditorCommand::SelectAll
