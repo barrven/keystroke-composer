@@ -498,6 +498,20 @@ function menuItemState(item: string): ItemState {
     case "Bravura":
     case "Petaluma":
       return { checked: musicFont === item };
+    case "Sharp":
+    case "Flat":
+    case "Natural":
+    case "DoubleSharp":
+    case "DoubleFlat":
+      return { checked: status?.accidental === item };
+    // With a selection these change its notes, not the next note.
+    case "staccato":
+    case "accent":
+    case "tenuto":
+    case "triplet":
+    case "tie":
+    case "grace":
+      return { checked: !!status?.[item] && !status.has_selection };
     default:
       return {};
   }

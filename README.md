@@ -216,7 +216,7 @@ keystroke-composer/
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
 | `Ctrl+,` | Settings, such as the music font and hiding the wavy warning on bars with the wrong number of beats |
-| `Alt+F` / `Alt+E` / `Alt+V` / `Alt+H` | File / Edit / View / Help menu |
+| `Alt+F` / `Alt+E` / `Alt+V` / `Alt+I` / `Alt+H` | File / Edit / View / Insert / Help menu. **Insert** lists what you can add, with its key |
 | `F1` | List of keyboard shortcuts |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
@@ -225,7 +225,7 @@ keystroke-composer/
 
 ## Title, Composer and Staves
 
-`Ctrl+I`, or **File > Score Setup**, opens the score setup window. `Enter` or `Esc` closes it and keeps what you typed.
+`Ctrl+I`, or **Edit > Score Setup**, opens the score setup window. `Enter` or `Esc` closes it and keeps what you typed.
 
 To change only the title or a staff's name, double-click it on the page. `Enter` keeps it, `Esc` leaves it as it was.
 
@@ -297,7 +297,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Dynamics
 
-`P` writes *p* under the highlighted note or rest, and `F` writes *f*. No notes move, unless two dynamics would touch. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there.
+`P` writes *p* under the highlighted note or rest, and `F` writes *f*. No notes move, unless two dynamics would touch. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there. **Insert > Dynamics** picks any of them directly.
 
 - A dynamic belongs to its own staff and is heard from that note on, up to the next one. Before the first one, notes play as *mf*.
 - `H`, some notes and then `F` give a crescendo that ends at the *f*. `Shift+H` and `P` work the same way for a diminuendo.

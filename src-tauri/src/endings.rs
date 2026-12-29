@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::editor::Cursor;
+use crate::hairpins::is_played;
 use crate::jumps::{jumps_to_follow, Follower, Go, Jumps};
 use crate::voices::group;
 use crate::model::{BarlineType, Score, Staff, StaffItem};
@@ -488,7 +489,7 @@ fn put_ending(
 }
 
 /// Changes the barline that ends a bar on every staff that has it, to keep repeats in step.
-fn set_barlines(score: &mut Score, bar: usize, kind: BarlineType) {
+pub(crate) fn set_barlines(score: &mut Score, bar: usize, kind: BarlineType) {
     for staff in &mut score.staves {
         let index = barlines(&staff.items).nth(bar);
         if let Some(i) = index {
@@ -516,9 +517,49 @@ pub fn cycle_barline(score: &mut Score, cursor: &Cursor) -> bool {
         BarlineType::Double => BarlineType::Final,
         BarlineType::Final => BarlineType::Single,
     };
-    let bar = barlines(&items[..index]).count();
+    let bar = barline_number(items, index);
     set_barlines(score, bar, next);
     true
+}
+
+/// Where a barline of a chosen kind goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarlinePlace {
+    /// The barline at this index becomes one.
+    Change(usize),
+    /// A new one goes here.
+    Insert(usize),
+    /// The start of the music, where a repeat needs no sign.
+    Opening,
+}
+
+/// Finds the place for a barline of `kind`: the one under the cursor or the one next to `place`,
+/// with no notes or rests between, or else `place` itself.
+pub fn barline_place(
+    items: &[StaffItem],
+    cursor: usize,
+    place: usize,
+    kind: BarlineType,
+) -> BarlinePlace {
+    let is_barline = |i: usize| matches!(items[i], StaffItem::Barline(_));
+    if cursor < items.len() && is_barline(cursor) {
+        return BarlinePlace::Change(cursor);
+    }
+    let stops = |i: &usize| is_barline(*i) || is_played(&items[*i]);
+    let before = (0..place).rev().find(stops);
+    let after = (place..items.len()).find(stops).filter(|&i| is_barline(i));
+    let starts = kind == BarlineType::RepeatStart;
+    if starts && before.is_none() {
+        return BarlinePlace::Opening;
+    }
+    let before = before.filter(|&i| is_barline(i));
+    let found = if starts { before.or(after) } else { after.or(before) };
+    found.map_or(BarlinePlace::Insert(place), BarlinePlace::Change)
+}
+
+/// The number of the barline at `index` on its staff.
+pub(crate) fn barline_number(items: &[StaffItem], index: usize) -> usize {
+    barlines(&items[..index]).count()
 }
 
 /// The kind for a barline entered at the cursor. When it adds a bar at the end of a staff, it
@@ -671,6 +712,21 @@ mod tests {
         set_ending(&mut score, &mut cursor, EndingPasses::default());
         assert_eq!(score.staves[0].items, items("a|1b]"));
         assert_eq!(cursor.item_index, 5);
+    }
+
+    #[test]
+    fn finds_the_place_for_a_chosen_barline() {
+        use BarlinePlace::*;
+        let items = items("a|bc|d");
+        let end = |cursor, place| barline_place(&items, cursor, place, BarlineType::RepeatEnd);
+        let start = |at| barline_place(&items, at, at, BarlineType::RepeatStart);
+        assert_eq!(end(1, 2), Change(1)); // on a barline
+        assert_eq!(end(2, 3), Insert(3)); // splits the bar
+        assert_eq!(end(3, 4), Change(4)); // the bar ends there already
+        assert_eq!(end(5, 6), Insert(6)); // at the end of the staff
+        assert_eq!(start(2), Change(1)); // on the first note of a bar
+        assert_eq!(start(3), Insert(3));
+        assert_eq!(start(0), Opening);
     }
 
     #[test]

@@ -178,6 +178,7 @@ body {
 :root:has(#menu-file:popover-open) #btn-file,
 :root:has(#menu-edit:popover-open) #btn-edit,
 :root:has(#menu-view:popover-open) #btn-view,
+:root:has(#menu-insert:popover-open) #btn-insert,
 :root:has(#menu-help:popover-open) #btn-help {
   outline: none;
   background: var(--kc-bg-surface-active);
@@ -189,7 +190,7 @@ body {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100% - 420px);
+  max-width: calc(100% - 500px);
   display: flex;
   pointer-events: none;
 }
@@ -862,6 +863,7 @@ button.kc-readout:focus-visible {
 
 /* ---------- Menus ---------- */
 .kc-menu-item .kc-chevron {
+  margin-left: auto;
   width: 10px;
   height: 10px;
   color: var(--kc-text-muted);
@@ -890,6 +892,7 @@ button.kc-readout:focus-visible {
 }
 .kc-menu-item:hover,
 .kc-menu-item:focus,
+.kc-menu-item[aria-expanded="true"],
 :root:has(#panel-export:popover-open) #menu-export {
   outline: none;
   background: var(--kc-bg-surface-hover);
@@ -902,6 +905,12 @@ button.kc-readout:focus-visible {
   padding-left: 24px;
   font-size: 11.5px;
   color: var(--kc-text-muted);
+}
+.kc-menu-keys + .kc-chevron {
+  margin-left: 0;
+}
+.kc-dynamic {
+  font: italic 700 15px Georgia, "Times New Roman", serif;
 }
 .kc-menu-separator {
   height: 1px;
