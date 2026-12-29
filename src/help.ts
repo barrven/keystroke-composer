@@ -45,7 +45,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
       ["B", "Beam of the note"],
       ["S", "Turn the stem around, or back"],
       ["N", "Print this bar on a new line"],
-      ["L", "Lyrics"],
+      ["L", "Lyrics. Double-click a word to edit it"],
       ["E", "1st, 2nd, ... ending"],
       ["D", "D.C., D.S., Fine and coda"],
     ],
@@ -84,7 +84,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
   {
     title: "Files and windows",
     keys: [
-      ["Alt+F E V H", "File, Edit, View, Help menu"],
+      ["Alt+F E V I H", "File, Edit, View, Insert, Help menu"],
       ["Ctrl+N / Ctrl+O", "New, open"],
       ["Ctrl+S / Ctrl+Shift+S", "Save, save as"],
       ["Ctrl+P / Ctrl+Shift+P", "Print, export as PDF"],

@@ -74,6 +74,10 @@ export type SetupChange =
 /** How a staff is joined to the one above it. */
 export type StaffJoin = "Apart" | "Brace" | "Bracket" | "Choir";
 
+export type BarlineType = "Single" | "Double" | "RepeatStart" | "RepeatEnd" | "Final";
+
+export type DynamicMarking = "Ppp" | "Pp" | "P" | "Mp" | "Mf" | "F" | "Ff" | "Fff";
+
 export type FlowMark =
   | "Segno"
   | "Coda"
@@ -127,12 +131,15 @@ export type EditorCommand =
   | { action: "ToggleAccent" }
   | { action: "ToggleTenuto" }
   | { action: "StartLyrics" }
+  | { action: "EditLyricAt"; x: number; y: number; or_note: boolean }
   | { action: "TypeLyrics"; text: string }
   | { action: "LeaveLyric"; text: string | null; to: LyricMove }
   | { action: "CycleBarline" }
+  | { action: "SetBarline"; kind: BarlineType }
   | { action: "SetEnding"; numbers: number[] }
   | { action: "ToggleHairpin"; kind: "Crescendo" | "Diminuendo" }
   | { action: "PressDynamic"; key: "Piano" | "Forte" | "MezzoPiano" | "MezzoForte" }
+  | { action: "SetDynamic"; marking: DynamicMarking }
   | { action: "ToggleFermata" }
   | { action: "ToggleLineBreak" }
   | { action: "ToggleStem" }

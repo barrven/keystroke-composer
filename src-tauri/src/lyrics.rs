@@ -28,7 +28,7 @@ pub struct Lyric {
 pub const MAX_VERSES: usize = 32;
 
 /// About 8 pt on paper, where a staff is 7 mm high.
-const TEXT_SIZE: f32 = 20.0;
+pub(crate) const TEXT_SIZE: f32 = 20.0;
 pub(crate) const VERSE_GAP: f32 = 23.0;
 /// Room between two words, and between two syllables with a hyphen.
 const WORD_GAP: f32 = 7.0;
@@ -39,7 +39,7 @@ const HYPHEN_DISTANCE: f32 = 70.0;
 const ROOM_ABOVE: f32 = 40.0;
 
 /// Estimated width, on the generous side: the fonts are only known to the frontend.
-fn text_width(text: &str) -> f32 {
+pub(crate) fn text_width(text: &str) -> f32 {
     let em = |c: char| match c {
         'i' | 'j' | 'l' | 't' | 'f' | '.' | ',' | ';' | ':' | '!' | '\'' | '’' | '|' | ' ' => 0.32,
         'm' | 'w' | 'M' | 'W' | '—' => 0.92,
@@ -204,7 +204,7 @@ pub(crate) fn draw_lyrics(
             text: text.to_string(),
             size: TEXT_SIZE,
             color: "ink".to_string(),
-            font: "serif".to_string(),
+            font: "lyric".to_string(),
             align: "center".to_string(),
         })
     };

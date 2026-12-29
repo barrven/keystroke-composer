@@ -3,8 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
-use crate::model::StaffItem;
+use crate::layout::{first_staff_top, head_center};
+use crate::lyrics::{continues, split_verse, text_width, Lyric, StaffRows, MAX_VERSES, TEXT_SIZE, VERSE_GAP};
+use crate::model::{Score, StaffItem};
+use crate::selection::item_xs;
+use crate::voices::group;
 
 /// Where to go from a syllable, leaving its hyphen as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +39,44 @@ pub fn start(items: &[StaffItem], cursor: usize) -> Option<usize> {
         }
     };
     Some((from..items.len()).find(|&i| is_sung(items, i, 0)).unwrap_or(first))
+}
+
+/// Staff, item and verse of the syllable at a point on the page, or of the note that would get
+/// one there: in a line of lyrics, or where the first line under a staff would go.
+pub fn at_point(score: &Score, x: f32, y: f32) -> Option<(usize, usize, u8)> {
+    /// Furthest a point can be from a note without a syllable.
+    const REACH: f32 = 30.0;
+    let rows = StaffRows::new(&score.staves);
+    let xs = item_xs(score);
+    let has_lyrics = |staff: usize| verses(&score.staves[staff].items) > 0;
+    let mut best: Option<(f32, (usize, usize, u8))> = None;
+    for (index, staff) in score.staves.iter().enumerate() {
+        // A voice without words has no line of its own when another voice has some.
+        if !has_lyrics(index) && group(&score.staves, index).any(has_lyrics) {
+            continue;
+        }
+        let first_line = first_staff_top(score) + rows.lyrics[index] - TEXT_SIZE * 0.8;
+        let line = ((y - first_line) / VERSE_GAP).floor();
+        if line < 0.0 || line >= f32::from(verses(&staff.items).max(1)) {
+            continue;
+        }
+        let verse = line as u8;
+        for (i, item) in staff.items.iter().enumerate().filter(|(_, item)| takes_text(item)) {
+            let distance = (head_center(Some(item), xs[index][i]) - x).abs();
+            // On a word, that word counts, even if another note is nearer.
+            let word = lyric(item, verse).map_or(0.0, |l| text_width(&l.text) * 0.5 + 3.0);
+            let miss = (distance - word).max(0.0);
+            if miss <= REACH && best.is_none_or(|(nearest, _)| miss < nearest) {
+                best = Some((miss, (index, i, verse)));
+            }
+        }
+    }
+    best.map(|(_, place)| place)
+}
+
+/// The number of lines of lyrics under a staff.
+fn verses(items: &[StaffItem]) -> u8 {
+    items.iter().flat_map(|i| i.lyrics()).map(|l| l.verse + 1).max().unwrap_or(0)
 }
 
 /// The text to edit, with spaces inside a syllable shown as underscores.
@@ -90,8 +131,7 @@ pub fn leave(
         LyricMove::VerseUp => (at, verse.saturating_sub(1)),
         LyricMove::VerseDown => {
             // One line past those in use, so that none is left empty in between.
-            let used = items.iter().flat_map(|i| i.lyrics()).map(|l| l.verse + 1).max();
-            (at, (verse + 1).min(used.unwrap_or(0)).min(MAX_VERSES as u8 - 1))
+            (at, (verse + 1).min(verses(items)).min(MAX_VERSES as u8 - 1))
         }
         LyricMove::Done => (at, verse),
     }
@@ -240,5 +280,31 @@ mod tests {
         type_text(&mut items, 0, 0, "a");
         let verses: Vec<u8> = items[0].lyrics().iter().map(|l| l.verse).collect();
         assert_eq!(verses, [0, 1]);
+    }
+
+    #[test]
+    fn finds_the_word_at_a_point() {
+        let mut score = Score::new_starter();
+        for staff in &mut score.staves {
+            staff.items = tune(3);
+        }
+        type_text(&mut score.staves[0].items, 0, 0, "strength is");
+        type_text(&mut score.staves[0].items, 0, 1, "a b c");
+        let xs = item_xs(&score);
+        let center = |i: usize| head_center(score.staves[0].items.get(i), xs[0][i]);
+        let line = |staff: usize, verse: f32| {
+            let rows = StaffRows::new(&score.staves);
+            first_staff_top(&score) + rows.lyrics[staff] + verse * VERSE_GAP - 5.0
+        };
+        assert_eq!(at_point(&score, center(1), line(0, 1.0)), Some((0, 1, 1)));
+        // The end of a long word, and a note without one
+        let end = center(0) + text_width("strength") * 0.5;
+        assert_eq!(at_point(&score, end, line(0, 0.0)), Some((0, 0, 0)));
+        assert_eq!(at_point(&score, center(2), line(0, 0.0)), Some((0, 2, 0)));
+        // Under a staff without lyrics there is room for a first line.
+        assert_eq!(at_point(&score, center(1), line(1, 0.0)), Some((1, 1, 0)));
+        assert_eq!(at_point(&score, center(1), line(1, 1.0)), None);
+        assert_eq!(at_point(&score, center(1), line(0, 0.0) - 60.0), None);
+        assert_eq!(at_point(&score, center(2) + 200.0, line(0, 0.0)), None);
     }
 }

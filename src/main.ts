@@ -74,6 +74,7 @@ const barBadge = document.getElementById("bar-badge")!;
 const elUndo = document.getElementById("btn-undo") as HTMLButtonElement;
 const elRedo = document.getElementById("btn-redo") as HTMLButtonElement;
 const elPlay = document.getElementById("btn-play") as HTMLButtonElement;
+const elLyrics = document.getElementById("btn-lyrics") as HTMLButtonElement;
 const elPlayIcon = document.getElementById("icon-play")!;
 const elStopIcon = document.getElementById("icon-stop")!;
 const stage = document.getElementById("canvas-wrap")!;
@@ -412,10 +413,15 @@ const printPanel = createPrintPanel({
   focusScore: () => canvas.focus(),
 });
 
+/** For menus, which close after their choice may already have opened the lyrics field. */
+function focusUnlessTyping(): void {
+  if (!lyrics.active()) canvas.focus();
+}
+
 const menuBar = createMenuBar({
   run: (action) => void finishTyping().then(() => runAction(action, false)),
   state: menuItemState,
-  focusScore: () => canvas.focus(),
+  focusScore: focusUnlessTyping,
 });
 
 const help = createHelpDialogs({
@@ -459,7 +465,8 @@ const contextMenu = createContextMenu({
   canvas,
   hasSelection: () => currentFrame?.status.has_selection ?? false,
   run: (action) => void finishTyping().then(() => runAction(action, false)),
-  focusScore: () => canvas.focus(),
+  editLyrics: (x, y) => pointer.editLyrics(x, y),
+  focusScore: focusUnlessTyping,
 });
 
 const pointer = createScorePointer({
@@ -467,6 +474,7 @@ const pointer = createScorePointer({
   stage,
   ready: finishTyping,
   onName: names.at,
+  onWord: lyrics.at,
   update: updateUI,
   toast: showToast,
 });
@@ -490,6 +498,20 @@ function menuItemState(item: string): ItemState {
     case "Bravura":
     case "Petaluma":
       return { checked: musicFont === item };
+    case "Sharp":
+    case "Flat":
+    case "Natural":
+    case "DoubleSharp":
+    case "DoubleFlat":
+      return { checked: status?.accidental === item };
+    // With a selection these change its notes, not the next note.
+    case "staccato":
+    case "accent":
+    case "tenuto":
+    case "triplet":
+    case "tie":
+    case "grace":
+      return { checked: !!status?.[item] && !status.has_selection };
     default:
       return {};
   }
@@ -543,6 +565,14 @@ elPlay.addEventListener("click", () => {
   if (playback) handleStop();
   else void handlePlay(false);
   canvas.focus();
+});
+
+// The click must not take the keyboard from the field, or it would close before it is toggled.
+elLyrics.addEventListener("pointerdown", (e) => e.preventDefault());
+elLyrics.addEventListener("mousedown", (e) => e.preventDefault());
+elLyrics.addEventListener("click", () => {
+  if (lyrics.active()) void lyrics.finish();
+  else void finishTyping().then(() => runAction({ kind: "editor", cmd: { action: "StartLyrics" } }, false));
 });
 
 for (const btn of beamButtons) {

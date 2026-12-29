@@ -11,6 +11,8 @@ interface PointerHost {
   ready(): Promise<void>;
   /** Whether a name is there, on which a click leaves the cursor where it is. */
   onName(clientX: number, clientY: number): boolean;
+  /** Whether a word of the lyrics is at this place on the page. */
+  onWord(x: number, y: number): boolean;
   update(frame: EditorFrame): void;
   toast(message: string): void;
 }
@@ -36,6 +38,8 @@ interface Press {
 export interface ScorePointer {
   /** Whether a button is held down on the score. */
   active(): boolean;
+  /** Starts typing the lyrics of the word or note at this place in the window. */
+  editLyrics(clientX: number, clientY: number): void;
 }
 
 export function createScorePointer(host: PointerHost): ScorePointer {
@@ -112,12 +116,21 @@ export function createScorePointer(host: PointerHost): ScorePointer {
     void send({ action: "PointAt", x, y, extend: e.shiftKey });
   });
 
+  // Sent like the clicks before it, so that none of them arrives later and ends the typing.
+  canvas.addEventListener("dblclick", (e) => {
+    if (e.button !== 0 || e.shiftKey || host.onName(e.clientX, e.clientY)) return;
+    const { x, y } = scenePoint(e.clientX, e.clientY);
+    void send({ action: "EditLyricAt", x, y, or_note: false });
+  });
+
   canvas.addEventListener("pointermove", (e) => {
+    const { x, y } = scenePoint(e.clientX, e.clientY);
+    const onText = e.buttons === 0 && (host.onName(e.clientX, e.clientY) || host.onWord(x, y));
+    canvas.style.cursor = onText ? "text" : "";
     if (!press || e.pointerId !== press.id) return;
     press.clientX = e.clientX;
     press.clientY = e.clientY;
     if (!press.dragging) {
-      const { x, y } = scenePoint(e.clientX, e.clientY);
       if (Math.hypot(x - press.x, y - press.y) < DRAG_DISTANCE) return;
       press.dragging = true;
       scrollWhileDragging(press);
@@ -131,5 +144,10 @@ export function createScorePointer(host: PointerHost): ScorePointer {
     });
   }
 
-  return { active: () => press !== null };
+  return {
+    active: () => press !== null,
+    editLyrics: (clientX, clientY) => {
+      void send({ action: "EditLyricAt", ...scenePoint(clientX, clientY), or_note: true });
+    },
+  };
 }

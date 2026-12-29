@@ -149,6 +149,12 @@ impl EditorState {
         true
     }
 
+    /// Moves the cursor to the item at a point on the page.
+    pub(crate) fn point_at(&mut self, x: f32, y: f32) {
+        let xs = item_xs(&self.score);
+        (self.cursor, self.gap) = cursor_at(&self.score, &xs, x, y, self.cursor.staff_index);
+    }
+
     fn select_from(&mut self, anchor: Cursor) {
         let ranges = ranges_between(&self.score, anchor, self.cursor);
         self.selection = Some(Selection { anchor, ranges });
@@ -448,7 +454,7 @@ fn ranges_between(score: &Score, a: Cursor, b: Cursor) -> Vec<(usize, Range<usiz
         .collect()
 }
 
-fn item_xs(score: &Score) -> Vec<Vec<f32>> {
+pub(crate) fn item_xs(score: &Score) -> Vec<Vec<f32>> {
     system_item_xs(&score.staves, first_item_x(score))
 }
 
