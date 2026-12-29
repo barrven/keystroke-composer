@@ -652,9 +652,9 @@ mod tests {
         assert!(!ed.score.staves[1].items.contains(&StaffItem::Tempo(60)));
         assert_eq!(build_timeline(&ed.score).duration, 4.0 * 0.5 + 4.0);
         assert_eq!(ed.status().tempo_bpm, 60);
-        ed.apply(EditorCommand::MoveLeft);
+        (0..2).for_each(|_| ed.apply(EditorCommand::MoveLeft));
         assert_eq!(ed.status().tempo_bpm, 120);
-        ed.apply(EditorCommand::MoveRight);
+        (0..2).for_each(|_| ed.apply(EditorCommand::MoveRight));
 
         set(&mut ed, Tempo(240), false);
         assert_eq!(build_timeline(&ed.score).duration, 4.0 * 0.5 + 1.0);

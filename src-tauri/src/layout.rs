@@ -8,6 +8,7 @@ use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
 use crate::dynamics::draw_dynamics;
 use crate::fermatas::draw_fermatas;
+use crate::gaps;
 use crate::hairpins;
 use crate::jumps::draw_marks;
 use crate::lyric_entry::shown_text;
@@ -412,10 +413,12 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         if staff_idx == editor.cursor.staff_index {
             let slot = editor.cursor.item_index.min(xs.len() - 1);
             let item = staff.items.get(slot);
-            let on_barline = matches!(item, Some(StaffItem::Barline(_)));
-            let (cx, half_width) = if on_barline {
+            let on_sign = !editor.gap && item.is_some_and(|i| !hairpins::is_played(i) && !hairpins::takes_no_place(i));
+            let (cx, half_width) = if editor.gap {
+                (gaps::center(&staff.items, xs, slot), gaps::HALF_WIDTH)
+            } else if on_sign {
                 let (left, right) = item_span(item, xs[slot]);
-                ((left + right) * 0.5, 8.0)
+                ((left + right) * 0.5, (right - left) * 0.5 + 4.0)
             } else {
                 (head_center(item, xs[slot]), 12.0)
             };
@@ -444,8 +447,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                 stroke: Some("accent-border".to_string()),
             });
 
-            // A barline is highlighted by itself: there is no note there to preview.
-            if on_barline {
+            // Barlines, clefs and the like are highlighted by themselves, without a note preview.
+            if on_sign {
                 continue;
             }
 
@@ -1269,21 +1272,30 @@ mod tests {
     }
 
     #[test]
-    fn a_barline_is_highlighted_without_a_ghost_note() {
+    fn the_ghost_note_is_only_on_notes_and_empty_space() {
         let mut ed = EditorState::new();
-        ed.apply(EditorCommand::InsertNote);
-        ed.apply(EditorCommand::InsertBarline);
-        ed.cursor.pos = 8; // would need ledger lines
+        for cmd in [EditorCommand::InsertNote, EditorCommand::InsertRest, EditorCommand::InsertBarline] {
+            ed.apply(cmd);
+        }
         let ghosts = |ed: &EditorState| {
             let scene = build_layout(ed);
             let is_ghost = |p: &&DrawPrimitive| matches!(p, DrawPrimitive::Text { color, .. } if color == "accent-ghost");
             (scene.primitives.iter().filter(is_ghost).count(), scene.cursor.x)
         };
-        assert_eq!(ghosts(&ed).0, 1);
-        ed.apply(EditorCommand::MoveLeft);
-        let (count, x) = ghosts(&ed);
-        assert_eq!(count, 0);
-        let (left, right) = item_span(ed.score.staves[0].items.get(4), system_item_xs(&ed.score.staves, first_item_x(&ed.score))[0][4]);
-        assert!(left < x && x < right);
+        // Clef, key, time signature, note, rest, barline and the end of the staff
+        let mut last = 0.0;
+        for (i, expected) in [0, 0, 0, 1, 1, 0, 1].into_iter().enumerate() {
+            ed.cursor.item_index = i;
+            ed.gap = false;
+            assert_eq!(ghosts(&ed).0, expected, "on item {i}");
+            if i == 3 || i == 5 {
+                let on_item = ghosts(&ed).1;
+                ed.gap = true;
+                let (count, x) = ghosts(&ed);
+                assert_eq!(count, 1);
+                assert!(last < x && x < on_item);
+            }
+            last = ghosts(&ed).1;
+        }
     }
 }
