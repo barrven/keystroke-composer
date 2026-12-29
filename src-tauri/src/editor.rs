@@ -224,6 +224,8 @@ pub struct EditorState {
     pub selection: Option<Selection>,
     /// Kept when another score is opened.
     pub(crate) clipboard: Option<Clip>,
+    /// Room for the page in the window. Kept when another score is opened.
+    pub view_width: f32,
     /// Verse whose words are being typed under the note at the cursor.
     pub lyric_verse: Option<u8>,
     /// Set while the cursor is where the last entry or backspace left it. Otherwise a rest there
@@ -266,6 +268,7 @@ impl EditorState {
             entry: EntryState::default(),
             selection: None,
             clipboard: None,
+            view_width: 960.0,
             lyric_verse: None,
             keep_rest: false,
             gap: false,

@@ -299,7 +299,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let mut bar_warnings = Vec::new();
     let mut lyric_field = None;
     let mut cursor = CursorBox::default();
-    let mut max_x: f32 = 960.0;
+    // The staves fill the window, also before there is enough music for it.
+    let mut max_x = editor.view_width;
 
     // Score title
     primitives.push(DrawPrimitive::Text {
@@ -1195,6 +1196,39 @@ mod tests {
         ed.apply(EditorCommand::InsertNote);
         let filled_scene = build_layout(&ed);
         assert!(filled_scene.primitives.len() > empty_scene.primitives.len());
+    }
+
+    #[test]
+    fn staves_fill_the_view_and_grow_past_it() {
+        let staff_end = |scene: &LayoutScene| {
+            (scene.primitives.iter())
+                .filter_map(|p| match p {
+                    DrawPrimitive::Line { x2, color, .. } if color == "staff" => Some(*x2),
+                    _ => None,
+                })
+                .fold(0.0, f32::max)
+        };
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::InsertNote);
+        let margin = ed.score.metadata.margin_right;
+        let note_x = build_layout(&ed).cursor.x;
+        for width in [800.0, 1900.0] {
+            ed.view_width = width;
+            let scene = build_layout(&ed);
+            assert_eq!(scene.width, width);
+            assert_eq!(staff_end(&scene), width - margin);
+            assert_eq!(scene.cursor.x, note_x, "notes keep their spacing");
+        }
+
+        ed.apply(EditorCommand::NewScore);
+        assert_eq!(build_layout(&ed).width, 1900.0, "also in the next score");
+
+        for _ in 0..100 {
+            ed.apply(EditorCommand::InsertNote);
+        }
+        let scene = build_layout(&ed);
+        assert!(scene.width > 1900.0);
+        assert_eq!(staff_end(&scene), scene.width - margin);
     }
 
     #[test]

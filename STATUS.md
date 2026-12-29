@@ -112,6 +112,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-28 | **`.`, `Ctrl+.` and `/` change the highlighted note; the other entry keys stay for the next note** | On a barline or after the last item they are for the next note as well. In voices that share a staff, a rest that the next note would replace gets no dot. |
 | 2026-12-28 | **Feedback is posted by the web view, with a key set at build time** | The barrven.com API allows calls from any origin, so no HTTP library is needed in Rust. The key (`KEYSTROKE_COMPOSER_FEEDBACK_KEY`) only identifies the app, but stays out of the public repo. |
 | 2026-12-28 | **`F5` plays from the cursor, `Shift+F5` and the toolbar button from the beginning** | Swapped from the spec at the user's request: hearing the passage being worked on is the common case. |
+| 2026-12-28 | **The staves always fill the window; the notes keep their spacing** | The client sends the room it has (`set_view_width`) and Rust lays the page out at least that wide. Longer music still makes the page wider and scrolls. Print is not affected. |
 
 ## Learnings / Gotchas
 
