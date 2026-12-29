@@ -81,6 +81,37 @@ pub struct LayoutScene {
     pub lyric_field: Option<LyricField>,
     /// The part of the page to keep in view.
     pub cursor: CursorBox,
+    /// The texts that can be changed where they are, by double-clicking them.
+    pub names: Vec<NameLabel>,
+}
+
+/// The score's title or the name of a staff, also when it is empty and nothing is drawn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NameLabel {
+    /// Number of the staff as in `SetupChange::RenameStaff`; the title has none.
+    pub staff: Option<usize>,
+    pub text: String,
+    /// The text as it looks on the page.
+    pub drawn: String,
+    pub x: f32,
+    /// Baseline of the text.
+    pub y: f32,
+    pub size: f32,
+    pub font: String,
+}
+
+impl NameLabel {
+    fn draw(&self, color: &str) -> DrawPrimitive {
+        DrawPrimitive::Text {
+            x: self.x,
+            y: self.y,
+            text: self.drawn.clone(),
+            size: self.size,
+            color: color.to_string(),
+            font: self.font.clone(),
+            align: "left".to_string(),
+        }
+    }
 }
 
 /// The staff at the cursor, with some room around it.
@@ -314,15 +345,17 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let mut max_x = editor.view_width;
 
     // Score title
-    primitives.push(DrawPrimitive::Text {
+    let title = NameLabel {
+        staff: None,
+        text: score.metadata.title.clone(),
+        drawn: score.metadata.title.clone(),
         x: margin_left,
         y: score.metadata.margin_top,
-        text: score.metadata.title.clone(),
         size: 26.0,
-        color: "ink".to_string(),
         font: "title".to_string(),
-        align: "left".to_string(),
-    });
+    };
+    primitives.push(title.draw("ink"));
+    let mut names = vec![title];
 
     let composer = score.metadata.composer.trim();
     if !composer.is_empty() {
@@ -396,15 +429,17 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             let below = score.staves.get(group(&score.staves, staff_idx).end).map(|s| s.joined);
             let under_bracket_tip = staff.joined == StaffJoin::Apart
                 && matches!(below, Some(StaffJoin::Bracket | StaffJoin::Choir));
-            primitives.push(DrawPrimitive::Text {
+            let name = NameLabel {
+                staff: Some(names.len() - 1), // the title comes first
+                text: staff.name.clone(),
+                drawn: staff.name.to_uppercase(),
                 x: margin_left,
                 y: staff_top - if under_bracket_tip { 24.0 } else { 16.0 },
-                text: staff.name.to_uppercase(),
                 size: 10.5,
-                color: "muted".to_string(),
                 font: "ui".to_string(),
-                align: "left".to_string(),
-            });
+            };
+            primitives.push(name.draw("muted"));
+            names.push(name);
         }
 
         let xs = &staff_xs[staff_idx];
@@ -497,6 +532,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         bar_warnings,
         lyric_field,
         cursor,
+        names,
     }
 }
 
@@ -1245,6 +1281,7 @@ fn draw_rest(
 mod tests {
     use super::*;
     use crate::editor::EditorCommand;
+    use crate::score_setup::SetupChange;
 
     #[test]
     fn layout_generates_primitives_for_starter_and_notes() {
@@ -1365,6 +1402,28 @@ mod tests {
             p,
             DrawPrimitive::ArcCurve { x1, .. } if *x1 > margin && *x1 < margin + 16.0
         )));
+    }
+
+    #[test]
+    fn names_are_numbered_like_the_staves_they_rename() {
+        let mut ed = EditorState::new();
+        // A second voice on the top staff has no name of its own.
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::SelectVoice { voice: crate::model::Voice::Bottom });
+        let last = build_layout(&ed).names.len() - 2;
+        for (staff, name) in [(0, "Violin"), (last, "")] {
+            let change = SetupChange::RenameStaff { staff, name: name.into() };
+            ed.apply(EditorCommand::EditSetup { change });
+        }
+        ed.apply(EditorCommand::EditSetup { change: SetupChange::Title("Waltz".into()) });
+
+        let names = build_layout(&ed).names;
+        let staves: Vec<_> = names.iter().map(|n| n.staff).collect();
+        assert_eq!(staves, [None, Some(0), Some(1)]);
+        let texts: Vec<_> = names.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(texts, ["Waltz", "Violin", ""]);
+        assert_eq!(names[1].drawn, "VIOLIN");
+        assert!(names[0].y < names[1].y && names[1].y < names[2].y);
     }
 
     #[test]

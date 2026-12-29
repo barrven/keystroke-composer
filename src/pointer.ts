@@ -9,6 +9,8 @@ interface PointerHost {
   stage: HTMLElement;
   /** Runs before anything else reaches the score. */
   ready(): Promise<void>;
+  /** Whether a name is there, on which a click leaves the cursor where it is. */
+  onName(clientX: number, clientY: number): boolean;
   update(frame: EditorFrame): void;
   toast(message: string): void;
 }
@@ -106,6 +108,7 @@ export function createScorePointer(host: PointerHost): ScorePointer {
       clientY: e.clientY,
     };
     canvas.setPointerCapture(e.pointerId);
+    if (!e.shiftKey && host.onName(e.clientX, e.clientY)) return;
     void send({ action: "PointAt", x, y, extend: e.shiftKey });
   });
 

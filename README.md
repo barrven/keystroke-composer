@@ -123,6 +123,7 @@ keystroke-composer/
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── context-menu.ts          # Right-click menu of the score
 │   ├── transpose.ts             # Transpose dialog
+│   ├── names.ts                 # Changing the title and staff names by double-clicking them
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── viewport.ts              # Keeps the cursor in view
 │   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
@@ -225,6 +226,8 @@ keystroke-composer/
 ## Title, Composer and Staves
 
 `Ctrl+I`, or **File > Score Setup**, opens the score setup window. `Enter` or `Esc` closes it and keeps what you typed.
+
+To change only the title or a staff's name, double-click it on the page. `Enter` keeps it, `Esc` leaves it as it was.
 
 - **Add** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away. **Piano (two staves)** adds a treble and a bass staff joined by a brace.
 - The link button groups a staff with the one above it. A group is joined by a brace or a bracket, with barlines through all its staves, or by a bracket with separate barlines for a choir. When you print parts, staves joined by a brace are one part.
