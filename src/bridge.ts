@@ -212,6 +212,7 @@ function fallbackNoticeFrame(): EditorFrame {
       flow_marks: [],
       notice: null,
       has_selection: false,
+      context: "Entry",
       dirty: false,
       can_undo: false,
       can_redo: false,

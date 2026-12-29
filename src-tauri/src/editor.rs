@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::beaming::{self, item_ticks};
 use crate::caret;
+use crate::context::InputContext;
 use crate::document::LoadedDocument;
 use crate::dynamics::{self, DynamicKey};
 use crate::endings::{self, BarlinePlace, EndingPasses};
@@ -88,6 +89,8 @@ pub struct StatusSnapshot {
     /// Something the user should know about the last command.
     pub notice: Option<String>,
     pub has_selection: bool,
+    /// What the keys act on.
+    pub context: InputContext,
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -412,6 +415,7 @@ impl EditorState {
             flow_marks: jumps::marks_at(&self.score, &self.cursor),
             notice: self.notice.clone(),
             has_selection: self.selection.as_ref().is_some_and(|s| !s.is_empty()),
+            context: self.input_context(),
             dirty: self.dirty,
             can_undo: !self.undo_stack.is_empty(),
             can_redo: !self.redo_stack.is_empty(),

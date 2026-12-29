@@ -7,6 +7,7 @@ pub mod endings;
 pub mod fermatas;
 pub mod caret;
 mod chord_notes;
+pub mod context;
 pub mod gm;
 pub mod hairpins;
 pub mod jumps;

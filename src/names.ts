@@ -12,6 +12,8 @@ interface NameHost {
   /** Runs before the field opens. */
   ready(): Promise<void>;
   update(frame: EditorFrame): void;
+  /** The field was opened or closed. */
+  toggled(): void;
   toast(message: string): void;
   /** Gives the keyboard back to the score. */
   focusScore(): void;
@@ -90,6 +92,7 @@ export function createNameField(host: NameHost): NameField {
     input.classList.remove("hidden");
     input.focus({ preventScroll: true });
     input.select();
+    host.toggled();
   }
 
   function close(): void {
@@ -97,6 +100,7 @@ export function createNameField(host: NameHost): NameField {
     editing = null;
     input.classList.add("hidden");
     if (hadFocus) host.focusScore();
+    host.toggled();
   }
 
   function finish(): Promise<void> {
