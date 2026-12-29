@@ -5,6 +5,7 @@ pub mod dynamics;
 pub mod editor;
 pub mod endings;
 pub mod fermatas;
+pub mod gaps;
 pub mod gm;
 pub mod hairpins;
 pub mod jumps;

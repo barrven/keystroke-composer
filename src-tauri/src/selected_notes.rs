@@ -460,7 +460,10 @@ mod tests {
     /// Selects `count` items after passing `skip`.
     fn select(ed: &mut EditorState, skip: usize, count: usize) {
         ed.apply(EditorCommand::JumpStaffStart);
-        (0..skip).for_each(|_| ed.apply(EditorCommand::MoveRight));
+        for _ in 0..skip {
+            let items = &ed.score.staves[ed.cursor.staff_index].items;
+            ed.cursor.item_index = crate::hairpins::skip_marks(items, ed.cursor.item_index + 1);
+        }
         (0..count).for_each(|_| ed.apply(EditorCommand::Extend { to: Extent::Right }));
     }
 

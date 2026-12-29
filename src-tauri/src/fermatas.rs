@@ -207,7 +207,7 @@ mod tests {
         ed.apply(ToggleFermata);
         assert_eq!((sketch(&ed).as_str(), ed.cursor.item_index), ("n^r|", 7));
         // The cursor passes over it
-        (0..3).for_each(|_| ed.apply(MoveLeft));
+        (0..4).for_each(|_| ed.apply(MoveLeft)); // also through the end of the bar
         assert_eq!(ed.cursor.item_index, 3);
         ed.apply(ToggleFermata);
         assert_eq!((sketch(&ed).as_str(), ed.cursor.item_index), ("nr|", 3));
