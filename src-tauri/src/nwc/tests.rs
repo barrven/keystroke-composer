@@ -2,7 +2,7 @@ use std::io::Write;
 
 use super::*;
 use crate::jumps::FlowMark;
-use crate::model::{BarlineType, ClefType, Duration, DurationBase, DynamicMarking, StaffItem, Voice};
+use crate::model::{BarlineType, ClefType, Duration, DurationBase, DynamicMarking, Score, StaffItem, StemMode, Voice};
 
 const SONG: &str = r#"!NoteWorthyComposer(2.75)
 |SongInfo|Title:"Test \"One\""|Author:"Someone"|Lyricist:""|Copyright1:"(c) Someone"|Copyright2:""|Comments:""
@@ -335,8 +335,11 @@ fn samples() {
                         let events = crate::playback::build_timeline(score).events;
                         events.iter().map(|e| (e.staff, e.key, e.velocity)).collect::<Vec<_>>()
                     };
-                    if sound(&again) != sound(&import.score) {
+                    let (a, b) = (sound(&again), sound(&import.score));
+                    if a != b {
                         failures += 1;
+                        let at = a.iter().zip(&b).position(|(a, b)| a != b);
+                        println!("{} {} {at:?} {:?}", a.len(), b.len(), at.map(|i| (a[i], b[i])));
                         println!("{}: SOUNDS DIFFERENT AFTER EXPORT", path.display());
                     }
                     let mut editor = crate::editor::EditorState::new();
@@ -415,4 +418,131 @@ fn braces_and_brackets_go_both_ways() {
     let import = import_nwc(staves(flags).as_bytes()).unwrap();
     assert_eq!(crate::staff_groups::joins(&import.score.staves), [Apart, Choir, Choir, Apart, Apart]);
     assert_eq!(import.unsupported.len(), 1);
+}
+
+/// One staff in 4/4 with these lines.
+fn staff_of(lines: &str) -> NwcImport {
+    let text = format!(
+        "!NoteWorthyComposer(2.75)\n|AddStaff|Name:\"A\"\n|Clef|Type:Treble\n|TimeSig|Signature:4/4\n{lines}"
+    );
+    import_nwc(text.as_bytes()).unwrap()
+}
+
+/// The start and length of each note in quarters, with its pitch.
+fn sounding(score: &Score) -> Vec<(f64, f64, u8)> {
+    let events = crate::playback::build_timeline(score).events;
+    let beats = |seconds: f64| (seconds * f64::from(score.tempo_map.base_bpm) / 60.0 * 1000.0).round() / 1000.0;
+    let mut notes = Vec::new();
+    for (i, on) in events.iter().enumerate().filter(|(_, e)| e.velocity > 0) {
+        let same = |e: &&crate::playback::TimelineEvent| {
+            e.velocity == 0 && (e.staff, e.key) == (on.staff, on.key) && e.seconds > on.seconds
+        };
+        let off = events[i..].iter().find(same).unwrap();
+        // Notes end a little early.
+        let length = (beats(off.seconds - on.seconds) * 2.0).ceil() / 2.0;
+        notes.push((beats(on.seconds), length, on.key));
+    }
+    notes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    notes
+}
+
+#[test]
+fn chords_with_two_rhythms_become_voices() {
+    let import = staff_of(
+        "|Note|Dur:Half|Pos:0\n|Chord|Dur:8th|Pos:0|Opts:Stem=Up,Beam=First|Dur2:4th|Pos2:-5\n\
+         |Note|Dur:8th|Pos:-2|Opts:Stem=Up,Beam=End\n|Rest|Dur:4th\n|Bar\n|Note|Dur:Whole|Pos:1\n",
+    );
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let staves = &import.score.staves;
+    assert_eq!(staves.iter().map(|s| s.voice).collect::<Vec<_>>(), [Voice::Top, Voice::Bottom]);
+    let half = duration(DurationBase::Half, 0);
+    let quarter = duration(DurationBase::Quarter, 0);
+    let second = &staves[1].items;
+    assert_eq!(second[2], StaffItem::Space(half));
+    assert_eq!((second[3].notes()[0].pos, second[3].notes()[0].duration), (-5, quarter));
+    assert_eq!(second[4], StaffItem::Space(quarter));
+    // A bar without notes shows no rests there anyway.
+    let whole = duration(DurationBase::Whole, 0);
+    assert_eq!(second[6], StaffItem::Rest(whole));
+    assert_eq!(
+        sounding(&import.score),
+        [(0.0, 2.0, 71), (2.0, 0.5, 71), (2.0, 1.0, 62), (2.5, 0.5, 67), (4.0, 4.0, 72)]
+    );
+}
+
+#[test]
+fn rests_written_together_with_notes_keep_both() {
+    let import = staff_of(
+        "|RestChord|Dur:8th|Dur2:Half|Pos2:-4|Opts:Stem=Down\n|Note|Dur:8th|Pos:3\n|Note|Dur:4th|Pos:3\n\
+         |RestChord|Dur:Half|Dur2:Half|Pos2:1\n",
+    );
+    assert_eq!(import.unsupported, Vec::<String>::new());
+    let score = &import.score;
+    assert_eq!(score.staves[0].items[2], StaffItem::Rest(duration(DurationBase::Eighth, 0)));
+    assert_eq!(sounding(score), [(0.0, 2.0, 64), (0.5, 0.5, 76), (1.0, 1.0, 76), (2.0, 2.0, 72)]);
+}
+
+#[test]
+fn held_notes_beyond_the_bar_or_a_third_voice_are_shortened_and_reported() {
+    let over = staff_of("|Chord|Dur:4th|Pos:0|Dur2:Half|Pos2:-4\n|Bar\n|Note|Dur:4th|Pos:0\n");
+    assert_eq!(over.unsupported, ["chords with two rhythms, now the shorter one (1)"]);
+    assert_eq!(over.score.staves.len(), 1);
+    assert_eq!(over.score.staves[0].items[2].notes().len(), 2);
+
+    let chord = |pos: i32| format!("|Chord|Dur:4th|Pos:{pos}|Dur2:Whole|Pos2:{}\n", pos - 4);
+    let lines = format!("{}{}{}|Note|Dur:4th|Pos:0\n", chord(4), chord(3), chord(2).replace("Whole", "Half"));
+    let crowded = staff_of(&lines.replacen("Dur2:Whole|Pos2:-1", "Dur2:Half,Dotted|Pos2:-1", 1));
+    assert_eq!(crowded.unsupported, ["chords with two rhythms, now the shorter one (1)"]);
+    assert_eq!(crowded.score.staves.len(), 3);
+}
+
+#[test]
+fn accidentals_and_ties_reach_the_other_voice() {
+    // The sharp on the first note also holds for the held one, which is tied to the last note.
+    let import = staff_of(
+        "|Note|Dur:Half|Pos:#-3\n|Chord|Dur:4th|Pos:2|Opts:Stem=Up|Dur2:Half|Pos2:-3^\n|Note|Dur:4th|Pos:2\n\
+         |Bar\n|Note|Dur:Whole|Pos:-3\n",
+    );
+    assert!(import.unsupported.is_empty());
+    let notes = sounding(&import.score);
+    assert_eq!(notes, [(0.0, 2.0, 66), (2.0, 1.0, 74), (2.0, 6.0, 66), (3.0, 1.0, 74)]);
+}
+
+#[test]
+fn only_unusual_stems_and_beams_are_set() {
+    let import = staff_of(
+        "|Note|Dur:8th|Pos:-3|Opts:Stem=Up,Beam=First\n|Note|Dur:8th|Pos:-3|Opts:Stem=Up,Beam=End\n\
+         |Note|Dur:8th|Pos:-3|Opts:Stem=Down\n|Note|Dur:8th|Pos:-3\n|Note|Dur:4th|Pos:-3|Opts:Stem=Down\n\
+         |Note|Dur:4th|Pos:3|Opts:Stem=Down\n",
+    );
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let staff = &import.score.staves[0];
+    assert_eq!(crate::beaming::beamed_items(staff), [[2, 3]]);
+    let stems: Vec<_> = staff.items[2..8].iter().map(|i| i.stem_mode()).collect();
+    use StemMode::{Auto, Down};
+    assert_eq!(stems, [Auto, Auto, Down, Auto, Down, Auto]);
+}
+
+#[test]
+fn line_breaks_lyricist_and_comments_are_kept() {
+    let song = "|SongInfo|Title:\"T\"|Author:\"C\"|Lyricist:\"A Poet\"|Comments:\"Slowly\\nplease\"\n";
+    let text = format!(
+        "!NoteWorthyComposer(2.75)\n{song}|AddStaff|Name:\"A\"\n|Clef|Type:Treble\n|Note|Dur:4th|Pos:0\n\
+         |Bar|SysBreak:Y\n|Spacer|Width:30\n|Note|Dur:4th|Pos:1\n"
+    );
+    let import = import_nwc(text.as_bytes()).unwrap();
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let score = import.score;
+    assert_eq!(score.metadata.lyricist, "A Poet");
+    assert_eq!(score.metadata.comments, "Slowly\nplease");
+    assert_eq!(score.staves[0].items[3], StaffItem::LineBreak);
+    let export = export_nwctxt(&score).text;
+    assert!(export.contains("|Bar|SysBreak:Y\r\n") && export.contains("Comments:\"Slowly\\nplease\""), "{export}");
+}
+
+#[test]
+fn hidden_rests_leave_the_time_to_other_voices() {
+    let import = staff_of("|Rest|Dur:Half|Visibility:Never\n|Note|Dur:Half|Pos:0\n");
+    assert!(import.unsupported.is_empty());
+    assert_eq!(import.score.staves[0].items[2], StaffItem::Space(duration(DurationBase::Half, 0)));
 }

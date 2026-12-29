@@ -13,6 +13,7 @@ mod binary;
 mod convert;
 mod export;
 mod records;
+mod split;
 mod text;
 
 use std::borrow::Cow;

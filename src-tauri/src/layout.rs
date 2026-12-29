@@ -241,12 +241,16 @@ pub(crate) fn first_item_x(score: &Score) -> f32 {
     score.metadata.margin_left + 16.0
 }
 
-/// Room for the composer below the title.
+/// Room for the composer below the title, and as much again for the lyricist.
 const COMPOSER_HEIGHT: f32 = 22.0;
 
+fn credits_height(score: &Score) -> f32 {
+    let credits = [&score.metadata.composer, &score.metadata.lyricist];
+    credits.iter().filter(|c| !c.trim().is_empty()).count() as f32 * COMPOSER_HEIGHT
+}
+
 pub(crate) fn first_staff_top(score: &Score) -> f32 {
-    let composer = if score.metadata.composer.trim().is_empty() { 0.0 } else { COMPOSER_HEIGHT };
-    score.metadata.margin_top + 56.0 + composer
+    score.metadata.margin_top + 56.0 + credits_height(score)
 }
 
 /// Pairs a compiled timeline with positions on the page. Staves can be at different places in a
@@ -296,10 +300,14 @@ pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
         Some(StaffItem::TimeSignature { .. }) => 20.0,
         Some(StaffItem::Text(text)) => text.chars().count() as f32 * 6.5,
         Some(
-            StaffItem::Tempo(_) | StaffItem::Ending(_) | StaffItem::Dynamic(_) | StaffItem::Fermata,
+            StaffItem::Tempo(_)
+            | StaffItem::Ending(_)
+            | StaffItem::Dynamic(_)
+            | StaffItem::Fermata
+            | StaffItem::LineBreak,
         ) => 0.0,
         Some(StaffItem::Flow(_)) => 14.0,
-        Some(StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)) | None => {
+        Some(StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_) | StaffItem::Space(_)) | None => {
             let center = head_center(item, x);
             return (center - 9.0, center + 9.0);
         }
@@ -363,6 +371,19 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             x: margin_left,
             y: score.metadata.margin_top + COMPOSER_HEIGHT,
             text: composer.to_string(),
+            size: 14.0,
+            color: "muted".to_string(),
+            font: "serif".to_string(),
+            align: "left".to_string(),
+        });
+    }
+
+    let lyricist = score.metadata.lyricist.trim();
+    if !lyricist.is_empty() {
+        primitives.push(DrawPrimitive::Text {
+            x: margin_left,
+            y: score.metadata.margin_top + credits_height(score),
+            text: format!("Words: {lyricist}"),
             size: 14.0,
             color: "muted".to_string(),
             font: "serif".to_string(),
@@ -457,6 +478,18 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             if !bar_warnings.contains(&warning[0]) {
                 bar_warnings.extend(warning); // unless another voice has it already
             }
+        }
+
+        for (i, _) in staff.items.iter().enumerate().filter(|(_, item)| **item == StaffItem::LineBreak) {
+            primitives.push(DrawPrimitive::Text {
+                x: xs[i],
+                y: staff_top - 8.0,
+                text: "\u{21B5}".to_string(),
+                size: 14.0,
+                color: "muted".to_string(),
+                font: "ui".to_string(),
+                align: "center".to_string(),
+            });
         }
 
         // Persistent cursor indicator on active staff
@@ -713,7 +746,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                     let center = center + placed[item_idx].head_dx;
                     note_inks.insert(item_idx, NoteInk::of(&primitives[before..], center));
                 }
-                StaffItem::Rest(dur) => {
+                StaffItem::Rest(dur) | StaffItem::Space(dur) => {
                     let Placement { filler, rest_steps, head_dx, .. } = placed[item_idx];
                     if !filler || fillers_of == Some(staff_idx) {
                         let color = if filler { "accent-ghost" } else { "ink" };
@@ -733,6 +766,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                     });
                 }
                 StaffItem::Ending(_) => {} // drawn as a bracket below
+                StaffItem::LineBreak => {} // only the editor shows it
                 StaffItem::Fermata | StaffItem::Flow(_) => {} // drawn above everything else
                 StaffItem::Text(text) => {
                     primitives.push(DrawPrimitive::Text {
@@ -1087,7 +1121,7 @@ fn draw_note_stack(
         |stem| stem.y_end,
     );
     // Marks go opposite the stem, but away from the other voices when there are any.
-    let marks_below = if placement.stem_up.is_some() { !stem_up } else { stem_up };
+    let marks_below = if placement.shared { !stem_up } else { stem_up };
 
     for note in notes {
         let cy = center_y - (note.pos as f32) * STEP_Y;
@@ -1152,9 +1186,10 @@ fn draw_note_stack(
 
         // Articulations (real SMuFL glyphs)
         let art_dir = if marks_below { 1.0 } else { -1.0 };
-        let mut ay = match placement.stem_up {
-            Some(_) if has_stem => stem_end + art_dir * 9.0 * scale,
-            _ => cy + art_dir * 16.0 * scale,
+        let mut ay = if placement.shared && has_stem {
+            stem_end + art_dir * 9.0 * scale
+        } else {
+            cy + art_dir * 16.0 * scale
         };
         if note.articulations.staccato {
             out.push(DrawPrimitive::Text {

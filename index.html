@@ -361,6 +361,11 @@
         <button data-item="Single" class="kc-menu-item" type="button" role="menuitem" data-key="i">
           <span>Single Barline</span>
         </button>
+        <div class="kc-menu-separator" role="separator"></div>
+        <button data-item="lineBreak" class="kc-menu-item" type="button" role="menuitem" data-key="n">
+          <span>New Line in Print</span>
+          <span class="kc-menu-keys">N</span>
+        </button>
       </div>
       <div class="kc-menu-separator" role="separator"></div>
       <button data-item="clef" class="kc-menu-item" type="button" role="menuitem" data-key="c">
@@ -457,6 +462,10 @@
         <button data-item="fermata" class="kc-menu-item" type="button" role="menuitem" data-key="u">
           <span>Fermata</span>
           <span class="kc-menu-keys">U</span>
+        </button>
+        <button data-item="stem" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+          <span>Turn Stem</span>
+          <span class="kc-menu-keys">S</span>
         </button>
         </div>
       </div>
@@ -628,6 +637,10 @@
         <input id="setup-title" class="kc-input" type="text" autocomplete="off" />
         <label for="setup-composer">Composer</label>
         <input id="setup-composer" class="kc-input" type="text" autocomplete="off" />
+        <label for="setup-lyricist">Lyricist</label>
+        <input id="setup-lyricist" class="kc-input" type="text" autocomplete="off" />
+        <label for="setup-comments">Comments</label>
+        <textarea id="setup-comments" class="kc-input" rows="1" title="Saved with the score, not printed"></textarea>
       </div>
       <div class="kc-setup-staves">
         <div class="kc-setup-row kc-setup-head kc-hint" aria-hidden="true">

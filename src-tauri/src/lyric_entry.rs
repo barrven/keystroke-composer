@@ -152,7 +152,7 @@ fn is_sung(items: &[StaffItem], at: usize, verse: u8) -> bool {
         return false;
     }
     let mut before = items[..at].iter().rev();
-    let previous = before.find(|i| matches!(i, StaffItem::Rest(_)) || takes_text(i));
+    let previous = before.find(|i| matches!(i, StaffItem::Rest(_) | StaffItem::Space(_)) || takes_text(i));
     lyric(item, verse).is_some() || !previous.is_some_and(|p| continues(p, item))
 }
 

@@ -85,6 +85,8 @@ const ACTIONS: Record<string, KeyAction> = {
   grace: editor({ action: "ToggleGrace" }),
   slur: editor({ action: "ToggleSlur" }),
   fermata: editor({ action: "ToggleFermata" }),
+  stem: editor({ action: "ToggleStem" }),
+  lineBreak: editor({ action: "ToggleLineBreak" }),
   Ppp: dynamic("Ppp"),
   Pp: dynamic("Pp"),
   P: dynamic("P"),

@@ -26,7 +26,7 @@ mod mxl;
 
 use std::collections::HashMap;
 
-use crate::model::{key_signature_accidentals, Accidental, BeamMode, DynamicMarking, Score, Voice};
+use crate::model::{key_signature_accidentals, Accidental, BeamMode, DynamicMarking, Score, StemMode, Voice};
 
 pub use export::export_musicxml;
 pub use import::import_musicxml;
@@ -52,6 +52,12 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
 /// An ending that NoteWorthy also plays after a D.C. or D.S.
 const AFTER_JUMP_INSTRUCTION: &str = "after-jump";
 const FERMATA_INSTRUCTION: &str = "fermata";
+const LINE_BREAK_INSTRUCTION: &str = "line-break";
+const SPACE_INSTRUCTION: &str = "space";
+const STEM_INSTRUCTIONS: [(StemMode, &str); 2] =
+    [(StemMode::Up, "stem-up"), (StemMode::Down, "stem-down")];
+/// Name of the `<miscellaneous-field>` with the comments on the score.
+const COMMENTS_FIELD: &str = "comments";
 const SLUR_INSTRUCTION: &str = "slur";
 const VOICE_INSTRUCTIONS: [(Voice, &str); 2] =
     [(Voice::Middle, "middle-voice"), (Voice::Bottom, "bottom-voice")];

@@ -97,7 +97,7 @@ export async function getInstruments(): Promise<InstrumentFamily[]> {
 }
 
 export async function getScoreSetup(): Promise<ScoreSetup> {
-  if (!isTauriRuntime()) return { title: "", composer: "", staves: [], current: 0 };
+  if (!isTauriRuntime()) return { title: "", composer: "", lyricist: "", comments: "", staves: [], current: 0 };
   return invoke<ScoreSetup>("get_score_setup");
 }
 

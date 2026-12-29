@@ -11,7 +11,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::{beamed_items, item_ticks};
-use crate::fermatas::fermata_on;
+use crate::fermatas::marks_end;
+use crate::line_breaks;
 use crate::hairpins::is_played;
 use crate::layout::{draw_system, DrawPrimitive, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
@@ -260,7 +261,8 @@ fn draw_heading(
     }
     let composer = score.metadata.composer.trim();
     // The part goes on the left of the composer's line.
-    let side = if part.is_some() { content * 0.48 } else { content };
+    let shares_line = part.is_some() || !score.metadata.lyricist.trim().is_empty();
+    let side = if shares_line { content * 0.48 } else { content };
     if let Some(part) = part {
         let size = fitting_size(part, 13.0, side);
         primitives.push(text(MARGIN, y + 8.0, part, size, "serif", "left"));
@@ -271,6 +273,15 @@ fn draw_heading(
     }
     if part.is_some() || !composer.is_empty() {
         y += 18.0;
+    }
+    let lyricist = score.metadata.lyricist.trim();
+    if !lyricist.is_empty() {
+        // On the left of the composer's line, unless the part is there.
+        let below = part.is_some() || composer.is_empty();
+        y += if below { 15.0 } else { 0.0 };
+        let words = format!("Words: {lyricist}");
+        let size = fitting_size(&words, 11.0, content * 0.48);
+        primitives.push(text(MARGIN, y - 10.0, &words, size, "serif", "left"));
     }
     let copyright = score.metadata.copyright.trim();
     if !copyright.is_empty() {
@@ -388,7 +399,7 @@ fn is_barline(item: &StaffItem) -> bool {
 fn break_at(staff: &Staff, barline: usize) -> usize {
     match staff.items[barline] {
         StaffItem::Barline(BarlineType::RepeatStart) => barline,
-        _ => fermata_on(&staff.items, barline).unwrap_or(barline) + 1,
+        _ => marks_end(&staff.items, barline),
     }
 }
 
@@ -644,6 +655,13 @@ fn layout_systems(score: &Score, width: f32) -> Vec<System> {
         .map(|cut| staves.iter().zip(cut).map(|(s, &at)| opening(s, at)).collect())
         .collect();
 
+    // Lines also end where the score says so.
+    let wanted = line_breaks::places(staves);
+    let starts_line: Vec<bool> = cuts
+        .iter()
+        .map(|cut| wanted.iter().any(|&(staff, barline)| break_at(&staves[staff], barline) == cut[staff]))
+        .collect();
+
     // best[j]: least cost of filling lines up to break j, and where the last of them starts.
     let mut best: Vec<(f32, usize)> = vec![(f32::INFINITY, 0); cuts.len()];
     best[0].0 = 0.0;
@@ -665,7 +683,7 @@ fn layout_systems(score: &Score, width: f32) -> Vec<System> {
             if best[start].0 + cost < best[end].0 {
                 best[end] = (best[start].0 + cost, start);
             }
-            if !fits {
+            if !fits || starts_line[end] {
                 break;
             }
         }
@@ -971,6 +989,15 @@ mod tests {
         // A staff that has ended doesn't stop the others from breaking.
         score.staves[1].items.truncate(3);
         assert_eq!(possible_breaks(&score.staves).len(), 4);
+    }
+
+    #[test]
+    fn a_line_break_starts_a_new_line() {
+        let mut score = piano(3);
+        let lines = |score: &Score| systems(&paginate(score, "", PaperSize::Letter)).count();
+        let before = lines(&score);
+        crate::line_breaks::set(&mut score, &mut Default::default(), &[1, 2].into());
+        assert_eq!(lines(&score), before + 2);
     }
 
     #[test]

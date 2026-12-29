@@ -145,11 +145,12 @@ keystroke-composer/
         ├── fermatas.rs          # Fermatas: entry, how long they hold, drawing
         ├── dynamics.rs          # ppp to fff: entry, and drawing them in line with the wedges
         ├── hairpins.rs          # Crescendo and diminuendo wedges: entry, loudness and shape
-        ├── score_setup.rs       # Title, composer, and adding, moving, grouping and transposing staves
+        ├── score_setup.rs       # Title, composer, lyricist, comments, and adding, moving, grouping and transposing staves
         ├── staff_groups.rs      # Staves joined by a brace or bracket
         ├── selection.rs         # Selecting, copying, cutting and pasting
         ├── selected_notes.rs    # Transposing selected notes, and their durations, slurs and articulations
         ├── slurs.rs             # Which notes a slur covers, and drawing it
+        ├── line_breaks.rs       # Bars that start a new line in print
         ├── voices.rs            # Up to three voices on one staff: adding them, what they share, stems
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
@@ -209,13 +210,15 @@ keystroke-composer/
 | `M` | Time signature, from the start of the bar |
 | `Shift+T` | Tempo, from the cursor on |
 | `B` | Cycle beam of the note at the cursor: Auto / Join / Break / Flag |
+| `S` | Turn the stem of the highlighted or selected notes around; press again to let it follow the pitch |
+| `N` | Start the bar with the cursor on a new line in print, or no longer |
 | `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle |
 | `;` | Toggle tie on next note |
 | `/` | Slur from the highlighted note to the one after it, or from the next note you enter when none is highlighted |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the cursor / from the beginning |
-| `Ctrl+I` | Score setup: title, composer, and every staff with its name, group, instrument, transposition, mute and solo |
+| `Ctrl+I` | Score setup: title, composer, lyricist, comments, and every staff with its name, group, instrument, transposition, mute and solo |
 | `Ctrl+M` | The same window, on the instrument of the staff with the cursor |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
@@ -233,6 +236,7 @@ keystroke-composer/
 
 To change only the title or a staff's name, double-click it on the page. `Enter` keeps it, `Esc` leaves it as it was.
 
+- **Lyricist** is printed under the title. **Comments** are saved with the score but not printed.
 - **Add** puts an empty staff below the one with the cursor, in the same opening key and time signature. Type its name right away. **Piano (two staves)** adds a treble and a bass staff joined by a brace.
 - The link button groups a staff with the one above it. A group is joined by a brace or a bracket, with barlines through all its staves, or by a bracket with separate barlines for a choir. When you print parts, staves joined by a brace are one part.
 - **Transposition** is for instruments that sound higher or lower than written, such as a B♭ clarinet or a horn. It changes what you hear, not the notes on the page. While a staff has no notes yet, its key signature follows, so that it matches the other staves.
