@@ -1,12 +1,12 @@
 //! Empty space in a bar where the cursor can stand without highlighting anything: before its
-//! first note and after its last one. Between two notes there is none; entering goes on after a
-//! highlighted note instead.
+//! first note, after its last one, and after a sign in the middle, such as a new clef. Between two
+//! notes there is none; entering goes on after a highlighted note instead.
 //!
 //! A gap is given by the index of the item it is before. The empty slot at the end of a staff is
 //! not one of them: there, the cursor's index is the number of items.
 
 use crate::fermatas::fermata_on;
-use crate::hairpins::{is_played, skip_marks, takes_no_place};
+use crate::hairpins::{is_played, item_before, skip_marks, takes_no_place};
 use crate::layout::{head_center, item_span};
 use crate::model::StaffItem;
 use crate::signatures::markings_end;
@@ -21,20 +21,26 @@ pub(crate) fn is_gap(items: &[StaffItem], index: usize) -> bool {
     if is_barline(item) {
         return true;
     }
-    let opened_by = items[..index].iter().rposition(is_barline);
-    is_played(item) && index == after_signs(items, opened_by)
+    is_played(item) && !item_before(items, index).is_some_and(|i| is_played(&items[i]))
 }
 
-/// Where the notes of a bar start: behind the signatures after the barline that opens it.
-fn after_signs(items: &[StaffItem], opened_by: Option<usize>) -> usize {
-    let start = opened_by.map_or(0, |i| fermata_on(items, i).unwrap_or(i) + 1);
-    markings_end(items, start)
+/// Whether an item is highlighted by itself and takes no note: a barline, clef, signature or the
+/// like.
+pub(crate) fn is_sign(item: &StaffItem) -> bool {
+    !is_played(item) && !takes_no_place(item)
+}
+
+/// The first gap, note or end of the staff from `index` on, passing over signs. `true` for a gap.
+pub(crate) fn past_signs(items: &[StaffItem], index: usize) -> (usize, bool) {
+    let at = (index..items.len()).find(|&i| is_played(&items[i]) || is_gap(items, i));
+    at.map_or((items.len(), false), |i| (i, is_gap(items, i)))
 }
 
 /// The gap at the start of the bar that the barline at `barline` opens. `None` at the end of the
 /// staff, which has its own slot.
 pub(crate) fn start_of_bar(items: &[StaffItem], barline: usize) -> Option<usize> {
-    let index = skip_marks(items, after_signs(items, Some(barline)));
+    let start = fermata_on(items, barline).unwrap_or(barline) + 1;
+    let index = skip_marks(items, markings_end(items, start));
     is_gap(items, index).then_some(index)
 }
 

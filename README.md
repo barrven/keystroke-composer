@@ -181,7 +181,7 @@ keystroke-composer/
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave) |
 | `Alt+Up` / `Alt+Down` | Move the selected notes a half step |
 | `Ctrl+T` | Transpose the selection by any amount |
-| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, after the highlighted note, rest or barline, or in the empty space with the cursor |
+| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, after the highlighted note or rest, or in the empty space with the cursor. Does nothing on a barline, clef or signature |
 | `Ctrl+Enter` | Add notehead at current position (build chord) |
 | `Space` | Insert rest of selected duration, in the same place |
 | `Tab` | Insert barline after the highlighted item; in a middle or bottom voice, go past the one that is there |
@@ -231,7 +231,7 @@ keystroke-composer/
 
 ## Selecting, Copying and Pasting
 
-Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, rest, barline, clef or signature, or in the empty space at the start or end of a bar. Between two notes it takes the closer one. The ghost note shows only on notes, rests and empty space. `Shift+click` selects up to where you click.
+Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, rest, barline, clef or signature, or in the empty space at the start or end of a bar. Between two notes it takes the closer one. The ghost note shows only on notes, rests and empty space, and only there `Enter` and `Space` add something. `Shift+click` selects up to where you click.
 
 - Pasting inserts at the cursor and moves what follows along. With something selected, it replaces that.
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.
