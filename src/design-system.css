@@ -2,8 +2,8 @@
  * Keystroke Composer — Design System (Tokens, Themes & Matching UI Primitives)
  * ============================================================================
  * Each color theme is a `[data-theme="<name>"]` block. A new one also needs a palette for
- * the score in src/canvas.ts, its name in src/themes.ts, and an entry in the View menu and
- * the settings panel in index.html.
+ * the score in src/canvas.ts, its name in src/themes.ts, and an entry in the View menu,
+ * the theme menus in index.html.
  */
 
 :root {
@@ -403,6 +403,28 @@ body {
 .kc-win-btn svg {
   width: 13px;
   height: 13px;
+}
+
+.kc-theme-btn {
+  width: 52px;
+  grid-auto-flow: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.kc-theme-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.kc-theme-btn .kc-chevron {
+  width: 9px;
+  height: 9px;
+}
+
+:root:has(#menu-theme:popover-open) #btn-theme {
+  background: var(--kc-bg-surface-active);
+  color: var(--kc-text);
 }
 
 /* ---------- Studio Toolbar & Matching UI Components ---------- */
@@ -1040,6 +1062,18 @@ button.kc-readout:focus-visible {
   padding-left: 24px;
   font-size: 11.5px;
   color: var(--kc-text-muted);
+}
+/* A theme's paper and accent; its `data-theme` gives it that theme's colors. */
+.kc-swatch {
+  margin-left: auto;
+  width: 26px;
+  height: 14px;
+  border-radius: var(--kc-radius-xs);
+  border: 1px solid var(--kc-border-strong);
+  background: linear-gradient(90deg, var(--kc-bg-paper) 62%, var(--kc-accent) 62%) border-box;
+}
+.kc-swatch[data-theme="system"] {
+  background: linear-gradient(90deg, #fdfcf9 50%, #161920 50%) border-box;
 }
 .kc-menu-keys + .kc-chevron {
   margin-left: 0;

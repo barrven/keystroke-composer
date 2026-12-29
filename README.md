@@ -115,7 +115,7 @@ keystroke-composer/
 │   ├── endings.ts               # Ending panel
 │   ├── jumps.ts                 # D.C., D.S. and coda panel
 │   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
-│   ├── themes.ts                # Color themes, and the title bar button that switches them
+│   ├── themes.ts                # Color themes, and which one is in use
 │   ├── help.ts                  # Keyboard shortcut list and About
 │   ├── settings.ts              # Settings window: sound, note entry, new scores, autosave
 │   ├── feedback.ts              # Send Feedback page, posts to barrven.com
@@ -236,7 +236,7 @@ keystroke-composer/
 
 ## Color Themes
 
-**View > Theme** has three light themes (Light, Sage and Classic) and three dark ones (Dark, Nordic and Synthwave). **System** uses Light or Dark, whichever the computer is set to. The button in the title bar switches between the light and the dark theme you used last. Prints and PDFs are always black on white.
+The palette button in the title bar and **View > Theme** have three light themes (Light, Sage and Classic) and three dark ones (Dark, Nordic and Synthwave). **System** uses Light or Dark, whichever the computer is set to. Prints and PDFs are always black on white.
 
 ## Settings
 

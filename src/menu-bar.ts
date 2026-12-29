@@ -3,7 +3,8 @@ import type { Accidental, BarlineType, DynamicMarking, EditorCommand } from "./t
 
 /**
  * The File, Edit, View, Insert and Help menus. File > Export opens the panel in src/export.ts
- * beside it. Items with `data-submenu` open the menu of that id, which is inside their own.
+ * beside it. The theme button at the right of the title bar opens a menu of its own, which is
+ * not one of those the arrow keys go through. Items with `data-submenu` open the menu of that id, which is inside their own.
  */
 
 /** What an item shows for the score and settings as they are now. */
@@ -113,6 +114,7 @@ const ACTIONS: Record<string, KeyAction> = {
 };
 
 const NAMES: MenuName[] = ["file", "edit", "view", "insert", "help"];
+const THEME = "theme" as const;
 
 /** How long the mouse rests on an item before a submenu opens, or closes for that item. */
 const OPEN_DELAY = 150;
@@ -129,7 +131,7 @@ interface Submenu extends Level {
 }
 
 interface Menu extends Level {
-  name: MenuName;
+  name: MenuName | typeof THEME;
   button: HTMLElement;
   submenus: Submenu[];
 }
@@ -143,7 +145,7 @@ function itemsOf(root: HTMLElement): HTMLButtonElement[] {
 export function createMenuBar(host: MenuBarHost): MenuBar {
   const exportPanel = document.getElementById("panel-export")!;
   const exportItem = document.getElementById("menu-export")!;
-  const menus: Menu[] = NAMES.map((name) => {
+  const menus: Menu[] = [...NAMES, THEME].map((name): Menu => {
     const root = document.getElementById(`menu-${name}`)!;
     const items = itemsOf(root);
     const submenus = items.flatMap((opener) => {
@@ -152,12 +154,19 @@ export function createMenuBar(host: MenuBarHost): MenuBar {
     });
     return { name, root, button: document.getElementById(`btn-${name}`)!, items, submenus };
   });
+  const bar = menus.filter(({ name }) => name !== THEME);
   const isOpen = (level: Level) => level.root.matches(":popover-open");
   const enabled = (level: Level) => level.items.filter((item) => !item.disabled);
 
+  /** The theme menu starts on the theme in use, the others on their first item. */
+  function focusStart(menu: Menu): void {
+    const inUse = menu.items.find((item) => item.getAttribute("aria-checked") === "true");
+    (menu.name === THEME && inUse ? inUse : enabled(menu)[0]).focus();
+  }
+
   function open(menu: Menu): void {
     if (!isOpen(menu)) menu.root.showPopover();
-    enabled(menu)[0].focus();
+    focusStart(menu);
   }
 
   function openSubmenu(menu: Menu, submenu: Submenu): void {
@@ -223,7 +232,8 @@ export function createMenuBar(host: MenuBarHost): MenuBar {
 
     // With one menu open, pointing at the next one opens that.
     button.addEventListener("pointerenter", (e) => {
-      if (e.pointerType === "mouse" && !isOpen(menu) && menus.some(isOpen)) open(menu);
+      if (e.pointerType !== "mouse" || isOpen(menu)) return;
+      if (bar.includes(menu) && bar.some(isOpen)) open(menu);
     });
 
     for (const item of allItems) {
@@ -246,7 +256,12 @@ export function createMenuBar(host: MenuBarHost): MenuBar {
       hover(null);
       if ((e as ToggleEvent).newState !== "open") return;
       const anchor = button.getBoundingClientRect();
-      root.style.left = `${anchor.left}px`;
+      if (menu.name === THEME) {
+        root.style.left = "auto";
+        root.style.right = `${window.innerWidth - anchor.right}px`;
+      } else {
+        root.style.left = `${anchor.left}px`;
+      }
       root.style.top = `${anchor.bottom + 2}px`;
       for (const item of allItems) {
         const { disabled = false, checked } = host.state(item.dataset.item ?? "");
@@ -257,7 +272,7 @@ export function createMenuBar(host: MenuBarHost): MenuBar {
     root.addEventListener("toggle", (e) => {
       if ((e as ToggleEvent).newState === "open") {
         // Opened by a click on its button, which keeps the focus.
-        if (isOpen(menu) && !root.contains(document.activeElement)) enabled(menu)[0].focus();
+        if (isOpen(menu) && !root.contains(document.activeElement)) focusStart(menu);
       } else if (!document.querySelector(":popover-open, dialog[open]")) {
         host.focusScore();
       }
@@ -274,7 +289,7 @@ export function createMenuBar(host: MenuBarHost): MenuBar {
     if (e.key === "F5" || e.key === "F1") e.preventDefault(); // would reload the page or open help
     const key = e.key.toLowerCase();
     if (e.altKey) {
-      const other = menus.find(({ name }) => name[0] === key);
+      const other = bar.find(({ name }) => name[0] === key);
       if (!other) return;
       e.preventDefault();
       if (e.repeat) return;
@@ -306,8 +321,9 @@ export function createMenuBar(host: MenuBarHost): MenuBar {
     }
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
+      if (!bar.includes(menu)) return;
       const step = e.key === "ArrowRight" ? 1 : -1;
-      open(menus[(menus.indexOf(menu) + step + menus.length) % menus.length]);
+      open(bar[(bar.indexOf(menu) + step + bar.length) % bar.length]);
       return;
     }
     const choices = enabled(inner ?? menu);

@@ -43,7 +43,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
   - Zoom from 25% to 400% (`src/zoom.ts`): `Ctrl` with the wheel, pinch, `Ctrl++` / `Ctrl+-` / `Ctrl+0` or the View menu. The level is kept between sessions, on the computer and not in the score
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
-  - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in **View > Theme**
+  - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in the title bar and **View > Theme**
   - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -125,7 +125,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-29 | **Chords with two rhythms become voices** | The shorter part stays in its voice and the longer one is held in another, up to three in all. The rest of that voice is `StaffItem::Space`: time without a printed rest, drawn as a ghost for the voice with the cursor. A fourth voice doesn't fit, so those chords are still shortened and reported. |
 | 2026-12-29 | **Imported stems and beams are only kept where the app would do it differently** | `keep_unusual_stems` and `match_beams` leave the others on automatic, so they follow later edits. |
 | 2026-12-29 | **A line break is an item after a barline on the top staff** | It is for printing the full score; single parts break their own lines. Manual note spacing from NoteWorthy is left out, as the app spaces notes itself. |
-| 2026-12-29 | **The title bar button goes between the last light and the last dark theme used** | One click still turns light into dark with more than two themes. Picking one by name is in the View menu. System means Light or Dark, and the button leaves it. |
+| 2026-12-29 | **The title bar button is a drop-down of all themes** | At the user's request, in place of the switch between light and dark. It is a menu of `menu-bar.ts` that the arrow keys don't reach from the others. |
 | 2026-12-29 | **Settings has what holds for the whole app; how the score looks is only in View** | They used to show the same three things. Settings that Rust needs are in `settings.json` in the app's data folder; the View choices stay in `localStorage`. |
 | 2026-12-29 | **Autosave writes a recovery copy, never the score's own file** | Saving stays the user's decision, also for files that would lose content. Each running app locks its own copy in `recovery/`, so a copy whose lock is free was left by a crash. It is only deleted after saving, opening or starting another score, or closing by choice. |
 

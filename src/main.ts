@@ -125,7 +125,7 @@ const POSITION_POLL_MS = 100;
 
 let playback: Playback | null = null;
 
-const themes = createThemes({ changed: scheduleRender, focusScore: () => canvas.focus() });
+const themes = createThemes({ changed: scheduleRender });
 let musicFont: MusicFontId = loadMusicFont();
 let showBarWarnings = localStorage.getItem(BAR_WARNINGS_KEY) !== "off";
 
