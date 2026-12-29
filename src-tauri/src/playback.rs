@@ -102,6 +102,9 @@ impl Audition {
 }
 
 pub fn duration_ticks(d: Duration) -> u64 {
+    if let Some(bar) = d.bar_length(4 * TICKS_PER_QUARTER as u32) {
+        return u64::from(bar);
+    }
     let base = match d.base {
         DurationBase::Whole => TICKS_PER_QUARTER * 4,
         DurationBase::Half => TICKS_PER_QUARTER * 2,
@@ -931,7 +934,7 @@ mod tests {
 
     #[test]
     fn dotted_and_triplet_durations_are_exact() {
-        let d = |base, dots, triplet| duration_ticks(Duration { base, dots, triplet });
+        let d = |base, dots, triplet| duration_ticks(Duration { base, dots, triplet, fills_bar: None });
         assert_eq!(d(DurationBase::Quarter, 1, false), 1440);
         assert_eq!(d(DurationBase::Eighth, 0, true) * 3, 960);
         assert_eq!(d(DurationBase::ThirtySecond, 2, false), 210);

@@ -127,6 +127,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-29 | **The cursor is a blinking caret between the notes, like in a text** (`caret.rs`) | `Enter`, `Space` and paste add at the caret, `Backspace` and `Delete` take what is before or after it. Barlines, clefs and signatures can still be highlighted by themselves (`on_sign`), and nothing is entered on them. A selection hides the caret. The client draws it over the canvas (`LayoutScene::caret`), so blinking redraws nothing. |
 | 2026-12-29 | **Marks go on the note after the caret; `Ctrl+Enter`, `B` and `S` change the one before it; dots are for the next note** | Dynamics, lyrics, slurs, fermatas and wedges act on what follows. A chord, beam or stem is about the note just typed. With a selection, all of them act on that. |
 | 2026-12-29 | **One note of a chord is picked inside a selected chord** (`Selection::head`, `chord_notes.rs`) | `Ctrl+Up/Down`, `Alt+Up/Down` and `Ctrl+Backspace/Delete` then act on that note alone; every other key still acts on the whole chord. A note that moves jumps over the others, because a chord never has two on one line. |
+| 2026-12-29 | **A whole rest alone in its bar lasts the whole bar, in any time signature** (`bar_rests.rs`) | Standard notation. `Duration::fills_bar` holds the length, worked out in `voices::sync` and never saved, so everything that asks how long a rest is gets the right answer. Next to other notes it is an ordinary whole rest. |
 
 ## Learnings / Gotchas
 
@@ -147,7 +148,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **Tauri commands need `connect-src ipc: http://ipc.localhost`** in the CSP of `tauri.conf.json`; without it every first call fails and falls back to a slower path.
 - **NoteWorthy text export** is checked by importing it again, not in NoteWorthy itself. NoteWorthy stores beams and stems per note, wants endings on every staff, holds two sets of marks per chord (`Dur`/`Pos` and `Dur2`/`Pos2`, with a fixed stem direction), and sends a repeat without an opening sign back to the last opening sign, section bar or the beginning. `write_exports` in `nwc/export.rs` writes samples to try there.
 - **Beam bits in binary `.nwc`:** 1 begins, 2 goes on, 3 ends (some descriptions swap 2 and 3; the order in 121 files settles it). In a chord with two rhythms, the header has the stem of the part that is beamed.
-- **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
+- **In NoteWorthy**, a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit; unsaved work is offered back as of the last autosave. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
 - **Hearing the app without a sound card:** an ALSA `file` device over `null` in `~/.asoundrc` records what it plays. `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored` writes instrument samples as WAV.
 - **`rustysynth` needs `opt-level = 3` in dev builds** (set in `Cargo.toml`); unoptimized synthesis risks audible dropouts.

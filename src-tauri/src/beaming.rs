@@ -32,6 +32,9 @@ pub const GRACE_SCALE: f32 = 0.6;
 const REST_HALF_HEIGHT: f32 = STAFF_LINE_SPACING * 1.75;
 
 fn duration_ticks(dur: Duration) -> u32 {
+    if let Some(bar) = dur.bar_length(TICKS_PER_WHOLE) {
+        return bar;
+    }
     let base = base_ticks(dur.base);
     let dotted = match dur.dots {
         0 => base,

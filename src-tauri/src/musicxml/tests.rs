@@ -27,6 +27,7 @@ impl Rng {
             base: self.pick(&[Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth]),
             dots: self.below(3) as u8,
             triplet: self.chance(30),
+            fills_bar: None,
         }
     }
 
@@ -131,7 +132,6 @@ impl Rng {
                 }
             }
         }
-        crate::voices::sync(score, &mut Default::default());
     }
 
     fn join_staves(&mut self, score: &mut Score) {
@@ -179,6 +179,7 @@ impl Rng {
         if self.chance(50) {
             self.add_voices(&mut score);
         }
+        crate::voices::sync(&mut score, &mut Default::default());
         self.join_staves(&mut score);
         score
     }
@@ -272,7 +273,7 @@ fn reads_another_programs_file() {
     assert_eq!(notes(staff)[1].accidental, Some(Accidental::Sharp));
     assert_eq!(notes(staff)[1].pos, -1);
     assert_eq!(kinds[6], &StaffItem::Barline(BarlineType::Single));
-    assert!(matches!(kinds[7], StaffItem::Rest(d) if d.base == DurationBase::Half));
+    assert_eq!(kinds[7], &StaffItem::Rest(crate::bar_rests::bar_rest((2, 4))));
     assert_eq!(kinds[8], &StaffItem::Barline(BarlineType::RepeatEnd));
 }
 

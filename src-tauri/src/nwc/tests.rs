@@ -30,6 +30,7 @@ fn duration(base: DurationBase, dots: u8) -> Duration {
         base,
         dots,
         triplet: false,
+        fills_bar: None,
     }
 }
 
@@ -132,7 +133,8 @@ fn reads_text_score() {
 #[test]
 fn whole_rest_fills_the_bar() {
     let import = import_nwc(SONG.as_bytes()).unwrap();
-    let rest = StaffItem::Rest(duration(DurationBase::Half, 1));
+    let rest = StaffItem::Rest(crate::bar_rests::bar_rest((3, 4)));
+    assert!(import.unsupported.iter().all(|loss| !loss.contains("rest")));
     assert!(import.score.staves[0].items.contains(&rest));
 }
 
@@ -224,7 +226,7 @@ fn reads_binary_versions() {
             let syllables = staff.items.iter().flat_map(|i| i.lyrics()).map(|l| (&*l.text, l.hyphen));
             assert_eq!(syllables.collect::<Vec<_>>(), [("Hel", true), ("lo", false)]);
             // The whole rest fills the 2/4 bar.
-            assert!(staff.items.contains(&StaffItem::Rest(duration(DurationBase::Half, 0))));
+            assert!(staff.items.contains(&StaffItem::Rest(crate::bar_rests::bar_rest((2, 4)))));
             // This flag only means a hairpin from 2.00 on.
             let hairpin = StaffItem::Dynamic(DynamicMarking::CrescendoStart);
             assert_eq!(staff.items.contains(&hairpin), version >= 0x0200);

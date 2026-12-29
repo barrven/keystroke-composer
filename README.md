@@ -139,6 +139,7 @@ keystroke-composer/
         ├── lib.rs               # Tauri command wiring & app builder
         ├── main.rs              # Desktop binary entry point
         ├── model.rs             # Canonical Score / Staff / StaffItem AST
+        ├── bar_rests.rs         # Whole rests that stand for an entire bar
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
         ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
@@ -195,7 +196,7 @@ keystroke-composer/
 | `Ctrl+T` | Transpose the selection by any amount |
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, at the blinking cursor. Does nothing on a highlighted barline, clef or signature |
 | `Ctrl+Enter` | Add notehead at cursor pitch to the note before the cursor (build chord) |
-| `Space` | Insert rest of selected duration, in the same place |
+| `Space` | Insert rest of selected duration, in the same place. A whole rest alone in its bar fills the bar in any time signature |
 | `Tab` | Insert barline at the cursor; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
 | `Backspace` / `Delete` | Delete the item before / after the cursor, or the selection or highlighted sign |

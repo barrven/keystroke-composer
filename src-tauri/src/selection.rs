@@ -692,7 +692,7 @@ pub(crate) fn rests(mut ticks: u32) -> Vec<StaffItem> {
     let mut lengths = Vec::new();
     for base in [Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth] {
         for (dots, triplet) in [(0, false), (1, false), (0, true)] {
-            let rest = StaffItem::Rest(Duration { base, dots, triplet });
+            let rest = StaffItem::Rest(Duration { base, dots, triplet, fills_bar: None });
             lengths.push((item_ticks(&rest), rest));
         }
     }

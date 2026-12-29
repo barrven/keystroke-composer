@@ -1,4 +1,5 @@
 pub mod audio;
+mod bar_rests;
 pub mod beaming;
 pub mod document;
 pub mod dynamics;
