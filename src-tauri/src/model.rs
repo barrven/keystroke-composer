@@ -25,6 +25,8 @@ impl Score {
             metadata: ScoreMetadata {
                 title: "Untitled Score".to_string(),
                 composer: String::new(),
+                lyricist: String::new(),
+                comments: String::new(),
                 copyright: String::new(),
                 margin_top: 56.0,
                 margin_left: 48.0,
@@ -76,6 +78,11 @@ impl Score {
 pub struct ScoreMetadata {
     pub title: String,
     pub composer: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lyricist: String,
+    /// Notes about the score, which are not printed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub comments: String,
     pub copyright: String,
     pub margin_top: f32,
     pub margin_left: f32,
@@ -187,6 +194,8 @@ pub enum StaffItem {
     Note(NoteEvent),
     Chord(Vec<NoteEvent>),
     Rest(Duration),
+    /// Time that a voice leaves to the others, without a printed rest.
+    Space(Duration),
     Dynamic(DynamicMarking),
     Tempo(u16),
     Text(String),
@@ -194,6 +203,8 @@ pub enum StaffItem {
     Ending(EndingPasses),
     /// On the note, rest or barline before it; see `fermatas.rs`.
     Fermata,
+    /// Printing starts a new line after the barline before it; see `line_breaks.rs`.
+    LineBreak,
     /// Segno, coda, Fine, D.C. or D.S.; see `jumps.rs`.
     Flow(FlowMark),
 }
@@ -240,6 +251,18 @@ impl StaffItem {
         match self {
             StaffItem::Note(note) => note.beam = mode,
             StaffItem::Chord(notes) => notes.iter_mut().for_each(|n| n.beam = mode),
+            _ => {}
+        }
+    }
+
+    pub fn stem_mode(&self) -> StemMode {
+        self.notes().first().map(|n| n.stem).unwrap_or_default()
+    }
+
+    pub fn set_stem_mode(&mut self, mode: StemMode) {
+        match self {
+            StaffItem::Note(note) => note.stem = mode,
+            StaffItem::Chord(notes) => notes.iter_mut().for_each(|n| n.stem = mode),
             _ => {}
         }
     }
@@ -417,6 +440,9 @@ pub struct NoteEvent {
     /// Manual beaming choice. All notes of a chord share one value.
     #[serde(default, skip_serializing_if = "BeamMode::is_auto")]
     pub beam: BeamMode,
+    /// Manual stem direction, also shared by a chord. `Auto` follows the pitch and the voices.
+    #[serde(default, skip_serializing_if = "StemMode::is_auto")]
+    pub stem: StemMode,
     /// A small note played just before the next one. See `StaffItem::is_grace`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub grace: bool,
@@ -428,6 +454,33 @@ pub struct NoteEvent {
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum StemMode {
+    #[default]
+    Auto,
+    Up,
+    Down,
+}
+
+impl StemMode {
+    fn is_auto(&self) -> bool {
+        *self == StemMode::Auto
+    }
+
+    pub fn from_up(up: bool) -> Self {
+        if up { StemMode::Up } else { StemMode::Down }
+    }
+
+    /// Whether it points up, if set.
+    pub fn up(self) -> Option<bool> {
+        match self {
+            StemMode::Auto => None,
+            StemMode::Up => Some(true),
+            StemMode::Down => Some(false),
+        }
+    }
 }
 
 /// How a note (eighth or shorter) connects to the note before it.

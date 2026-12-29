@@ -126,7 +126,7 @@ pub fn duration_ticks(d: Duration) -> u64 {
 /// Time an item takes: none for grace notes and everything that isn't a note or rest.
 pub(crate) fn length(item: &StaffItem) -> u64 {
     match item {
-        StaffItem::Rest(d) => duration_ticks(*d),
+        StaffItem::Rest(d) | StaffItem::Space(d) => duration_ticks(*d),
         _ if item.is_grace() => 0,
         _ => item.notes().first().map_or(0, |n| duration_ticks(n.duration)),
     }
@@ -167,6 +167,8 @@ struct StaffPerformance {
     tempos: Vec<(u64, u16)>,
     /// Velocity from each tick on.
     levels: Vec<(u64, u8)>,
+    /// Ends of ties that lead to no note of this voice: index in `notes`, and the tick.
+    open_ties: Vec<(usize, u64)>,
     /// (tick, item index) of every arrival after a D.C., D.S. or To Coda.
     jumps: Vec<(u64, usize)>,
     holds: Vec<Hold>,
@@ -225,6 +227,43 @@ fn release_tick(note: &NoteEvent, start: u64, end: u64) -> u64 {
         len * 15 / 16
     };
     start + sounding.max(1)
+}
+
+fn leave_open(out: &mut StaffPerformance, ties: &HashMap<i32, (usize, i8)>, tick: u64) {
+    out.open_ties.extend(ties.values().map(|(note, _)| (*note, tick)));
+}
+
+/// Lets ties go on into a note of another voice of the staff, as in chords that a second voice
+/// takes a note from.
+fn tie_across_voices(voices: &mut [StaffPerformance]) {
+    let mut open: Vec<(u64, usize, usize)> = Vec::new();
+    for (voice, performance) in voices.iter().enumerate() {
+        open.extend(performance.open_ties.iter().map(|&(note, tick)| (tick, voice, note)));
+    }
+    open.sort_unstable();
+    // Notes that became part of the one before them, and which one that is
+    let mut joined: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+    for (tick, voice, note) in open {
+        let first = joined.get(&(voice, note)).copied().unwrap_or((voice, note));
+        let key = voices[voice].notes[note].key;
+        let next = voices.iter().enumerate().filter(|(v, _)| *v != voice).find_map(|(v, p)| {
+            let starts = |n: &SoundingNote| n.start == tick && n.key == key && n.end > tick;
+            Some((v, p.notes.iter().position(starts)?))
+        });
+        if let Some(next) = next.filter(|n| !joined.contains_key(n)) {
+            let SoundingNote { end, release, .. } = voices[next.0].notes[next.1];
+            let held = &mut voices[first.0].notes[first.1];
+            (held.end, held.release) = (end, release);
+            joined.insert(next, first);
+        }
+    }
+    for (voice, performance) in voices.iter_mut().enumerate() {
+        let mut index = 0;
+        performance.notes.retain(|_| {
+            index += 1;
+            !joined.contains_key(&(voice, index - 1))
+        });
+    }
 }
 
 /// `levels` replace the staff's own dynamics.
@@ -301,7 +340,8 @@ fn perform_staff(
                 out.tempos.push((tick, *bpm));
                 continue;
             }
-            StaffItem::Rest(d) => {
+            StaffItem::Rest(d) | StaffItem::Space(d) => {
+                leave_open(&mut out, &open_ties, tick);
                 open_ties.clear();
                 let length = duration_ticks(*d);
                 let start = tick + graces.length(length);
@@ -329,6 +369,7 @@ fn perform_staff(
         };
         let mut next_ties = if grace { open_ties.clone() } else { HashMap::new() };
         let mut own_notes = Vec::new();
+        let mut continued = Vec::new();
         let mut keys = Vec::with_capacity(notes.len());
         out.steps.push((start, index));
 
@@ -354,6 +395,7 @@ fn perform_staff(
 
             let note_index = match tied {
                 Some((i, _)) => {
+                    continued.push(step);
                     out.notes[i].end = end;
                     out.notes[i].release = release_tick(note, start, end);
                     i
@@ -376,6 +418,11 @@ fn perform_staff(
             }
         }
         out.pitches.entry(index).or_insert((keys, level));
+        if !grace {
+            // The ones that a note here went on with are in `continued`
+            open_ties.retain(|step, _| !continued.contains(step));
+            leave_open(&mut out, &open_ties, tick);
+        }
         open_ties = next_ties;
         if grace {
             graces.items.push((own_notes, out.steps.len() - 1));
@@ -504,6 +551,9 @@ pub fn build_timeline(written: &Score) -> Timeline {
         let first = group(&score.staves, i).start;
         let levels = (first < i && !has_own).then(|| staves[first].levels.clone());
         staves.push(perform_staff(i, staff, score, &route, levels.as_deref()));
+    }
+    for voices in groups(&score.staves).into_iter().filter(|g| g.len() > 1) {
+        tie_across_voices(&mut staves[voices]);
     }
     let mut tempos = tempos_after_jumps(score, &staves);
     tempos.extend(staves.iter().flat_map(|s| s.tempos.iter().copied()));

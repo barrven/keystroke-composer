@@ -41,11 +41,11 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Fermatas (`U`, `fermatas.rs`) and D.C., D.S., Fine, segno and coda (`D`, `jumps.rs`, `src/jumps.ts`): entered, drawn, printed, played, imported, exported and saved
   - Up to three voices on one staff (`voices.rs`): `Ctrl+1`–`3` or the toolbar, with stems apart; selected, pasted, played, printed, imported and saved
   - Dots and slurs on the highlighted note or the selection (`.`, `Ctrl+.`, `/`), and slurs drawn as one curve over all their notes (`slurs.rs`)
+  - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
-  - [ ] **Map imported NoteWorthy beams** to `BeamMode`; they become automatic
-  - [ ] **Model gaps that imports lose** — two rhythms in one chord (could become voices now), repeats played more than twice without endings, fermatas with a set length, breath marks, stem directions (full list: `Loss` in `nwc/convert.rs`)
+  - [ ] **Model gaps that imports lose** — repeats played more than twice without endings, fermatas with a set length, breath marks, pedal marks, slurs set to go above or below, hidden and muted notes (full list: `Loss` in `nwc/convert.rs`)
   - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
@@ -118,6 +118,9 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-28 | **`F5` plays from the cursor, `Shift+F5` and the toolbar button from the beginning** | Swapped from the spec at the user's request: hearing the passage being worked on is the common case. |
 | 2026-12-28 | **The staves always fill the window; the notes keep their spacing** | The client sends the room it has (`set_view_width`) and Rust lays the page out at least that wide. Longer music still makes the page wider and scrolls. Print is not affected. |
 | 2026-12-29 | **A click on the title or a staff's name leaves the cursor where it is** | Renaming something shouldn't lose the place in the music. Dragging from there still selects. |
+| 2026-12-29 | **Chords with two rhythms become voices** | The shorter part stays in its voice and the longer one is held in another, up to three in all. The rest of that voice is `StaffItem::Space`: time without a printed rest, drawn as a ghost for the voice with the cursor. A fourth voice doesn't fit, so those chords are still shortened and reported. |
+| 2026-12-29 | **Imported stems and beams are only kept where the app would do it differently** | `keep_unusual_stems` and `match_beams` leave the others on automatic, so they follow later edits. |
+| 2026-12-29 | **A line break is an item after a barline on the top staff** | It is for printing the full score; single parts break their own lines. Manual note spacing from NoteWorthy is left out, as the app spaces notes itself. |
 
 ## Learnings / Gotchas
 
@@ -135,6 +138,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **A menu that closes gives the keyboard back to the score**, which would also close a text field its choice has just opened; `focusUnlessTyping` in `src/main.ts` prevents that.
 - **Tauri commands need `connect-src ipc: http://ipc.localhost`** in the CSP of `tauri.conf.json`; without it every first call fails and falls back to a slower path.
 - **NoteWorthy text export** is checked by importing it again, not in NoteWorthy itself. NoteWorthy stores beams and stems per note, wants endings on every staff, holds two sets of marks per chord (`Dur`/`Pos` and `Dur2`/`Pos2`, with a fixed stem direction), and sends a repeat without an opening sign back to the last opening sign, section bar or the beginning. `write_exports` in `nwc/export.rs` writes samples to try there.
+- **Beam bits in binary `.nwc`:** 1 begins, 2 goes on, 3 ends (some descriptions swap 2 and 3; the order in 121 files settles it). In a chord with two rhythms, the header has the stem of the part that is beamed.
 - **NoteWorthy whole rests** fill the bar in any time signature, and a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit and loses unsaved work. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
 - **Hearing the app without a sound card:** an ALSA `file` device over `null` in `~/.asoundrc` records what it plays. `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored` writes instrument samples as WAV.

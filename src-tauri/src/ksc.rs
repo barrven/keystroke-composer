@@ -54,6 +54,7 @@ mod tests {
                 tenuto: false,
             },
             beam: BeamMode::Join,
+            stem: Default::default(),
             grace: true,
             lyrics: vec![Lyric { text: "la".to_string(), ..Lyric::default() }],
         }));

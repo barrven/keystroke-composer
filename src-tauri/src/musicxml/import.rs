@@ -1,21 +1,22 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 
 use roxmltree::{Document, Node, ParsingOptions};
 
 use super::{
     AccidentalState, AppExtras, MusicXmlImport, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
-    AFTER_VOICES_INSTRUCTION, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
-    REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, VOICE_INSTRUCTIONS,
+    AFTER_VOICES_INSTRUCTION, COMMENTS_FIELD, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
+    LINE_BREAK_INSTRUCTION, REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, SPACE_INSTRUCTION,
+    STEM_INSTRUCTIONS, VOICE_INSTRUCTIONS,
 };
-use crate::beaming::beamed_items;
+use crate::beaming::{match_beams, FileBeam};
 use crate::editor::Cursor;
 use crate::endings::EndingPasses;
 use crate::jumps::FlowMark;
 use crate::lyrics::{Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
-    MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, Voice,
+    MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode, Voice,
 };
 use crate::staff_groups;
 use crate::voices::{self, advance, barline_kinds, shared_signs, BarPlace};
@@ -242,15 +243,25 @@ fn read_header(root: Node, own: bool, score: &mut Score, lost: &mut Lost) {
         let mut has_composer = false;
         for creator in children(id, "creator") {
             let is_composer = creator.attribute("type").map_or(true, |t| t == "composer");
-            if is_composer && !has_composer {
+            let is_lyricist = matches!(creator.attribute("type"), Some("lyricist" | "poet"));
+            if is_lyricist && meta.lyricist.is_empty() {
+                meta.lyricist = clean(creator, own);
+            } else if is_composer && !has_composer {
                 meta.composer = clean(creator, own);
                 has_composer = true;
             } else {
-                lost.add("other credits (lyricist, arranger)");
+                lost.add("other credits (such as the arranger)");
             }
         }
         let rights: Vec<String> = children(id, "rights").map(|n| clean(n, own)).collect();
         meta.copyright = rights.join("\n");
+        meta.comments = id
+            .descendants()
+            .find(|n| {
+                n.has_tag_name("miscellaneous-field") && n.attribute("name") == Some(COMMENTS_FIELD)
+            })
+            .map(|n| clean(n, own))
+            .unwrap_or_default();
         let extras = id
             .descendants()
             .find(|n| n.has_tag_name("miscellaneous-field") && n.attribute("name") == Some(APP_TAG))
@@ -293,6 +304,8 @@ enum EventKind<'a> {
 struct Timed<'a> {
     voice: &'a str,
     ticks: i64,
+    /// A rest that isn't printed.
+    space: bool,
     /// More than one when the written length had to be split into tied pieces.
     durations: Vec<Duration>,
     notes: Vec<RawNote>,
@@ -301,14 +314,6 @@ struct Timed<'a> {
     lyrics: Vec<Lyric>,
     beam: FileBeam,
     fermata: bool,
-}
-
-/// How another program beamed a note.
-#[derive(Clone, Copy, PartialEq)]
-enum FileBeam {
-    None,
-    Starts,
-    Continues,
 }
 
 struct RawNote {
@@ -321,6 +326,7 @@ struct RawNote {
     duration: Duration,
     /// Manual beaming, known only for our own files.
     beam: BeamMode,
+    stem: StemMode,
     /// Slurred to the next note, known only for our own files.
     slur: bool,
     grace: bool,
@@ -549,11 +555,15 @@ impl<'a, 'l> PartReader<'a, 'l> {
             if self.own && is_instruction(node, REPEAT_START_INSTRUCTION) {
                 self.push_left_repeat(&mut data);
             }
-            if self.own && is_instruction(node, FERMATA_INSTRUCTION) {
+            let marks = [
+                (FERMATA_INSTRUCTION, StaffItem::Fermata),
+                (LINE_BREAK_INSTRUCTION, StaffItem::LineBreak),
+            ];
+            for (_, mark) in marks.into_iter().filter(|(name, _)| self.own && is_instruction(node, name)) {
                 data.events.push(Event {
                     onset: position,
                     staff: 0,
-                    kind: EventKind::Item(StaffItem::Fermata),
+                    kind: EventKind::Item(mark),
                 });
             }
             if !node.is_element() {
@@ -601,6 +611,8 @@ impl<'a, 'l> PartReader<'a, 'l> {
                     self.read_sound(node, position, 0, true, &mut data);
                 }
                 "listening" | "bookmark" | "link" | "grouping" => {}
+                // Says the same as the instruction next to it
+                "print" if self.own => {}
                 _ => self.lost.add_element(node),
             }
             data.length = data.length.max(position);
@@ -1091,6 +1103,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 lyrics,
                 beam,
                 fermata,
+                space: self.has_instruction(node, SPACE_INSTRUCTION),
             }),
         });
         *position += ticks;
@@ -1234,10 +1247,15 @@ impl<'a, 'l> PartReader<'a, 'l> {
             .iter()
             .find(|(_, name)| self.has_instruction(node, name))
             .map_or(BeamMode::Auto, |(mode, _)| *mode);
+        let stem = STEM_INSTRUCTIONS
+            .iter()
+            .find(|(_, name)| self.has_instruction(node, name))
+            .map_or(StemMode::Auto, |(mode, _)| *mode);
         let slur = self.has_instruction(node, SLUR_INSTRUCTION);
         self.has_slur_flags |= slur;
         Some(RawNote {
             beam,
+            stem,
             slur,
             grace: false,
             step,
@@ -1448,43 +1466,6 @@ fn average_step(items: &[StaffItem]) -> f32 {
     steps.iter().sum::<f32>() / steps.len().max(1) as f32
 }
 
-/// Sets manual beaming wherever automatic beaming would differ from the file.
-fn match_beams(items: Vec<StaffItem>, wanted: &[(usize, FileBeam)]) -> Vec<StaffItem> {
-    let mut staff = Staff {
-        name: String::new(),
-        instrument: MidiPatch::default(),
-        transposition: 0,
-        voice: Voice::Top,
-        joined: StaffJoin::Apart,
-        items,
-    };
-    // Setting one note can change how automatic beaming treats the next, hence several passes.
-    for _ in 0..8 {
-        let joined: HashSet<usize> = beamed_items(&staff)
-            .iter()
-            .flat_map(|group| group[1..].iter().copied())
-            .collect();
-        let mut changed = false;
-        for &(index, beam) in wanted {
-            let item = &mut staff.items[index];
-            if !item.is_beamable() || joined.contains(&index) == (beam == FileBeam::Continues) {
-                continue;
-            }
-            let mode = match beam {
-                FileBeam::Continues => BeamMode::Join,
-                FileBeam::Starts => BeamMode::Break,
-                FileBeam::None => BeamMode::Flag,
-            };
-            changed |= item.beam_mode() != mode;
-            item.set_beam_mode(mode);
-        }
-        if !changed {
-            break;
-        }
-    }
-    staff.items
-}
-
 /// Voices with notes or rests on a staff, in order of appearance.
 fn voices_in<'a>(measure: &MeasureData<'a>, staff: usize) -> Vec<&'a str> {
     let mut voices = Vec::new();
@@ -1509,7 +1490,8 @@ fn push_timed(
     state: &mut AccidentalState,
 ) {
     if timed.notes.is_empty() {
-        items.extend(timed.durations.iter().map(|d| StaffItem::Rest(*d)));
+        let rest = if timed.space { StaffItem::Space } else { StaffItem::Rest };
+        items.extend(timed.durations.iter().map(|d| rest(*d)));
         state.finish_event(false);
         return;
     }
@@ -1538,6 +1520,7 @@ fn push_timed(
             slur: raw.slur,
             articulations: raw.articulations,
             beam: raw.beam,
+            stem: raw.stem,
             grace: raw.grace,
             lyrics: Vec::new(),
         });

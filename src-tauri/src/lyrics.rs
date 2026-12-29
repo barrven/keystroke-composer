@@ -6,11 +6,12 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::beaming::{stem_directions, STEM_LENGTH};
 use crate::hairpins::ROOM_UNDER_NOTES;
 use crate::layout::{head_center, DrawPrimitive, STAFF_GAP, STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{Staff, StaffItem};
 use crate::slurs::{self, is_slurred};
-use crate::voices::groups;
+use crate::voices::{groups, placements, Placement};
 
 /// One syllable under a note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -56,6 +57,11 @@ pub(crate) struct LyricRoom {
     ends: Vec<f32>,
 }
 
+/// Height of lyrics over their baseline.
+const ASCENT: f32 = 14.0;
+/// How far a slur bends out past the stems of its notes.
+const SLUR_OVER_STEM: f32 = 10.0;
+
 impl LyricRoom {
     /// Leftmost x at which `item` can go without its syllables running into those before them.
     pub(crate) fn earliest_x(&self, item: &StaffItem) -> f32 {
@@ -93,10 +99,14 @@ pub struct StaffRows {
 impl StaffRows {
     pub fn new(staves: &[Staff]) -> Self {
         let mut rows = Self { tops: Vec::new(), lyrics: Vec::new(), end: 0.0 };
-        let mut groups = groups(staves).into_iter().map(|range| &staves[range]).peekable();
-        while let Some(voices) = groups.next() {
+        let stems: Vec<StemRoom> =
+            staves.iter().zip(placements(staves)).map(|(s, p)| StemRoom::of(s, &p)).collect();
+        let mut groups =
+            groups(staves).into_iter().map(|range| (&staves[range.clone()], &stems[range])).peekable();
+        while let Some((voices, stems)) = groups.next() {
             let top = rows.end;
             let baseline = voices.iter().map(first_baseline).fold(0.0, f32::max);
+            let baseline = stems.iter().map(|s| s.below + ASCENT).fold(baseline, f32::max);
             // The verses of one voice go below those of the voices before it.
             let mut verses = 0;
             for staff in voices {
@@ -105,7 +115,8 @@ impl StaffRows {
                 verses += staff.items.iter().flat_map(|i| i.lyrics()).map(|l| l.verse + 1).max().unwrap_or(0);
             }
             let above_next = groups.peek().map_or(ROOM_ABOVE, |next| {
-                next.iter().map(room_above).fold(0.0, f32::max)
+                let stems = next.1.iter().map(|s| s.above);
+                next.0.iter().map(room_above).chain(stems).fold(0.0, f32::max)
             });
             let needed = match verses {
                 0 => 0.0,
@@ -114,6 +125,34 @@ impl StaffRows {
             rows.end = top + needed.max(STAFF_GAP);
         }
         rows
+    }
+}
+
+/// How far stems, and slurs around them, reach out of a staff, from its top line.
+struct StemRoom {
+    above: f32,
+    below: f32,
+}
+
+impl StemRoom {
+    fn of(staff: &Staff, placements: &[Placement]) -> Self {
+        let slur = if staff.items.iter().any(is_slurred) { SLUR_OVER_STEM } else { 0.0 };
+        let mut room = Self { above: 0.0, below: 0.0 };
+        for (item, up) in staff.items.iter().zip(stem_directions(staff, placements)) {
+            let ys = item.notes().iter().map(|n| (4 - n.pos) as f32 * STEP_Y);
+            match up {
+                Some(true) => {
+                    let highest = ys.fold(f32::MAX, f32::min);
+                    room.above = room.above.max(STEM_LENGTH + slur - highest);
+                }
+                Some(false) => {
+                    let lowest = ys.fold(0.0, f32::max);
+                    room.below = room.below.max(lowest + STEM_LENGTH + slur);
+                }
+                None => {}
+            }
+        }
+        room
     }
 }
 
@@ -223,7 +262,7 @@ fn held_until(items: &[StaffItem], index: usize, verse: u8) -> Option<usize> {
     let mut last = index;
     for (i, item) in items.iter().enumerate().skip(index + 1) {
         match item {
-            StaffItem::Rest(_) => break,
+            StaffItem::Rest(_) | StaffItem::Space(_) => break,
             StaffItem::Note(_) | StaffItem::Chord(_) if !item.is_grace() => {
                 let next_word = item.lyrics().iter().any(|l| l.verse == verse);
                 if next_word || !continues(&items[last], item) {
@@ -350,5 +389,14 @@ mod tests {
         staves[0].items.push(item);
         let rows = StaffRows::new(&staves);
         assert!(rows.tops[1] >= rows.lyrics[0] + 3.0 * VERSE_GAP + ROOM_ABOVE);
+
+        // More where stems reach out of the staves.
+        staves[0].items[3].set_stem_mode(crate::model::StemMode::Down);
+        let mut high = StaffItem::Note(NoteEvent { pos: 5, ..Default::default() });
+        high.set_stem_mode(crate::model::StemMode::Up);
+        staves[1].items.push(high);
+        let with_stems = StaffRows::new(&staves);
+        assert!(with_stems.lyrics[0] >= rows.lyrics[0]);
+        assert!(with_stems.tops[1] - with_stems.lyrics[0] > rows.tops[1] - rows.lyrics[0]);
     }
 }

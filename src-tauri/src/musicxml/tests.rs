@@ -51,6 +51,7 @@ impl Rng {
                 tenuto: self.chance(20),
             },
             beam: self.beam(),
+            stem: self.pick(&[StemMode::Auto, StemMode::Auto, StemMode::Up, StemMode::Down]),
             grace: false,
             lyrics: Vec::new(),
         }
@@ -71,7 +72,7 @@ impl Rng {
         use BarlineType::*;
         use ClefType::*;
         use DynamicMarking::*;
-        match self.below(23) {
+        match self.below(24) {
             0 => StaffItem::Clef(self.pick(&[Treble, Bass, Alto, Tenor, Percussion])),
             1 => StaffItem::KeySignature(self.below(15) as i8 - 7),
             2 => StaffItem::TimeSignature {
@@ -95,9 +96,11 @@ impl Rng {
                 notes[0].lyrics = self.lyrics();
                 let mut chord = StaffItem::Chord(notes);
                 chord.set_beam_mode(self.beam());
+                chord.set_stem_mode(self.pick(&[StemMode::Auto, StemMode::Up, StemMode::Down]));
                 chord
             }
-            15..=16 => StaffItem::Rest(self.duration()),
+            15 => StaffItem::Rest(self.duration()),
+            16 => StaffItem::Space(self.duration()),
             // Hairpin ends need no matching start: deleting items can leave them on their own.
             17 => StaffItem::Dynamic(self.pick(&[
                 Ppp, Pp, P, Mp, Mf, F, Ff, Fff, CrescendoStart, CrescendoEnd, DiminuendoStart,
@@ -109,6 +112,7 @@ impl Rng {
                 after_jump: self.chance(20),
             }),
             20 => StaffItem::Fermata,
+            22 => StaffItem::LineBreak,
             21 => StaffItem::Flow(self.pick(&FlowMark::ALL)),
             _ => StaffItem::Text(
                 self.pick(&["", "dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"])
@@ -143,6 +147,8 @@ impl Rng {
         let mut score = Score::new_starter();
         score.metadata.title = self.pick(&["", "Étude <1> & \"2\"", "  spaced  "]).to_string();
         score.metadata.composer = self.pick(&["", "A. Composer"]).to_string();
+        score.metadata.lyricist = self.pick(&["", "A. Poet"]).to_string();
+        score.metadata.comments = self.pick(&["", "Two\nlines <&>"]).to_string();
         score.metadata.copyright = self.pick(&["", "© 2026"]).to_string();
         score.metadata.margin_left = self.below(1000) as f32 / 7.0;
         score.tempo_map.base_bpm = 1 + self.below(300) as u16;

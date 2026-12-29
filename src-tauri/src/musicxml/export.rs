@@ -3,8 +3,9 @@ use std::fmt::Write;
 
 use super::{
     AccidentalState, AppExtras, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
-    AFTER_VOICES_INSTRUCTION, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
-    REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, VOICE_INSTRUCTIONS,
+    AFTER_VOICES_INSTRUCTION, COMMENTS_FIELD, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
+    LINE_BREAK_INSTRUCTION, REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, SPACE_INSTRUCTION,
+    STEM_INSTRUCTIONS, VOICE_INSTRUCTIONS,
 };
 use crate::beaming::beamed_items;
 use crate::endings::{ending_spans, EndingSpan};
@@ -56,6 +57,9 @@ fn write_header(x: &mut Xml, score: &Score) {
     if !meta.composer.is_empty() {
         x.leaf("creator type=\"composer\"", &meta.composer);
     }
+    if !meta.lyricist.is_empty() {
+        x.leaf("creator type=\"lyricist\"", &meta.lyricist);
+    }
     if !meta.copyright.is_empty() {
         x.leaf("rights", &meta.copyright);
     }
@@ -73,6 +77,9 @@ fn write_header(x: &mut Xml, score: &Score) {
     };
     if let Ok(json) = serde_json::to_string(&extras) {
         x.open("miscellaneous");
+        if !meta.comments.is_empty() {
+            x.leaf(&format!("miscellaneous-field name=\"{COMMENTS_FIELD}\""), &meta.comments);
+        }
         x.leaf(&format!("miscellaneous-field name=\"{APP_TAG}\""), &json);
         x.close("miscellaneous");
     }
@@ -128,7 +135,7 @@ struct Measure<'a> {
 fn is_timed(item: &StaffItem) -> bool {
     matches!(
         item,
-        StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_)
+        StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_) | StaffItem::Space(_)
     )
 }
 
@@ -448,9 +455,12 @@ impl PartWriter<'_> {
             }
             StaffItem::Note(note) => self.write_notes(x, std::slice::from_ref(note), placement, marks),
             StaffItem::Chord(notes) => self.write_notes(x, notes, placement, marks),
-            StaffItem::Rest(duration) => {
+            StaffItem::Rest(duration) | StaffItem::Space(duration) => {
                 // Rests that only fill up a voice would clutter the staff in other programs.
                 x.open(if placement.filler { "note print-object=\"no\"" } else { "note" });
+                if matches!(item, StaffItem::Space(_)) {
+                    x.app_instruction(SPACE_INSTRUCTION);
+                }
                 x.empty("rest");
                 x.leaf("duration", &divisions(*duration).to_string());
                 self.position += divisions(*duration);
@@ -490,6 +500,10 @@ impl PartWriter<'_> {
                 x.close("barline");
             }
             StaffItem::Fermata => x.app_instruction(FERMATA_INSTRUCTION),
+            StaffItem::LineBreak => {
+                x.app_instruction(LINE_BREAK_INSTRUCTION);
+                x.empty("print new-system=\"yes\"");
+            }
             StaffItem::Flow(mark) => write_flow(x, *mark),
             StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
                 unreachable!("handled by write_attributes")
@@ -529,6 +543,9 @@ impl PartWriter<'_> {
 
             x.open("note");
             if let Some((_, name)) = BEAM_INSTRUCTIONS.iter().find(|(mode, _)| *mode == note.beam) {
+                x.app_instruction(name);
+            }
+            if let Some((_, name)) = STEM_INSTRUCTIONS.iter().find(|(mode, _)| *mode == note.stem) {
                 x.app_instruction(name);
             }
             if note.slur {
@@ -670,7 +687,7 @@ impl PartWriter<'_> {
                     Some(n) => n.duration,
                     None => continue,
                 },
-                StaffItem::Rest(d) => *d,
+                StaffItem::Rest(d) | StaffItem::Space(d) => *d,
                 _ => continue,
             };
             if !duration.triplet {

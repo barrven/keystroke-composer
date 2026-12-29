@@ -215,9 +215,9 @@ fn item_advance(item: &StaffItem) -> f32 {
             .first()
             .map(|n| note_spacing(n.duration))
             .unwrap_or(42.0),
-        StaffItem::Rest(d) => note_spacing(*d),
+        StaffItem::Rest(d) | StaffItem::Space(d) => note_spacing(*d),
         StaffItem::Tempo(_) => 14.0,
-        StaffItem::Ending(_) | StaffItem::Dynamic(_) | StaffItem::Fermata => 0.0,
+        StaffItem::Ending(_) | StaffItem::Dynamic(_) | StaffItem::Fermata | StaffItem::LineBreak => 0.0,
         StaffItem::Flow(_) => 14.0,
         StaffItem::Text(t) => (t.len() as f32 * 6.5).max(22.0),
     }

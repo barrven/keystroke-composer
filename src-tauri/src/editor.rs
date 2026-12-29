@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::beaming::item_ticks;
+use crate::beaming::{self, item_ticks};
 use crate::document::LoadedDocument;
 use crate::dynamics::{self, DynamicKey};
 use crate::endings::{self, BarlinePlace, EndingPasses};
@@ -8,6 +8,7 @@ use crate::fermatas;
 use crate::gaps;
 use crate::hairpins::{self, HairpinKind};
 use crate::jumps::{self, FlowMark};
+use crate::line_breaks;
 use crate::lyric_entry::{self, LyricMove};
 use crate::mixer;
 use crate::model::{
@@ -164,6 +165,10 @@ pub enum EditorCommand {
     SetDynamic { marking: DynamicMarking },
     /// Puts a fermata on the note or rest at the cursor, or takes it away.
     ToggleFermata,
+    /// Starts the bar at the cursor on a new line in print, or no longer does.
+    ToggleLineBreak,
+    /// Turns the stems of the highlighted or selected notes around, or lets them follow the pitch again.
+    ToggleStem,
     /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
     ToggleFlowMark { mark: FlowMark },
     SetBeamMode { mode: BeamMode },
@@ -779,6 +784,17 @@ impl EditorState {
                 self.notice = fermatas::toggle(items, &mut self.cursor.item_index);
                 self.edited_from(score, cursor);
             }
+            EditorCommand::ToggleLineBreak => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                self.notice = line_breaks::toggle(&mut self.score, &mut self.cursor);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::ToggleStem => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let targets = self.chosen_items();
+                self.notice = beaming::toggle_stems(&mut self.score, &targets);
+                self.edited_from(score, cursor);
+            }
             EditorCommand::ToggleFlowMark { mark } => {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 jumps::toggle(&mut self.score, &mut self.cursor, mark);
@@ -881,7 +897,7 @@ impl EditorState {
         let at = self.cursor.item_index;
         match self.score.staves[self.cursor.staff_index].items.get(at)? {
             StaffItem::Note(_) | StaffItem::Chord(_) => Some(at),
-            StaffItem::Rest(_) => (self.entry_index(None) != at).then_some(at),
+            StaffItem::Rest(_) | StaffItem::Space(_) => (self.entry_index(None) != at).then_some(at),
             _ => None,
         }
     }
@@ -912,6 +928,7 @@ impl EditorState {
         let after = match items.get(on) {
             None => items.len(),
             Some(item) if hairpins::takes_no_place(item) => on,
+            Some(StaffItem::Space(_)) if selected.is_none() && !self.keep_rest => on,
             Some(StaffItem::Rest(_))
                 if selected.is_none()
                     && !self.keep_rest
@@ -919,7 +936,7 @@ impl EditorState {
             {
                 on
             }
-            Some(_) => fermatas::fermata_on(items, on).unwrap_or(on) + 1,
+            Some(_) => fermatas::marks_end(items, on),
         };
         after.max(opening_end(items))
     }
@@ -1062,6 +1079,16 @@ impl EditorState {
         let items = &self.score.staves[self.cursor.staff_index].items;
         self.current_item()
             .filter(|&i| matches!(items[i], StaffItem::Note(_) | StaffItem::Chord(_)))
+    }
+
+    /// Staff and item of everything selected, or else of the note at the cursor.
+    fn chosen_items(&self) -> Vec<(usize, usize)> {
+        match self.selection.as_ref().filter(|s| !s.is_empty()) {
+            Some(selection) => (0..self.score.staves.len())
+                .flat_map(|s| selection.on_staff(s).into_iter().flatten().map(move |i| (s, i)))
+                .collect(),
+            None => self.note_at_cursor().map(|i| (self.cursor.staff_index, i)).into_iter().collect(),
+        }
     }
 
     fn beam_target(&self) -> Option<usize> {

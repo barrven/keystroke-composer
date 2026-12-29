@@ -225,7 +225,11 @@ pub(crate) fn ending_groups(
             StaffItem::Barline(BarlineType::RepeatEnd) => after_repeat = true,
             StaffItem::Barline(BarlineType::Single) if !after_repeat => {}
             StaffItem::Barline(_) => open = false,
-            StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_) if after_repeat => open = false,
+            StaffItem::Note(_) | StaffItem::Chord(_) | StaffItem::Rest(_) | StaffItem::Space(_)
+                if after_repeat =>
+            {
+                open = false
+            }
             _ => {}
         }
     }
@@ -353,7 +357,7 @@ fn pass_count(
         match item {
             StaffItem::Barline(BarlineType::RepeatStart) => break,
             StaffItem::Barline(BarlineType::RepeatEnd) => after_repeat = true,
-            StaffItem::Barline(_) | StaffItem::Rest(_) if after_repeat => break,
+            StaffItem::Barline(_) | StaffItem::Rest(_) | StaffItem::Space(_) if after_repeat => break,
             StaffItem::Note(_) | StaffItem::Chord(_) if after_repeat => break,
             _ => {}
         }

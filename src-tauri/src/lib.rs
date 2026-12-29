@@ -11,6 +11,7 @@ pub mod hairpins;
 pub mod jumps;
 pub mod ksc;
 pub mod layout;
+pub mod line_breaks;
 pub mod lyric_entry;
 pub mod lyrics;
 pub mod midi;

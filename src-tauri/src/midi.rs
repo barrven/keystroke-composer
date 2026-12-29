@@ -148,7 +148,7 @@ fn signatures(score: &Score) -> Track<'static> {
             last_key = key;
         }
         tick += match &staff.items[index] {
-            StaffItem::Rest(duration) => duration_ticks(*duration),
+            StaffItem::Rest(duration) | StaffItem::Space(duration) => duration_ticks(*duration),
             item if item.is_grace() => 0,
             item => item.notes().first().map_or(0, |n| duration_ticks(n.duration)),
         };

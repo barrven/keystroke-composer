@@ -342,7 +342,9 @@ impl Reader<'_> {
     }
 
     fn bar(&mut self) -> Result<Record> {
-        let style = self.u8()? as usize & 0x1F; // the higher bits are flags
+        let style = self.u8()?;
+        let starts_line = style & 0x80 != 0;
+        let style = style as usize & 0x1F; // the higher bits are flags
         let repeat = self.u8()?;
         const STYLES: [&str; 11] = [
             "Single",
@@ -361,6 +363,7 @@ impl Reader<'_> {
         let index = if self.version < V205 && style >= 2 { style + 2 } else { style };
         let style = self.named(&STYLES, index)?;
         let bar = Record::new("Bar").with("Style", style);
+        let bar = if starts_line { bar.with("SysBreak", "Y") } else { bar };
         Ok(if style == "LocalRepeatClose" { bar.with("Repeat", repeat) } else { bar })
     }
 
@@ -490,11 +493,16 @@ impl Reader<'_> {
         flag(links & 0x20 != 0, "Grace");
         flag(matches!(links & 0x03, 1 | 3), "Slur"); // 1 begins, 3 continues, 2 ends
         let mut opts = Vec::new();
-        if beams & 0x03 != 0 {
-            opts.push("Beam");
+        match beams & 0x03 {
+            1 => opts.push("Beam=First"),
+            2 => opts.push("Beam"),
+            3 => opts.push("Beam=End"),
+            _ => {}
         }
-        if beams & 0x30 != 0 {
-            opts.push("Stem");
+        match beams & 0x30 {
+            0x10 => opts.push("Stem=Up"),
+            0x20 => opts.push("Stem=Down"),
+            _ => {}
         }
         // Older versions leave unrelated bits set here.
         if modern {
@@ -517,12 +525,19 @@ impl Reader<'_> {
 
     fn chord(&mut self) -> Result<Record> {
         let mut chord = self.chord_header()?;
-        let voices = self.chord_notes(&mut chord)?;
+        let mut voices = self.chord_notes(&mut chord)?;
+        // `Stem` goes with the first part, and the other one points the other way.
+        let stem = |opts: &[&'static str]| opts.iter().copied().find(|o| o.starts_with("Stem="));
+        if let ([a, b], Some(up)) = (&voices[..], stem(&chord.opts)) {
+            if stem(&a.opts) != Some(up) && stem(&b.opts) == Some(up) {
+                voices.swap(0, 1);
+            }
+        }
         let mut record = Record::new("Chord").with("Opts", chord.opts.join(","));
-        for ((dur, pos), suffix) in voices.into_iter().zip(["", "2"]) {
+        for (part, suffix) in voices.into_iter().zip(["", "2"]) {
             record = record
-                .with(&format!("Dur{suffix}"), dur)
-                .with(&format!("Pos{suffix}"), pos);
+                .with(&format!("Dur{suffix}"), part.dur)
+                .with(&format!("Pos{suffix}"), part.pos.unwrap_or_default());
         }
         Ok(record)
     }
@@ -545,17 +560,17 @@ impl Reader<'_> {
         let voices = self.chord_notes(&mut rest)?;
         let mut record = Record::new("RestChord").with("Dur", &rest.dur);
         // A rest chord has a single note voice.
-        if let Some((dur, _)) = voices.first() {
-            let pos: Vec<_> = voices.iter().map(|(_, pos)| pos.as_str()).collect();
-            record = record.with("Dur2", dur).with("Pos2", pos.join(","));
+        if let Some(part) = voices.first() {
+            let pos: Vec<_> = voices.iter().filter_map(|part| part.pos.as_deref()).collect();
+            record = record.with("Dur2", &part.dur).with("Pos2", pos.join(","));
         }
         Ok(record.with("Opts", rest.opts.join(",")))
     }
 
-    /// The noteheads of a chord grouped by rhythm, as (`Dur`, `Pos`) pairs.
-    fn chord_notes(&mut self, parent: &mut Timed) -> Result<Vec<(String, String)>> {
+    /// The noteheads of a chord grouped by rhythm.
+    fn chord_notes(&mut self, parent: &mut Timed) -> Result<Vec<Timed>> {
         let count = self.u16()?;
-        let mut voices: Vec<(String, String)> = Vec::new();
+        let mut voices: Vec<Timed> = Vec::new();
         for _ in 0..count {
             let kind = self.u16()?;
             if self.version >= V170 {
@@ -571,18 +586,19 @@ impl Reader<'_> {
                 return Err(self.damaged());
             }
             let note = self.note()?;
-            for opt in note.opts {
-                if !parent.opts.contains(&opt) {
+            for &opt in &note.opts {
+                // Two parts can have their stems both ways; only one kind of each option is used.
+                let kind = opt.split('=').next();
+                if !parent.opts.iter().any(|o| o.split('=').next() == kind) {
                     parent.opts.push(opt);
                 }
             }
-            let pos = note.pos.unwrap_or_default();
-            match voices.iter_mut().find(|(dur, _)| *dur == note.dur) {
-                Some((_, positions)) => {
+            match voices.iter_mut().find(|part| part.dur == note.dur) {
+                Some(Timed { pos: Some(positions), .. }) => {
                     positions.push(',');
-                    positions.push_str(&pos);
+                    positions.push_str(note.pos.as_deref().unwrap_or_default());
                 }
-                None => voices.push((note.dur, pos)),
+                _ => voices.push(note),
             }
         }
         Ok(voices)

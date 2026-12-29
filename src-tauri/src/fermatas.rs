@@ -18,8 +18,20 @@ pub(crate) fn fermata_on(items: &[StaffItem], owner: usize) -> Option<usize> {
     (can_hold && items[next] == StaffItem::Fermata).then_some(next)
 }
 
-/// Removes an item together with its fermata.
+/// Index after an item, its fermata, and the line break that a barline can have.
+pub(crate) fn marks_end(items: &[StaffItem], owner: usize) -> usize {
+    let end = fermata_on(items, owner).unwrap_or(owner) + 1;
+    let breaks = matches!(items.get(owner), Some(StaffItem::Barline(_)))
+        && items.get(end) == Some(&StaffItem::LineBreak);
+    end + usize::from(breaks)
+}
+
+/// Removes an item together with its fermata and line break.
 pub(crate) fn remove_with_fermata(items: &mut Vec<StaffItem>, index: usize) {
+    let end = marks_end(items, index);
+    if items.get(end - 1) == Some(&StaffItem::LineBreak) && end > index + 1 {
+        items.remove(end - 1);
+    }
     if let Some(fermata) = fermata_on(items, index) {
         items.remove(fermata);
     }

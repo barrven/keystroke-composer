@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::editor::Cursor;
 use crate::endings;
 use crate::jumps;
+use crate::line_breaks;
 use crate::mixer::{with_instrument, Mixer, MixerStaff, DRUM_CHANNEL};
 use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, StaffJoin, Voice};
 use crate::selection::opening_end;
@@ -33,6 +34,8 @@ const MAX_TRANSPOSITION: i8 = 48;
 pub enum SetupChange {
     Title(String),
     Composer(String),
+    Lyricist(String),
+    Comments(String),
     /// Adds an empty staff below the one with the cursor, and moves the cursor there.
     AddStaff(ClefType),
     /// Adds two staves joined by a brace, below the group with the cursor.
@@ -71,6 +74,8 @@ impl SetupChange {
 pub struct ScoreSetup {
     pub title: String,
     pub composer: String,
+    pub lyricist: String,
+    pub comments: String,
     pub staves: Vec<SetupStaff>,
     /// Number of the staff with the cursor, from 0.
     pub current: usize,
@@ -104,6 +109,8 @@ impl ScoreSetup {
         Self {
             title: score.metadata.title.clone(),
             composer: score.metadata.composer.clone(),
+            lyricist: score.metadata.lyricist.clone(),
+            comments: score.metadata.comments.clone(),
             staves: staves.collect(),
             current: groups.iter().position(|g| g.contains(&cursor.staff_index)).unwrap_or(0),
         }
@@ -136,6 +143,8 @@ pub fn apply(
     match change {
         SetupChange::Title(title) => score.metadata.title = title.trim().to_string(),
         SetupChange::Composer(composer) => score.metadata.composer = composer.trim().to_string(),
+        SetupChange::Lyricist(lyricist) => score.metadata.lyricist = lyricist.trim().to_string(),
+        SetupChange::Comments(comments) => score.metadata.comments = comments.trim().to_string(),
         SetupChange::RenameStaff { staff, name } => {
             score.staves[groups.get(staff)?.start].name = name.trim().to_string();
             voices::sync(score, cursor);
@@ -197,6 +206,7 @@ pub fn apply(
             }
             let group = groups.remove(index);
             let tempos = tempo_marks(score, group.clone());
+            let breaks = line_breaks::of(score);
             let removed = score.staves[group.clone()].to_vec();
             if group.contains(&cursor.staff_index) {
                 // To the staff that takes its place, or the one above at the bottom.
@@ -212,6 +222,7 @@ pub fn apply(
                 jumps::adopt(score, cursor, staff);
             }
             signatures::adopt_tempos(score, cursor, &tempos);
+            line_breaks::set(score, cursor, &breaks);
             return Some(match removed[0].name.as_str() {
                 "" => "Staff removed. Undo brings it back".into(),
                 name => format!("{name} removed. Undo brings it back"),
@@ -221,6 +232,7 @@ pub fn apply(
             let places = staff_groups::moved(&joins, staff, up)?;
             let old_top = groups[0].clone();
             let tempos = tempo_marks(score, old_top.clone());
+            let breaks = line_breaks::of(score);
             let order: Vec<usize> = places.iter().flat_map(|&i| groups[i].clone()).collect();
             rearrange(score, cursor, ids, &order);
             staff_groups::set_joins(&mut score.staves, &staff_groups::reordered(&joins, &places));
@@ -231,6 +243,7 @@ pub fn apply(
                     jumps::move_to_top(score, cursor, now);
                 }
                 signatures::adopt_tempos(score, cursor, &tempos);
+                line_breaks::set(score, cursor, &breaks);
             }
         }
     }
@@ -612,5 +625,46 @@ mod tests {
         let items = &ed.score.staves[0].items;
         assert_eq!(items[4], StaffItem::Barline(BarlineType::Single));
         assert_eq!(items[5], StaffItem::Tempo(50));
+    }
+
+    #[test]
+    fn stems_turn_and_line_breaks_come_and_go() {
+        use crate::model::StemMode::{Auto, Down};
+        let mut ed = four_bars();
+        go_to_bar(&mut ed, 1);
+        let at = ed.cursor;
+        let stem = |ed: &EditorState| ed.score.staves[0].items[ed.cursor.item_index].stem_mode();
+        let before = ed.score.clone();
+        ed.apply(EditorCommand::ToggleStem);
+        assert_ne!(stem(&ed), Auto);
+        let turned = stem(&ed);
+        ed.apply(EditorCommand::ToggleStem);
+        assert_eq!(stem(&ed), Auto);
+        assert_eq!(ed.score, before);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(stem(&ed), turned);
+        assert!(turned == Down || turned.up() == Some(true));
+
+        assert_eq!(ed.cursor, at);
+        ed.cursor.staff_index = 1; // it goes on the top staff all the same
+        ed.apply(EditorCommand::ToggleLineBreak);
+        assert_eq!(crate::line_breaks::of(&ed.score), [1].into());
+        assert!(ed.score.staves[0].items.contains(&StaffItem::LineBreak));
+        edit(&mut ed, RemoveStaff(0));
+        assert_eq!(crate::line_breaks::of(&ed.score), [1].into());
+        ed.apply(EditorCommand::ToggleLineBreak);
+        assert!(crate::line_breaks::of(&ed.score).is_empty());
+    }
+
+    #[test]
+    fn lyricist_and_comments_can_be_undone() {
+        let mut ed = EditorState::new();
+        edit(&mut ed, Lyricist(" A Poet ".into()));
+        edit(&mut ed, Comments("One\ntwo".into()));
+        let shown = &ed.score.metadata;
+        assert_eq!((&*shown.lyricist, &*shown.comments), ("A Poet", "One\ntwo"));
+        ed.apply(EditorCommand::Undo);
+        ed.apply(EditorCommand::Undo);
+        assert!(ed.score.metadata.lyricist.is_empty() && ed.score.metadata.comments.is_empty());
     }
 }

@@ -115,10 +115,14 @@ pub(crate) fn draw_slurs(
 /// Slurs go opposite the stems, and above when these differ. With several voices on the staff
 /// they stay on the side of their own voice.
 fn goes_above(items: &[StaffItem], notes: &[usize], placements: &[Placement]) -> bool {
-    if let Some(up) = notes.iter().find_map(|&i| placements[i].stem_up) {
+    let shared = notes.iter().filter(|&&i| placements[i].shared);
+    if let Some(up) = shared.filter_map(|&i| placements[i].stem_up).next() {
         return up;
     }
     let stem_down = |i: &&usize| {
+        if let (Some(up), false) = (placements[**i].stem_up, items[**i].is_grace()) {
+            return !up;
+        }
         let positions = || items[**i].notes().iter().map(|n| n.pos);
         !items[**i].is_grace() && positions().min().unwrap_or(0) + positions().max().unwrap_or(0) >= 0
     };
