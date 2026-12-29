@@ -793,6 +793,7 @@ body {
   color: var(--kc-text);
   font-family: var(--kc-font-mono);
   font-size: 10px;
+  font-variant-ligatures: none; /* the two + of Ctrl++ would join */
   line-height: 1.4;
 }
 
@@ -1253,7 +1254,7 @@ button.kc-readout:focus-visible {
 }
 
 .kc-help {
-  width: min(900px, calc(100vw - 48px));
+  width: min(980px, calc(100vw - 48px));
 }
 /* Scrolls around the columns: limited in height themselves, they would overflow sideways. */
 .kc-shortcut-scroll {
@@ -1261,31 +1262,54 @@ button.kc-readout:focus-visible {
   overflow-y: auto;
   outline: none;
 }
+.kc-shortcut-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.kc-shortcut-head .kc-input {
+  width: 260px;
+}
 .kc-shortcut-list {
-  columns: 3 230px;
-  column-gap: 28px;
+  columns: 3 250px;
+  column-gap: 32px;
 }
 .kc-shortcut-list section {
   break-inside: avoid;
-  margin-bottom: 14px;
+  padding-bottom: 20px;
 }
 .kc-shortcut-list h3 {
-  margin: 0 0 5px;
-  font: 600 12px var(--kc-font-sans);
+  margin: 0 0 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--kc-accent-border);
+  color: var(--kc-accent-text);
+  font: 700 14px var(--kc-font-sans);
 }
 .kc-shortcut-list dl {
   display: grid;
-  grid-template-columns: 108px 1fr;
-  gap: 3px 10px;
+  gap: 5px;
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12px;
+}
+.kc-shortcut-list dl > div:not([hidden]) {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  align-items: baseline;
+  gap: 10px;
 }
 .kc-shortcut-list dt {
-  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 4px;
 }
 .kc-shortcut-list dd {
   margin: 0;
   color: var(--kc-text-muted);
+}
+#shortcut-none {
+  margin: 0;
 }
 
 .kc-link {

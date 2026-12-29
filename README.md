@@ -228,7 +228,7 @@ keystroke-composer/
 | `Esc` | Stop playback, end the selection, close the import notice |
 | `Ctrl+,` | Settings for the whole app: volume, sound while entering notes, tapping `Alt`, new scores and autosave |
 | `Alt+F` / `Alt+E` / `Alt+V` / `Alt+I` / `Alt+H` | File / Edit / View / Insert / Help menu. **Insert** lists what you can add, with its key |
-| `F1` | List of keyboard shortcuts |
+| `F1` | List of keyboard shortcuts, with a search by name or key (`Ctrl+F`). `Esc` clears the search, then closes the list |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |
