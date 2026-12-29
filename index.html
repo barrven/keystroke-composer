@@ -106,6 +106,7 @@
       <div class="kc-spacer"></div>
 
       <div class="kc-group">
+        <button id="btn-lyrics" class="kc-btn" type="button" aria-pressed="false" title="Type lyrics under the notes (L), or double-click a word">Lyrics</button>
         <button id="btn-play" class="kc-btn kc-btn-icon" type="button" title="Play from the beginning (Shift+F5)" aria-label="Play">
           <svg id="icon-play" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.2v9.6a.6.6 0 0 0 .92.5l7.3-4.8a.6.6 0 0 0 0-1l-7.3-4.8A.6.6 0 0 0 5 3.2Z" />
@@ -397,6 +398,9 @@
         <span>Transpose…</span>
         <span class="kc-menu-keys">Ctrl+T</span>
       </button>
+      <button data-score="lyrics" class="kc-menu-item" type="button" role="menuitem" data-key="l">
+        <span>Add or Edit Lyrics Here</span>
+      </button>
     </div>
 
     <!-- Score setup window, run by src/score-setup.ts -->
@@ -518,7 +522,16 @@
     </main>
 
     <!-- Quiet Bottom Shortcut Legend -->
-    <footer class="kc-statusbar" aria-label="Keyboard shortcuts">
+    <footer id="statusbar" class="kc-statusbar" aria-label="Keyboard shortcuts">
+      <!-- In place of the others while lyrics are typed -->
+      <div id="lyric-keys" class="kc-lyric-keys">
+        <strong id="lyric-verse">Verse 1</strong>
+        <span class="kc-shortcut"><kbd class="kc-kbd">Space</kbd> Next word</span>
+        <span class="kc-shortcut"><kbd class="kc-kbd">-</kbd> Next syllable</span>
+        <span class="kc-shortcut"><kbd class="kc-kbd">Tab</kbd> / <kbd class="kc-kbd">Shift+Tab</kbd> Next or previous note</span>
+        <span class="kc-shortcut"><kbd class="kc-kbd">↑↓</kbd> Other verse</span>
+        <span class="kc-shortcut"><kbd class="kc-kbd">Esc</kbd> Done</span>
+      </div>
       <span class="kc-shortcut"><kbd class="kc-kbd">↑↓←→</kbd> Move</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Enter</kbd> / <kbd class="kc-kbd">Alt</kbd> Note</span>
       <span class="kc-shortcut"><kbd class="kc-kbd">Ctrl+Enter</kbd> Chord</span>
