@@ -519,6 +519,11 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                 height: staff_bottom.max(cy) + 40.0 - (staff_top.min(cy) - 40.0),
             };
 
+            // A selection shows by itself where the next command applies.
+            if editor.selection.as_ref().is_some_and(|s| !s.is_empty()) {
+                continue;
+            }
+
             // Soft rounded guide pill behind active slot
             primitives.push(DrawPrimitive::Rect {
                 x: cx - half_width,
@@ -1459,6 +1464,27 @@ mod tests {
         assert_eq!(texts, ["Waltz", "Violin", ""]);
         assert_eq!(names[1].drawn, "VIOLIN");
         assert!(names[0].y < names[1].y && names[1].y < names[2].y);
+    }
+
+    #[test]
+    fn a_selection_hides_the_cursor() {
+        use crate::selection::Extent;
+        let mut ed = EditorState::new();
+        (0..3).for_each(|_| ed.apply(EditorCommand::InsertNote));
+        let marks = |ed: &EditorState| {
+            let is_mark = |p: &&DrawPrimitive| match p {
+                DrawPrimitive::Text { color, .. } => color == "accent-ghost",
+                DrawPrimitive::Rect { fill, .. } => fill.as_deref() == Some("accent-soft"),
+                _ => false,
+            };
+            build_layout(ed).primitives.iter().filter(is_mark).count()
+        };
+        assert_eq!(marks(&ed), 2);
+        ed.apply(EditorCommand::Extend { to: Extent::Left });
+        assert_eq!(marks(&ed), 0);
+        // Shrunk back to nothing, the cursor is all there is to see.
+        ed.apply(EditorCommand::Extend { to: Extent::Right });
+        assert_eq!(marks(&ed), 2);
     }
 
     #[test]

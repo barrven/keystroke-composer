@@ -245,7 +245,7 @@ To change only the title or a staff's name, double-click it on the page. `Enter`
 
 ## Selecting, Copying and Pasting
 
-Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, rest, barline, clef or signature, or in the empty space at the start or end of a bar. Between two notes it takes the closer one. The ghost note shows only on notes, rests and empty space, and only there `Enter` and `Space` add something. `Shift+click` selects up to where you click.
+Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, rest, barline, clef or signature, or in the empty space at the start or end of a bar. Between two notes it takes the closer one. While something is selected, only the selection is highlighted. The ghost note shows only on notes, rests and empty space, and only there `Enter` and `Space` add something. `Shift+click` selects up to where you click.
 
 - Pasting inserts at the cursor and moves what follows along. With something selected, it replaces that.
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.
