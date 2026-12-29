@@ -23,6 +23,7 @@ import { createExportPanel } from "./export";
 import { createFeedbackDialog } from "./feedback";
 import { basename, createFileActions } from "./files";
 import { createHelpDialogs } from "./help";
+import { createHintBar } from "./hints";
 import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
 import { createMenuBar, type ItemState } from "./menu-bar";
@@ -82,7 +83,6 @@ const elLyrics = document.getElementById("btn-lyrics") as HTMLButtonElement;
 const elPlayIcon = document.getElementById("icon-play")!;
 const elStopIcon = document.getElementById("icon-stop")!;
 const stage = document.getElementById("canvas-wrap")!;
-const elAltKey = document.getElementById("alt-key")!;
 const elToast = document.getElementById("toast")!;
 const elImportNotice = document.getElementById("import-notice")!;
 const elImportNoticeTitle = document.getElementById("import-notice-title")!;
@@ -108,6 +108,7 @@ const zoom = createZoom({
 const page = createScorePage(stage, canvas, zoom.level());
 const cursorView = createCursorView(stage, page);
 const caret = createCaret();
+const hintBar = createHintBar();
 
 let currentFrame: EditorFrame | null = null;
 let toastTimer: number | null = null;
@@ -232,10 +233,22 @@ function updateUI(frame: EditorFrame): void {
   lyrics.show(frame);
   names.show(frame);
   setup.sync();
+  showHints();
   if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
   elRedo.disabled = !s.can_redo;
   scheduleRender();
+}
+
+/** Brings the shortcuts at the bottom in line with what the keys do now. */
+function showHints(): void {
+  if (!currentFrame) return;
+  hintBar.show({
+    frame: currentFrame,
+    naming: names.active(),
+    playing: playback !== null,
+    altEnters: settings.current().alt_enters_note,
+  });
 }
 
 function showToast(msg: string): void {
@@ -302,6 +315,7 @@ function setPlayback(next: Playback | null): void {
   elStopIcon.classList.toggle("hidden", !playing);
   elPlay.title = playing ? "Stop (Esc)" : "Play from the beginning (Shift+F5)";
   elPlay.setAttribute("aria-label", playing ? "Stop" : "Play");
+  showHints();
   scheduleRender();
 }
 
@@ -362,7 +376,7 @@ const files = createFileActions({
 });
 
 const settings = createSettingsWindow({
-  changed: (next) => elAltKey.classList.toggle("hidden", !next.alt_enters_note),
+  changed: showHints,
   toast: showToast,
   focusScore: () => canvas.focus(),
 });
@@ -429,6 +443,7 @@ const names = createNameField({
   canvas,
   page,
   ready: () => lyrics.finish(),
+  toggled: showHints,
   update: updateUI,
   toast: showToast,
   focusScore: () => canvas.focus(),

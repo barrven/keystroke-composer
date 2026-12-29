@@ -556,6 +556,13 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
             // A selection shows by itself where the next command applies.
             if editor.selection.as_ref().is_some_and(|s| !s.is_empty()) {
+                if let Some(index) = editor.ghost_in_chord() {
+                    let chord = &staff.items[index];
+                    let dx = placements(&score.staves)[staff_idx][index].head_dx;
+                    let x = head_center(Some(chord), xs[index]) + dx;
+                    let base = chord.notes()[0].duration.base;
+                    draw_ghost(&mut primitives, x, center_y, editor.cursor.pos, base, chord.is_grace());
+                }
                 continue;
             }
 
@@ -578,20 +585,8 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             let bottom = (staff_bottom + 8.0).max(cy + 10.0);
             caret = Some(Caret { x: cx, y: top, height: bottom - top });
 
-            // Ledger lines when cursor sits outside the 5 staff lines
-            draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border", 1.0);
-
-            // Ghost notehead preview using real SMuFL notehead shape
-            let scale = if editor.entry.grace { GRACE_SCALE } else { 1.0 };
-            primitives.push(DrawPrimitive::Text {
-                x: cx - NOTEHEAD_HALF_WIDTH * scale,
-                y: cy,
-                text: notehead(editor.entry.duration.base).to_string(),
-                size: SMUF_EM * scale,
-                color: "accent-ghost".to_string(),
-                font: "smufl".to_string(),
-                align: "left".to_string(),
-            });
+            let entry = &editor.entry;
+            draw_ghost(&mut primitives, cx, center_y, editor.cursor.pos, entry.duration.base, entry.grace);
         }
     }
 
@@ -606,6 +601,21 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         caret,
         names,
     }
+}
+
+/// The note that would be entered at `x`, with its ledger lines outside the staff
+fn draw_ghost(out: &mut Vec<DrawPrimitive>, x: f32, center_y: f32, pos: i32, base: DurationBase, grace: bool) {
+    draw_ledger_lines(out, x, center_y, pos, "accent-border", 1.0);
+    let scale = if grace { GRACE_SCALE } else { 1.0 };
+    out.push(DrawPrimitive::Text {
+        x: x - NOTEHEAD_HALF_WIDTH * scale,
+        y: center_y - pos as f32 * STEP_Y,
+        text: notehead(base).to_string(),
+        size: SMUF_EM * scale,
+        color: "accent-ghost".to_string(),
+        font: "smufl".to_string(),
+        align: "left".to_string(),
+    });
 }
 
 /// Part of a score to draw as one system. The editor draws everything as a single system; pages

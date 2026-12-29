@@ -40,8 +40,8 @@ pub struct Selection {
     anchor: Cursor,
     /// Neighbouring staves with the items selected on each, which can be none.
     ranges: Vec<(usize, Range<usize>)>,
-    /// The picked note when only a chord is selected. See `chord_notes.rs`.
-    pub(crate) head: Option<usize>,
+    /// Whether Up and Down went to a line or space in the selected chord. See `chord_notes.rs`.
+    pub(crate) stepping: bool,
 }
 
 impl Selection {
@@ -88,8 +88,9 @@ impl EditorState {
             return true;
         }
         match cmd {
-            EditorCommand::MoveUp if self.pick_next(true) => return true,
-            EditorCommand::MoveDown if self.pick_next(false) => return true,
+            EditorCommand::MoveUp if self.step_in_chord(true) => return true,
+            EditorCommand::MoveDown if self.step_in_chord(false) => return true,
+            EditorCommand::AddChordNote if self.add_to_selected() => return true,
             EditorCommand::DeleteChordNote => {
                 self.delete_picked();
                 return true;
@@ -175,7 +176,7 @@ impl EditorState {
 
     pub(crate) fn select_from(&mut self, anchor: Cursor) {
         let ranges = ranges_between(&self.score, anchor, self.cursor);
-        self.selection = Some(Selection { anchor, ranges, head: None });
+        self.selection = Some(Selection { anchor, ranges, stepping: false });
     }
 
     fn select_all(&mut self) {
@@ -185,7 +186,7 @@ impl EditorState {
         let items = &self.score.staves[staff].items;
         self.cursor.item_index = items.len();
         let anchor = Cursor { item_index: skip_marks(items, ranges[staff].1.start), ..self.cursor };
-        self.selection = Some(Selection { anchor, ranges, head: None });
+        self.selection = Some(Selection { anchor, ranges, stepping: false });
     }
 
     /// Selects what a rectangle touches, from where the drag began to where it is now.
@@ -214,7 +215,7 @@ impl EditorState {
         let anchor = Cursor { staff_index: first, item_index: anchor, pos: self.cursor.pos };
         self.cursor.staff_index = last;
         self.cursor.item_index = cursor;
-        self.selection = Some(Selection { anchor, ranges, head: None });
+        self.selection = Some(Selection { anchor, ranges, stepping: false });
     }
 
     /// Returns whether there was something to copy.
@@ -243,7 +244,7 @@ impl EditorState {
         true
     }
 
-    fn delete_selection(&mut self) {
+    pub(crate) fn delete_selection(&mut self) {
         let Some(selection) = self.selection.take() else { return };
         self.push_undo();
         remove(&mut self.score, &mut self.cursor, &selection);
