@@ -12,6 +12,7 @@
         <button id="btn-file" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-file" title="File menu (Alt+F)" aria-haspopup="menu">File</button>
         <button id="btn-edit" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-edit" title="Edit menu (Alt+E)" aria-haspopup="menu">Edit</button>
         <button id="btn-view" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-view" title="View menu (Alt+V)" aria-haspopup="menu">View</button>
+        <button id="btn-insert" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-insert" title="Insert menu (Alt+I)" aria-haspopup="menu">Insert</button>
         <button id="btn-help" class="kc-menubar-item" type="button" role="menuitem" popovertarget="menu-help" title="Help menu (Alt+H)" aria-haspopup="menu">Help</button>
       </div>
 
@@ -223,10 +224,6 @@
         <span class="kc-menu-keys">Ctrl+Shift+S</span>
       </button>
       <div class="kc-menu-separator" role="separator"></div>
-      <button data-item="setup" class="kc-menu-item" type="button" role="menuitem" data-key="u">
-        <span>Score Setup…</span>
-        <span class="kc-menu-keys">Ctrl+I</span>
-      </button>
       <button data-item="print" class="kc-menu-item" type="button" role="menuitem" data-key="p">
         <span>Print…</span>
         <span class="kc-menu-keys">Ctrl+P</span>
@@ -284,6 +281,11 @@
         <span>Transpose…</span>
         <span class="kc-menu-keys">Ctrl+T</span>
       </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="setup" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+        <span>Score Setup…</span>
+        <span class="kc-menu-keys">Ctrl+I</span>
+      </button>
     </div>
     <div id="menu-view" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="View">
       <button data-item="dark" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="d">
@@ -305,6 +307,208 @@
         <span>Petaluma</span>
       </button>
       </div>
+    </div>
+    <div id="menu-insert" class="kc-panel kc-menu" popover role="menu" aria-label="Insert">
+      <button data-item="note" class="kc-menu-item" type="button" role="menuitem" data-key="n">
+        <span>Note</span>
+        <span class="kc-menu-keys">Enter</span>
+      </button>
+      <button data-item="chordNote" class="kc-menu-item" type="button" role="menuitem" data-key="h">
+        <span>Note in Chord</span>
+        <span class="kc-menu-keys">Ctrl+Enter</span>
+      </button>
+      <button data-item="rest" class="kc-menu-item" type="button" role="menuitem" data-key="r">
+        <span>Rest</span>
+        <span class="kc-menu-keys">Space</span>
+      </button>
+      <button class="kc-menu-item" type="button" role="menuitem" data-key="b" data-submenu="submenu-barline" aria-haspopup="menu" aria-expanded="false">
+        <span>Barline</span>
+        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 4l4 4-4 4" />
+        </svg>
+      </button>
+      <div id="submenu-barline" class="kc-panel kc-menu" popover role="menu" aria-label="Barline">
+        <button data-item="barline" class="kc-menu-item" type="button" role="menuitem" data-key="b">
+          <span>Barline</span>
+          <span class="kc-menu-keys">Tab</span>
+        </button>
+        <div class="kc-menu-separator" role="separator"></div>
+        <button data-item="RepeatStart" class="kc-menu-item" type="button" role="menuitem" data-key="s">
+          <span>Start Repeat</span>
+        </button>
+        <button data-item="RepeatEnd" class="kc-menu-item" type="button" role="menuitem" data-key="e">
+          <span>End Repeat</span>
+        </button>
+        <button data-item="Double" class="kc-menu-item" type="button" role="menuitem" data-key="d">
+          <span>Double Barline</span>
+        </button>
+        <button data-item="Final" class="kc-menu-item" type="button" role="menuitem" data-key="f">
+          <span>Final Barline</span>
+        </button>
+        <button data-item="Single" class="kc-menu-item" type="button" role="menuitem" data-key="i">
+          <span>Single Barline</span>
+        </button>
+      </div>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="clef" class="kc-menu-item" type="button" role="menuitem" data-key="c">
+        <span>Clef…</span>
+        <span class="kc-menu-keys">C</span>
+      </button>
+      <button data-item="key" class="kc-menu-item" type="button" role="menuitem" data-key="k">
+        <span>Key Signature…</span>
+        <span class="kc-menu-keys">K</span>
+      </button>
+      <button data-item="time" class="kc-menu-item" type="button" role="menuitem" data-key="m">
+        <span>Time Signature…</span>
+        <span class="kc-menu-keys">M</span>
+      </button>
+      <button data-item="tempo" class="kc-menu-item" type="button" role="menuitem" data-key="t">
+        <span>Tempo…</span>
+        <span class="kc-menu-keys">Shift+T</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button class="kc-menu-item" type="button" role="menuitem" data-key="a" data-submenu="submenu-accidental" aria-haspopup="menu" aria-expanded="false">
+        <span>Accidentals</span>
+        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 4l4 4-4 4" />
+        </svg>
+      </button>
+      <div id="submenu-accidental" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="Accidentals">
+        <div class="kc-menu-heading" id="menu-accidental-label">Next note</div>
+        <div class="kc-menu-group" role="group" aria-labelledby="menu-accidental-label">
+        <button data-item="Sharp" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="7">
+          <span>Sharp</span>
+          <span class="kc-menu-keys">7</span>
+        </button>
+        <button data-item="Flat" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="8">
+          <span>Flat</span>
+          <span class="kc-menu-keys">8</span>
+        </button>
+        <button data-item="Natural" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="9">
+          <span>Natural</span>
+          <span class="kc-menu-keys">9</span>
+        </button>
+        <button data-item="DoubleSharp" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="0">
+          <span>Double Sharp</span>
+          <span class="kc-menu-keys">0</span>
+        </button>
+        <button data-item="DoubleFlat" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false">
+          <span>Double Flat</span>
+          <span class="kc-menu-keys">0 0</span>
+        </button>
+        </div>
+      </div>
+      <button class="kc-menu-item" type="button" role="menuitem" data-key="o" data-submenu="submenu-marks" aria-haspopup="menu" aria-expanded="false">
+        <span>Note Marks</span>
+        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 4l4 4-4 4" />
+        </svg>
+      </button>
+      <div id="submenu-marks" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="Note Marks">
+        <div class="kc-menu-heading" id="menu-articulation-label">Next or selected notes</div>
+        <div class="kc-menu-group" role="group" aria-labelledby="menu-articulation-label">
+        <button data-item="staccato" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="'">
+          <span>Staccato</span>
+          <span class="kc-menu-keys">'</span>
+        </button>
+        <button data-item="accent" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="&gt;">
+          <span>Accent</span>
+          <span class="kc-menu-keys">&gt;</span>
+        </button>
+        <button data-item="tenuto" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="_">
+          <span>Tenuto</span>
+          <span class="kc-menu-keys">_</span>
+        </button>
+        <button data-item="triplet" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="t">
+          <span>Triplet</span>
+          <span class="kc-menu-keys">T</span>
+        </button>
+        </div>
+        <div class="kc-menu-heading" id="menu-entry-label">Next note</div>
+        <div class="kc-menu-group" role="group" aria-labelledby="menu-entry-label">
+        <button data-item="tie" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key=";">
+          <span>Tie</span>
+          <span class="kc-menu-keys">;</span>
+        </button>
+        <button data-item="grace" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="g">
+          <span>Grace Notes</span>
+          <span class="kc-menu-keys">G</span>
+        </button>
+        </div>
+        <div class="kc-menu-heading" id="menu-cursor-label">At the cursor</div>
+        <div class="kc-menu-group" role="group" aria-labelledby="menu-cursor-label">
+        <button data-item="slur" class="kc-menu-item" type="button" role="menuitem" data-key="/">
+          <span>Slur</span>
+          <span class="kc-menu-keys">/</span>
+        </button>
+        <button data-item="fermata" class="kc-menu-item" type="button" role="menuitem" data-key="u">
+          <span>Fermata</span>
+          <span class="kc-menu-keys">U</span>
+        </button>
+        </div>
+      </div>
+      <button class="kc-menu-item" type="button" role="menuitem" data-key="y" data-submenu="submenu-dynamics" aria-haspopup="menu" aria-expanded="false">
+        <span>Dynamics</span>
+        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 4l4 4-4 4" />
+        </svg>
+      </button>
+      <div id="submenu-dynamics" class="kc-panel kc-menu" popover role="menu" aria-label="Dynamics">
+        <button data-item="Ppp" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">ppp</span>
+          <span class="kc-menu-keys">P P P</span>
+        </button>
+        <button data-item="Pp" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">pp</span>
+          <span class="kc-menu-keys">P P</span>
+        </button>
+        <button data-item="P" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">p</span>
+          <span class="kc-menu-keys">P</span>
+        </button>
+        <button data-item="Mp" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">mp</span>
+          <span class="kc-menu-keys">Shift+P</span>
+        </button>
+        <button data-item="Mf" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">mf</span>
+          <span class="kc-menu-keys">Shift+F</span>
+        </button>
+        <button data-item="F" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">f</span>
+          <span class="kc-menu-keys">F</span>
+        </button>
+        <button data-item="Ff" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">ff</span>
+          <span class="kc-menu-keys">F F</span>
+        </button>
+        <button data-item="Fff" class="kc-menu-item" type="button" role="menuitem">
+          <span class="kc-dynamic">fff</span>
+          <span class="kc-menu-keys">F F F</span>
+        </button>
+        <div class="kc-menu-separator" role="separator"></div>
+        <button data-item="crescendo" class="kc-menu-item" type="button" role="menuitem" data-key="h">
+          <span>Crescendo</span>
+          <span class="kc-menu-keys">H</span>
+        </button>
+        <button data-item="diminuendo" class="kc-menu-item" type="button" role="menuitem" data-key="d">
+          <span>Diminuendo</span>
+          <span class="kc-menu-keys">Shift+H</span>
+        </button>
+      </div>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="lyrics" class="kc-menu-item" type="button" role="menuitem" data-key="l">
+        <span>Lyrics</span>
+        <span class="kc-menu-keys">L</span>
+      </button>
+      <button data-item="ending" class="kc-menu-item" type="button" role="menuitem" data-key="e">
+        <span>Ending…</span>
+        <span class="kc-menu-keys">E</span>
+      </button>
+      <button data-item="jumps" class="kc-menu-item" type="button" role="menuitem" data-key="d">
+        <span>D.C., D.S. and Coda…</span>
+        <span class="kc-menu-keys">D</span>
+      </button>
     </div>
     <div id="menu-help" class="kc-panel kc-menu" popover role="menu" aria-label="Help">
       <button data-item="shortcuts" class="kc-menu-item" type="button" role="menuitem" data-key="k">

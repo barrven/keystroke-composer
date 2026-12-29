@@ -1701,6 +1701,7 @@ mod tests {
         set(&mut ed, BarlineType::Double); // right after it, so that one
         assert_eq!(bars(&ed, 0), [BarlineType::Double]);
         enter_at(&mut ed, 5);
+        ed.cursor.item_index = 5;
         set(&mut ed, BarlineType::RepeatStart); // before that note
         assert_eq!(bars(&ed, 0), [BarlineType::RepeatStart]);
         set(&mut ed, BarlineType::Final); // after it
@@ -1710,6 +1711,7 @@ mod tests {
 
         // Another staff has the same bar, so its barline follows.
         ed.score.staves[1].items.push(StaffItem::Barline(BarlineType::Single));
+        ed.cursor.item_index = 5;
         set(&mut ed, BarlineType::RepeatStart);
         set(&mut ed, BarlineType::Double);
         assert_eq!(bars(&ed, 1), [BarlineType::RepeatStart]);

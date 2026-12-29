@@ -82,7 +82,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
   {
     title: "Files and windows",
     keys: [
-      ["Alt+F E V H", "File, Edit, View, Help menu"],
+      ["Alt+F E V I H", "File, Edit, View, Insert, Help menu"],
       ["Ctrl+N / Ctrl+O", "New, open"],
       ["Ctrl+S / Ctrl+Shift+S", "Save, save as"],
       ["Ctrl+P / Ctrl+Shift+P", "Print, export as PDF"],
