@@ -1,5 +1,6 @@
 import type { SignatureKind } from "./signatures";
 import type { EditorCommand, Extent, Interval, MusicFontId } from "./types";
+import type { ZoomChange } from "./zoom";
 
 export type MenuName = "file" | "edit" | "view" | "help";
 
@@ -16,6 +17,7 @@ export type KeyAction =
   | { kind: "settings" }
   | { kind: "theme" }
   | { kind: "barWarnings" }
+  | { kind: "zoom"; to: ZoomChange }
   | { kind: "font"; font: MusicFontId }
   | { kind: "shortcuts" }
   | { kind: "feedback" }
@@ -85,6 +87,14 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "editor", cmd: { action: "SelectVoice", voice: "Middle" } };
       case "3":
         return { kind: "editor", cmd: { action: "SelectVoice", voice: "Bottom" } };
+      case "=":
+      case "+":
+        return { kind: "zoom", to: "in" };
+      case "-":
+      case "_":
+        return { kind: "zoom", to: "out" };
+      case "0":
+        return { kind: "zoom", to: "reset" };
       case "t":
         return { kind: "transpose" };
       case "a":

@@ -14,6 +14,8 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
       ["Home / End", "Start or end of the staff"],
       ["PgUp / PgDn", "Staff above or below"],
       ["Ctrl+1 2 3", "Top, middle or bottom voice"],
+      ["Ctrl+wheel / Ctrl++ -", "Zoom in or out"],
+      ["Ctrl+0", "Normal size"],
     ],
   },
   {

@@ -1,4 +1,5 @@
 import { applyCommand } from "./bridge";
+import type { ScorePage } from "./page";
 import type { EditorCommand, EditorFrame } from "./types";
 
 /** Clicking and dragging on the score. Rust decides which notes that means. */
@@ -7,6 +8,7 @@ interface PointerHost {
   canvas: HTMLCanvasElement;
   /** The scrolling area around the canvas. */
   stage: HTMLElement;
+  page: ScorePage;
   /** Runs before anything else reaches the score. */
   ready(): Promise<void>;
   /** Whether a name is there, on which a click leaves the cursor where it is. */
@@ -39,7 +41,7 @@ export interface ScorePointer {
 }
 
 export function createScorePointer(host: PointerHost): ScorePointer {
-  const { canvas, stage } = host;
+  const { canvas, stage, page } = host;
   let press: Press | null = null;
   /** Only the newest command matters while one is on its way. */
   let next: EditorCommand | null = null;
@@ -64,8 +66,8 @@ export function createScorePointer(host: PointerHost): ScorePointer {
   }
 
   function scenePoint(clientX: number, clientY: number): { x: number; y: number } {
-    const box = canvas.getBoundingClientRect();
-    return { x: Math.round(clientX - box.left), y: Math.round(clientY - box.top) };
+    const { x, y } = page.toScene(clientX, clientY);
+    return { x: Math.round(x), y: Math.round(y) };
   }
 
   function drag(p: Press): void {
@@ -117,8 +119,8 @@ export function createScorePointer(host: PointerHost): ScorePointer {
     press.clientX = e.clientX;
     press.clientY = e.clientY;
     if (!press.dragging) {
-      const { x, y } = scenePoint(e.clientX, e.clientY);
-      if (Math.hypot(x - press.x, y - press.y) < DRAG_DISTANCE) return;
+      const { x, y } = page.toScene(e.clientX, e.clientY);
+      if (Math.hypot(x - press.x, y - press.y) * page.zoom() < DRAG_DISTANCE) return;
       press.dragging = true;
       scrollWhileDragging(press);
     }

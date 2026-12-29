@@ -27,6 +27,7 @@ import { createLyricsField } from "./lyrics";
 import { createMenuBar, type ItemState } from "./menu-bar";
 import { createScorePointer } from "./pointer";
 import { createNameField } from "./names";
+import { createScorePage } from "./page";
 import { createPrintPanel } from "./print-panel";
 import { createSetupWindow } from "./score-setup";
 import { createSignaturePanels } from "./signatures";
@@ -40,6 +41,7 @@ import type {
 } from "./types";
 import { createTransposeDialog } from "./transpose";
 import { createCursorView } from "./viewport";
+import { createZoom } from "./zoom";
 
 const THEME_KEY = "kc.theme";
 const FONT_KEY = "kc.musicFont";
@@ -100,7 +102,15 @@ const voiceButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-voice]"),
 );
 
-const cursorView = createCursorView(stage, canvas);
+const zoom = createZoom({
+  stage,
+  changed: () => {
+    showToast(`Zoom ${Math.round(zoom.level() * 100)}%`);
+    void fitToStage();
+  },
+});
+const page = createScorePage(stage, canvas, zoom.level());
+const cursorView = createCursorView(stage, page);
 
 let currentFrame: EditorFrame | null = null;
 let toastTimer: number | null = null;
@@ -176,10 +186,12 @@ function scheduleRender(): void {
   requestAnimationFrame(() => {
     renderQueued = false;
     if (currentFrame) {
+      page.fit(currentFrame.scene);
       renderScene(
         canvas,
         context,
         currentFrame.scene,
+        page.place(),
         theme,
         musicFont,
         currentPlayheads(),
@@ -304,7 +316,7 @@ function followPlayhead(heads: Playhead[]): void {
   if (heads.length === 0) return;
   const x = Math.max(...heads.map((h) => h.x));
   const view = stage.getBoundingClientRect();
-  const onScreen = canvas.getBoundingClientRect().left + x;
+  const onScreen = page.toWindow(x, 0).x;
   if (onScreen > view.right - 120 || onScreen < view.left + 40) {
     stage.scrollBy({ left: onScreen - view.left - view.width * 0.25, behavior: "smooth" });
   }
@@ -431,6 +443,7 @@ const lyrics = createLyricsField({
 
 const names = createNameField({
   canvas,
+  page,
   ready: () => lyrics.finish(),
   update: updateUI,
   toast: showToast,
@@ -465,6 +478,7 @@ const contextMenu = createContextMenu({
 const pointer = createScorePointer({
   canvas,
   stage,
+  page,
   ready: finishTyping,
   onName: names.at,
   update: updateUI,
@@ -627,7 +641,8 @@ window.addEventListener("keydown", (e) => {
   if (!action) return;
   e.preventDefault();
 
-  if (!lyrics.active() && !names.active()) runAction(action, e.repeat);
+  const typing = lyrics.active() || names.active();
+  if (!typing || action.kind === "zoom") runAction(action, e.repeat);
   else void finishTyping().then(() => runAction(action, e.repeat));
 });
 
@@ -646,6 +661,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "barWarnings") {
     setBarWarnings(!showBarWarnings);
+    return;
+  }
+  if (action.kind === "zoom") {
+    zoom.change(action.to);
     return;
   }
   if (action.kind === "font") {
@@ -755,14 +774,33 @@ window.addEventListener("resize", () => scheduleRender());
 /** Room for the page in the stage; `sent` is what the score was last laid out for. */
 const viewWidth = { now: 0, sent: 0, sending: false };
 
-/** Has the staves drawn as wide as the stage. Widths passed while a call is on its way are skipped. */
+/** What stays in place when zooming: what the mouse points at, or else the cursor if it shows. */
+function zoomAnchor(frame: EditorFrame): { x: number; y: number } {
+  const mouse = zoom.anchor();
+  if (mouse) return mouse;
+  const view = stage.getBoundingClientRect();
+  const { x, y, height } = frame.scene.cursor;
+  const cursor = page.toWindow(x, y + height / 2);
+  const shows =
+    cursor.x >= view.left && cursor.x <= view.right && cursor.y >= view.top && cursor.y <= view.bottom;
+  return shows ? cursor : { x: view.left + view.width / 2, y: view.top + view.height / 2 };
+}
+
+/**
+ * Has the staves drawn as wide as the stage at the current zoom. The zoom changes together with the
+ * layout for it. Widths and levels passed while a call is on its way are skipped.
+ */
 async function fitToStage(): Promise<void> {
   if (viewWidth.sending) return;
   viewWidth.sending = true;
   try {
-    while (viewWidth.sent !== viewWidth.now) {
-      viewWidth.sent = viewWidth.now;
-      const frame = await setViewWidth(viewWidth.sent);
+    for (;;) {
+      const level = zoom.level();
+      const width = Math.floor(viewWidth.now / level);
+      if (width === viewWidth.sent && level === page.zoom()) break;
+      viewWidth.sent = width;
+      const frame = await setViewWidth(width);
+      if (level !== page.zoom()) page.zoomTo(level, frame.scene, zoomAnchor(frame));
       // Only the page has changed, so messages in the status must not show again.
       if (currentFrame) {
         currentFrame = frame;
@@ -778,12 +816,17 @@ async function fitToStage(): Promise<void> {
   }
 }
 
+stage.addEventListener("scroll", () => {
+  if (!page.covered()) scheduleRender();
+});
+
 // Also notices a scroll bar that takes some of the room.
 new ResizeObserver(([entry]) => {
   const paper = canvas.parentElement!;
   const border = paper.offsetWidth - paper.clientWidth;
   viewWidth.now = Math.max(0, Math.floor(entry.contentRect.width) - border);
   void fitToStage();
+  if (!page.covered()) scheduleRender();
 }).observe(stage);
 
 // Bootstrap

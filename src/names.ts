@@ -1,12 +1,14 @@
 import { applyCommand } from "./bridge";
 import { resolveFont } from "./canvas";
 import { TEXT_SHORTCUTS } from "./lyrics";
+import type { ScorePage } from "./page";
 import type { EditorFrame, NameLabel, SetupChange } from "./types";
 
 /** Changing the title and the staff names where they are, by double-clicking them. */
 
 interface NameHost {
   canvas: HTMLCanvasElement;
+  page: ScorePage;
   /** Runs before the field opens. */
   ready(): Promise<void>;
   update(frame: EditorFrame): void;
@@ -29,7 +31,7 @@ export interface NameField {
 const REACH = 4;
 /** Width of the place to double-click where a name was left empty. */
 const EMPTY_WIDTH = 120;
-/** Smaller names are typed at this size, to stay readable. */
+/** Names that show smaller are typed at this size, to stay readable. */
 const MIN_TYPING_SIZE = 12;
 /** Padding and border of the field, as in the style sheet. */
 const FIELD_INSET = 6;
@@ -38,7 +40,7 @@ const FIELD_INSET = 6;
 const FIELD_SHORTCUTS = [...TEXT_SHORTCUTS, "z", "y", "home", "end", "arrowup", "arrowdown", "control", "meta"];
 
 export function createNameField(host: NameHost): NameField {
-  const { canvas } = host;
+  const { canvas, page } = host;
   const input = document.getElementById("name-input") as HTMLInputElement;
   const measure = document.createElement("canvas").getContext("2d")!;
   let labels: NameLabel[] = [];
@@ -52,9 +54,7 @@ export function createNameField(host: NameHost): NameField {
   }
 
   function find(clientX: number, clientY: number): NameLabel | undefined {
-    const box = canvas.getBoundingClientRect();
-    const x = clientX - box.left;
-    const y = clientY - box.top;
+    const { x, y } = page.toScene(clientX, clientY);
     return labels.find((label) => {
       const width = label.drawn.trim() ? metrics(label).width : EMPTY_WIDTH;
       return (
@@ -68,7 +68,7 @@ export function createNameField(host: NameHost): NameField {
 
   /** Puts the field over the name, with its text on the same baseline. */
   function place(label: NameLabel): void {
-    const size = Math.max(label.size, MIN_TYPING_SIZE);
+    const size = Math.max(label.size, MIN_TYPING_SIZE / page.zoom());
     const text = metrics(label, size);
     const height = Math.ceil(size * 1.5) + 2;
     const baseline = (height + text.fontBoundingBoxAscent - text.fontBoundingBoxDescent) / 2;

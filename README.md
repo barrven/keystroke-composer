@@ -125,6 +125,8 @@ keystroke-composer/
 │   ├── transpose.ts             # Transpose dialog
 │   ├── names.ts                 # Changing the title and staff names by double-clicking them
 │   ├── pointer.ts               # Clicking and dragging on the score
+│   ├── page.ts                  # Size and place of the page in the window; score <-> window coordinates
+│   ├── zoom.ts                  # Zooming with the wheel, a pinch or the keyboard
 │   ├── viewport.ts              # Keeps the cursor in view
 │   ├── types.ts                 # Shared IPC types mirroring Rust layout/state
 │   └── bridge.ts                # Tauri IPC wrapper (with mock fallback for browser dev)
@@ -178,6 +180,8 @@ keystroke-composer/
 | `PageUp` / `PageDown` | Switch active staff |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Top / middle / bottom voice of the staff, each with its own rhythm |
 | `Shift` + any of these | Select while moving; `Shift+Up/Down` also takes in the next staff |
+| `Ctrl` + mouse wheel | Zoom in or out at the mouse pointer (also a pinch on a touchpad) |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / zoom out / normal size, keeping the cursor in place |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave) |
