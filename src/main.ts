@@ -42,6 +42,7 @@ import type {
 } from "./types";
 import { createThemes } from "./themes";
 import { createTransposeDialog } from "./transpose";
+import { createCaret } from "./caret";
 import { createCursorView } from "./viewport";
 import { createZoom } from "./zoom";
 
@@ -106,6 +107,7 @@ const zoom = createZoom({
 });
 const page = createScorePage(stage, canvas, zoom.level());
 const cursorView = createCursorView(stage, page);
+const caret = createCaret();
 
 let currentFrame: EditorFrame | null = null;
 let toastTimer: number | null = null;
@@ -195,6 +197,7 @@ function describeEntry(frame: EditorFrame): string {
 function updateUI(frame: EditorFrame): void {
   currentFrame = frame;
   cursorView.show(frame);
+  caret.show(frame.scene);
   const s = frame.status;
 
   elDocName.textContent = frame.file_path ? basename(frame.file_path) : "Untitled Score";
@@ -793,6 +796,7 @@ async function fitToStage(): Promise<void> {
       // Only the page has changed, so messages in the status must not show again.
       if (currentFrame) {
         currentFrame = frame;
+        caret.show(frame.scene);
         scheduleRender();
       } else {
         updateUI(frame);

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::item_ticks;
 use crate::editor::{Cursor, EditorCommand, EditorState, MAX_CURSOR_POS, MIN_CURSOR_POS};
 use crate::dynamics::before_level;
-use crate::gaps;
+use crate::caret;
 use crate::hairpins::{self, before_starts, is_hairpin_mark, item_before, skip_marks, takes_no_place};
 use crate::layout::{first_item_x, first_staff_top, item_span, STAFF_LINE_SPACING, STEP_Y};
 use crate::lyrics::StaffRows;
@@ -40,11 +40,17 @@ pub struct Selection {
     anchor: Cursor,
     /// Neighbouring staves with the items selected on each, which can be none.
     ranges: Vec<(usize, Range<usize>)>,
+    /// The picked note when only a chord is selected. See `chord_notes.rs`.
+    pub(crate) head: Option<usize>,
 }
 
 impl Selection {
     pub fn is_empty(&self) -> bool {
         self.ranges.iter().all(|(_, range)| range.is_empty())
+    }
+
+    pub(crate) fn ranges(&self) -> impl Iterator<Item = (usize, Range<usize>)> + '_ {
+        self.ranges.iter().cloned()
     }
 
     /// Selected items of a staff.
@@ -81,6 +87,15 @@ impl EditorState {
             self.change_selected_notes(cmd);
             return true;
         }
+        match cmd {
+            EditorCommand::MoveUp if self.pick_next(true) => return true,
+            EditorCommand::MoveDown if self.pick_next(false) => return true,
+            EditorCommand::DeleteChordNote => {
+                self.delete_picked();
+                return true;
+            }
+            _ => {}
+        }
         let selection = self.selection.take();
         match *cmd {
             EditorCommand::Extend { to } => {
@@ -94,19 +109,21 @@ impl EditorState {
                 let (x, y) = (x as f32, y as f32);
                 let before = self.cursor;
                 let xs = item_xs(&self.score);
-                (self.cursor, self.gap) = cursor_at(&self.score, &xs, x, y, before.staff_index);
+                (self.cursor, self.on_sign) = cursor_at(&self.score, &xs, x, y, before.staff_index);
                 if extend {
+                    self.on_sign = false;
                     let anchor = selection.map_or(before, |s| s.anchor);
                     let items = &self.score.staves[self.cursor.staff_index].items;
-                    let anchor_x = xs[anchor.staff_index][anchor.item_index];
-                    let at = self.cursor.item_index;
-                    // Forward, the item pointed at is selected too.
-                    if !self.gap && at < items.len() && xs[self.cursor.staff_index][at] >= anchor_x {
-                        self.cursor.item_index = skip_marks(items, at + 1);
+                    let xs_here = &xs[self.cursor.staff_index];
+                    // The item pointed at is selected too.
+                    if let Some(at) = caret::item_at(items, xs_here, x) {
+                        let forward = xs_here[at] >= xs[anchor.staff_index][anchor.item_index];
+                        self.cursor.item_index = if forward { skip_marks(items, at + 1) } else { at };
                     }
-                    self.gap = false;
                     self.cursor.pos = before.pos;
                     self.select_from(anchor);
+                } else {
+                    self.pick_at(&xs, x);
                 }
             }
             EditorCommand::SelectArea { x1, y1, x2, y2 } => {
@@ -127,9 +144,6 @@ impl EditorState {
             {
                 self.selection = selection;
                 self.delete_selection();
-                if *cmd == EditorCommand::DeleteBefore {
-                    self.step_back();
-                }
             }
             EditorCommand::Paste => {
                 self.selection = selection;
@@ -149,15 +163,19 @@ impl EditorState {
         true
     }
 
-    /// Moves the cursor to the item at a point on the page.
-    pub(crate) fn point_at(&mut self, x: f32, y: f32) {
+    /// Moves the cursor to before the item at a point on the page.
+    pub(crate) fn point_at_item(&mut self, x: f32, y: f32) {
         let xs = item_xs(&self.score);
-        (self.cursor, self.gap) = cursor_at(&self.score, &xs, x, y, self.cursor.staff_index);
+        (self.cursor, self.on_sign) = cursor_at(&self.score, &xs, x, y, self.cursor.staff_index);
+        let staff = self.cursor.staff_index;
+        if let Some(item) = caret::item_at(&self.score.staves[staff].items, &xs[staff], x) {
+            self.cursor.item_index = item;
+        }
     }
 
-    fn select_from(&mut self, anchor: Cursor) {
+    pub(crate) fn select_from(&mut self, anchor: Cursor) {
         let ranges = ranges_between(&self.score, anchor, self.cursor);
-        self.selection = Some(Selection { anchor, ranges });
+        self.selection = Some(Selection { anchor, ranges, head: None });
     }
 
     fn select_all(&mut self) {
@@ -167,7 +185,7 @@ impl EditorState {
         let items = &self.score.staves[staff].items;
         self.cursor.item_index = items.len();
         let anchor = Cursor { item_index: skip_marks(items, ranges[staff].1.start), ..self.cursor };
-        self.selection = Some(Selection { anchor, ranges });
+        self.selection = Some(Selection { anchor, ranges, head: None });
     }
 
     /// Selects what a rectangle touches, from where the drag began to where it is now.
@@ -196,7 +214,7 @@ impl EditorState {
         let anchor = Cursor { staff_index: first, item_index: anchor, pos: self.cursor.pos };
         self.cursor.staff_index = last;
         self.cursor.item_index = cursor;
-        self.selection = Some(Selection { anchor, ranges });
+        self.selection = Some(Selection { anchor, ranges, head: None });
     }
 
     /// Returns whether there was something to copy.
@@ -469,9 +487,9 @@ fn staff_at(score: &Score, y: f32) -> usize {
     nearest.map_or(0, |(i, _)| i)
 }
 
-/// The item, line or space at a point on the page, and whether it is the empty space before that
-/// item. Among the voices of a staff, that is
-/// the one with a note there, and otherwise the one of the entry at `current`.
+/// Where a click at a point on the page puts the cursor, and whether it is on a sign there. Among
+/// the voices of a staff, that is the one with a note there, and otherwise the one of the entry at
+/// `current`.
 fn cursor_at(score: &Score, xs: &[Vec<f32>], x: f32, y: f32, current: usize) -> (Cursor, bool) {
     /// About the size of a notehead.
     const HIT: f32 = 12.0;
@@ -496,9 +514,9 @@ fn cursor_at(score: &Score, xs: &[Vec<f32>], x: f32, y: f32, current: usize) -> 
     };
     let staff_index =
         std::iter::once(own).chain(group(&score.staves, first)).find(hit).unwrap_or(own);
-    let (item_index, gap) = gaps::at_x(&score.staves[staff_index].items, &xs[staff_index], x);
+    let (item_index, on_sign) = caret::at_x(&score.staves[staff_index].items, &xs[staff_index], x);
     let pos = pos.clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
-    (Cursor { staff_index, item_index, pos }, gap)
+    (Cursor { staff_index, item_index, pos }, on_sign)
 }
 
 /// Takes the selected items out and puts the cursor where they were.
@@ -777,8 +795,7 @@ mod tests {
             grow(&mut ed, &[Extent::BarRight]);
             run(&mut ed, &[key.clone()]);
             assert_eq!(music(&ed, 0), [note(4, Whole)]);
-            // Backspace goes on where the selection was; Delete highlights what comes after it.
-            assert_eq!((ed.cursor.item_index, ed.gap), (3, key == EditorCommand::DeleteBefore));
+            assert_eq!((ed.cursor.item_index, ed.on_sign), (3, false));
         }
         let mut ed = two_bars();
         grow(&mut ed, &[Extent::Right]);
@@ -930,8 +947,10 @@ mod tests {
 
         // A click goes to the note and the line, and Shift+click selects up to it.
         run(&mut ed, &[EditorCommand::PointAt { x: second + 3, y: top + 12, extend: false }]);
-        assert_eq!(ed.cursor, Cursor { staff_index: 0, item_index: 4, pos: 2 });
+        assert_eq!(ed.cursor, Cursor { staff_index: 0, item_index: 5, pos: 2 });
         assert!(!ed.status().has_selection);
+        run(&mut ed, &[EditorCommand::PointAt { x: second - 3, y: top + 12, extend: false }]);
+        assert_eq!(ed.cursor, Cursor { staff_index: 0, item_index: 4, pos: 2 });
         run(&mut ed, &[EditorCommand::PointAt { x: third, y: top, extend: true }]);
         assert_eq!(picked(&ed, 0), Some(4..6));
         run(&mut ed, &[EditorCommand::PointAt { x: 9999, y: 9999, extend: false }]);
@@ -939,26 +958,27 @@ mod tests {
     }
 
     #[test]
-    fn a_click_finds_items_and_the_empty_space_at_the_ends_of_a_bar() {
+    fn a_click_goes_between_the_notes_or_on_a_sign() {
         let mut ed = two_bars();
         let xs = item_xs(&ed.score);
         let y = first_staff_top(&ed.score) as i32;
-        let edges = |ed: &EditorState, i: usize| item_span(ed.score.staves[0].items.get(i), xs[0][i]);
+        let reference = two_bars();
+        let edges = |i: usize| item_span(reference.score.staves[0].items.get(i), xs[0][i]);
         let mut click = |x: f32| {
             ed.apply(EditorCommand::PointAt { x: x as i32, y, extend: false });
-            (ed.cursor.item_index, ed.gap)
+            (ed.cursor.item_index, ed.on_sign)
         };
-        let reference = two_bars();
-        let edges = |i| edges(&reference, i);
-        for i in [0, 2, 3, 5, 7, 8, 9] {
-            let (left, right) = edges(i);
-            assert_eq!(click((left + right) * 0.5), (i, false));
+        for sign in [0, 2, 7] {
+            let (left, right) = edges(sign);
+            assert_eq!(click((left + right) * 0.5), (sign, true));
         }
-        assert_eq!(click((edges(2).1 + edges(3).0) * 0.5), (3, true)); // before the first note
-        assert_eq!(click((edges(6).1 + edges(7).0) * 0.5), (7, true)); // before the barline
-        assert_eq!(click((edges(7).1 + edges(8).0) * 0.5), (8, true)); // and after it
-        // Between two notes, the closer one is taken.
-        assert_eq!(click(edges(4).1 + 5.0), (4, false));
-        assert_eq!(click(edges(5).0 - 5.0), (5, false));
+        // The closer side of a note
+        for note in [3, 5, 8] {
+            assert_eq!(click(edges(note).0 + 2.0), (note, false));
+            assert_eq!(click(edges(note).1 - 2.0), (note + 1, false));
+        }
+        assert_eq!(click(edges(4).1 + 5.0), (5, false));
+        assert_eq!(click((edges(6).1 + edges(7).0) * 0.5), (7, false)); // before the barline
+        assert_eq!(click((edges(7).1 + edges(8).0) * 0.5), (8, false)); // and after it
     }
 }

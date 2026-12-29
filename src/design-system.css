@@ -706,9 +706,31 @@ body {
 }
 
 /* Placed in the coordinates of the score, at any zoom. */
+.kc-caret,
 .kc-lyric-input,
 .kc-name-input {
   zoom: var(--kc-zoom, 1);
+}
+
+/* The cursor between two notes. */
+.kc-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--kc-accent);
+  pointer-events: none;
+  animation: kc-blink 1.06s step-end infinite;
+}
+@keyframes kc-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kc-caret {
+    animation: none;
+  }
 }
 
 /* The lyrics button, and the keys shown at the bottom while typing. */

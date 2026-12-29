@@ -632,8 +632,10 @@ mod tests {
         use crate::model::StemMode::{Auto, Down};
         let mut ed = four_bars();
         go_to_bar(&mut ed, 1);
+        ed.apply(EditorCommand::MoveRight);
         let at = ed.cursor;
-        let stem = |ed: &EditorState| ed.score.staves[0].items[ed.cursor.item_index].stem_mode();
+        // The note that the cursor is after
+        let stem = |ed: &EditorState| ed.score.staves[0].items[ed.cursor.item_index - 1].stem_mode();
         let before = ed.score.clone();
         ed.apply(EditorCommand::ToggleStem);
         assert_ne!(stem(&ed), Auto);

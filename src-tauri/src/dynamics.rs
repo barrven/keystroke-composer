@@ -396,21 +396,22 @@ mod tests {
         assert_eq!(ed.cursor.item_index, first + 3);
         ed.apply(EditorCommand::MoveLeft);
         assert_eq!(ed.cursor.item_index, first + 1);
+        ed.apply(EditorCommand::MoveRight);
+        assert_eq!(ed.cursor.item_index, first + 3);
 
         // A note entered before it doesn't take the dynamic over.
         ed.apply(EditorCommand::InsertNote);
         let p = level(DynamicMarking::P);
         assert_eq!(ed.score.staves[0].items[first + 3], p);
-        ed.apply(EditorCommand::MoveRight);
-        assert_eq!(ed.cursor.item_index, first + 4);
         ed.apply(EditorCommand::DeleteAt);
         assert_eq!(ed.score.staves[0].items[first..].len(), 4);
         assert!(!ed.score.staves[0].items.contains(&p));
-        assert_eq!(ed.cursor.item_index, first + 3); // on the note after it
+        assert_eq!(ed.cursor.item_index, first + 3);
         ed.apply(EditorCommand::Undo);
+        ed.apply(EditorCommand::MoveRight);
         ed.apply(EditorCommand::DeleteBefore);
         assert!(!ed.score.staves[0].items.contains(&p));
-        assert_eq!(ed.cursor.item_index, first + 2);
+        assert_eq!(ed.cursor.item_index, first + 3);
     }
 
     #[test]
@@ -420,7 +421,6 @@ mod tests {
         ed.apply(EditorCommand::PressDynamic { key: Forte });
         ed.apply(EditorCommand::InsertNote);
         ed.apply(EditorCommand::JumpStaffStart);
-        ed.apply(EditorCommand::MoveLeft); // the empty space before it
         ed.apply(EditorCommand::InsertNote);
         assert_eq!(ed.score.staves[0].items[first + 1], level(DynamicMarking::F));
         assert!(is_played(&ed.score.staves[0].items[first]));
