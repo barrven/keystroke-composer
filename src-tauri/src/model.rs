@@ -362,6 +362,10 @@ pub struct Duration {
     pub base: DurationBase,
     pub dots: u8,       // 0, 1 (dotted), 2 (double-dotted)
     pub triplet: bool,  // 3 in the space of 2
+    /// The time signature of the bar that a whole rest stands for. Kept up to date by
+    /// `bar_rests.rs`; `None` where the written length is right.
+    #[serde(skip)]
+    pub fills_bar: Option<(u8, u8)>,
 }
 
 impl Default for Duration {
@@ -370,12 +374,22 @@ impl Default for Duration {
             base: DurationBase::Quarter,
             dots: 0,
             triplet: false,
+            fills_bar: None,
         }
     }
 }
 
 impl Duration {
+    /// Length of the bar that a whole rest stands for, given the length of a whole note.
+    pub fn bar_length(self, whole: u32) -> Option<u32> {
+        let (numerator, denominator) = self.fills_bar?;
+        Some(u32::from(numerator) * (whole / u32::from(denominator)).max(1))
+    }
+
     pub fn quarter_units(self) -> f32 {
+        if let Some((numerator, denominator)) = self.fills_bar {
+            return 4.0 * f32::from(numerator) / f32::from(denominator);
+        }
         let mut units = self.base.quarter_units();
         let dot_factor = match self.dots {
             0 => 1.0,

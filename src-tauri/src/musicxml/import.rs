@@ -9,6 +9,7 @@ use super::{
     LINE_BREAK_INSTRUCTION, REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, SPACE_INSTRUCTION,
     STEM_INSTRUCTIONS, VOICE_INSTRUCTIONS,
 };
+use crate::bar_rests::bar_rest;
 use crate::beaming::{match_beams, FileBeam};
 use crate::editor::Cursor;
 use crate::endings::EndingPasses;
@@ -18,6 +19,7 @@ use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
     MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode, Voice,
 };
+use crate::signatures::last_time;
 use crate::staff_groups;
 use crate::voices::{self, advance, barline_kinds, shared_signs, BarPlace};
 
@@ -306,6 +308,8 @@ struct Timed<'a> {
     ticks: i64,
     /// A rest that isn't printed.
     space: bool,
+    /// A rest that stands for the whole bar.
+    whole_bar: bool,
     /// More than one when the written length had to be split into tied pieces.
     durations: Vec<Duration>,
     notes: Vec<RawNote>,
@@ -1104,6 +1108,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 beam,
                 fermata,
                 space: self.has_instruction(node, SPACE_INSTRUCTION),
+                whole_bar: is_bar_rest(node),
             }),
         });
         *position += ticks;
@@ -1144,7 +1149,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
 
     /// Written length of a note or rest. Never empty.
     fn read_durations(&mut self, node: Node, ticks: i64) -> Vec<Duration> {
-        let whole_bar = child(node, "rest").is_some_and(|r| r.attribute("measure") == Some("yes"));
+        let whole_bar = is_bar_rest(node);
         let kind = child(node, "type").map(text_of).unwrap_or_default();
         let base = match kind.trim() {
             "whole" => Some(DurationBase::Whole),
@@ -1175,6 +1180,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 base,
                 dots: dots as u8,
                 triplet,
+                fills_bar: None,
             }];
         }
 
@@ -1185,9 +1191,6 @@ impl<'a, 'l> PartReader<'a, 'l> {
             }
             "breve" | "long" | "maxima" => self.lost.add("notes longer than a whole (now tied)"),
             _ if dots > 2 => self.lost.add("triple dots (now tied)"),
-            _ if whole_bar && (pieces.len() != 1 || pieces[0].base != DurationBase::Whole) => {
-                self.lost.add("full-bar rests (now ordinary rests)")
-            }
             _ => {}
         }
         if pieces.is_empty() {
@@ -1195,6 +1198,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 base: DurationBase::SixtyFourth,
                 dots: 0,
                 triplet: false,
+                fills_bar: None,
             }];
         }
         pieces
@@ -1377,7 +1381,18 @@ impl<'a, 'l> PartReader<'a, 'l> {
                         push_rests(&mut items, event.onset - position);
                         position = position.max(event.onset) + timed.ticks;
                         let first = items.len();
-                        push_timed(&mut items, timed, clef, &mut state);
+                        let bar_rest = bar_rest(last_time(&items).unwrap_or((4, 4)));
+                        if timed.whole_bar && (length_of(bar_rest) - timed.ticks).abs() < 2 {
+                            let rest = if timed.space { StaffItem::Space } else { StaffItem::Rest };
+                            items.push(rest(bar_rest));
+                            state.finish_event(false);
+                        } else {
+                            // A bar of another length, such as a pickup, is spelled out.
+                            if timed.whole_bar {
+                                self.lost.add("rests for whole bars of unusual length (now ordinary rests)");
+                            }
+                            push_timed(&mut items, timed, clef, &mut state);
+                        }
                         if !timed.notes.is_empty() {
                             slurs.note(first, timed);
                             if timed.durations.len() == 1 {
@@ -1599,6 +1614,14 @@ impl Slurs {
     }
 }
 
+fn is_bar_rest(note: Node) -> bool {
+    child(note, "rest").is_some_and(|r| r.attribute("measure") == Some("yes"))
+}
+
+fn length_of(duration: Duration) -> i64 {
+    (duration.quarter_units() * TICKS_PER_QUARTER as f32).round() as i64
+}
+
 /// Splits a length into written durations: a single one if any fits exactly, otherwise a run of
 /// undotted ones, longest first. Anything too short to write is dropped.
 fn decompose(ticks: i64) -> Vec<Duration> {
@@ -1606,14 +1629,13 @@ fn decompose(ticks: i64) -> Vec<Duration> {
         base,
         dots,
         triplet,
+        fills_bar: None,
     };
-    let length = |d: Duration| (d.quarter_units() * TICKS_PER_QUARTER as f32).round() as i64;
-
     // Dotted triplets are left out: a dotted triplet quarter is just a quarter.
     let single = [(0, false), (1, false), (2, false), (0, true)]
         .into_iter()
         .flat_map(|(dots, triplet)| DURATION_BASES.map(|base| duration(base, dots, triplet)))
-        .find(|d| (length(*d) - ticks).abs() < 2);
+        .find(|d| (length_of(*d) - ticks).abs() < 2);
     if let Some(single) = single {
         return vec![single];
     }
@@ -1623,10 +1645,10 @@ fn decompose(ticks: i64) -> Vec<Duration> {
         let fitting = DURATION_BASES
             .map(|base| duration(base, 0, false))
             .into_iter()
-            .find(|d| length(*d) <= rest + 1);
+            .find(|d| length_of(*d) <= rest + 1);
         let Some(piece) = fitting else { break };
         pieces.push(piece);
-        rest -= length(piece);
+        rest -= length_of(piece);
     }
     pieces
 }

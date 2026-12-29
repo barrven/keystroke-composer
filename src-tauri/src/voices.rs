@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use crate::bar_rests;
 use crate::beaming::{item_ticks, Meter};
 use crate::editor::Cursor;
 use crate::hairpins::is_hairpin_mark;
@@ -46,17 +47,25 @@ pub fn is_shared_sign(item: &StaffItem) -> bool {
 }
 
 /// Gives the other voices of each staff the name, instrument, transposition, clefs, signatures
-/// and kinds of barlines of its first one. Notes keep their pitch, and the cursor its item.
+/// and kinds of barlines of its first one. Notes keep their pitch, and the cursor its item. Whole
+/// rests get the length of the bars they fill.
 pub fn sync(score: &mut Score, cursor: &mut Cursor) {
     for range in groups(&score.staves) {
         let (first, others) = score.staves[range.clone()].split_at_mut(1);
+        bar_rests::update(&mut first[0].items);
         for (index, voice) in (range.start + 1..).zip(others) {
             voice.name.clone_from(&first[0].name);
             voice.instrument.clone_from(&first[0].instrument);
             voice.transposition = first[0].transposition;
             voice.joined = StaffJoin::Apart;
-            let at = (cursor.staff_index == index).then_some(&mut cursor.item_index);
-            sync_signs(&first[0].items, &mut voice.items, at);
+            // Signs go by time, which changes when a new time signature makes a rest fill its bar.
+            for _ in 0..3 {
+                let at = (cursor.staff_index == index).then_some(&mut cursor.item_index);
+                sync_signs(&first[0].items, &mut voice.items, at);
+                if !bar_rests::update(&mut voice.items) {
+                    break;
+                }
+            }
         }
     }
 }
@@ -265,7 +274,14 @@ pub(crate) fn close_full_bar(score: &mut Score, cursor: &mut Cursor) {
     let (numerator, denominator) = last_time(items).unwrap_or((4, 4));
     let mut barlines =
         score.staves[first].items.iter().filter(|i| matches!(i, StaffItem::Barline(_)));
-    if place.tick == Meter::new(numerator, denominator).measure {
+    // In a bar longer than a whole note, more may still follow a whole rest.
+    let whole = Meter::new(4, 4).measure;
+    let measure = Meter::new(numerator, denominator).measure;
+    let bar = items.rsplit(|i| matches!(i, StaffItem::Barline(_))).next().unwrap_or(&[]);
+    let stretched = |i: &StaffItem| {
+        matches!(i, StaffItem::Rest(d) | StaffItem::Space(d) if d.fills_bar.is_some()) && measure > whole
+    };
+    if place.tick == measure && !bar.iter().any(stretched) {
         if let Some(barline) = barlines.nth(place.bar).cloned() {
             score.staves[cursor.staff_index].items.push(barline);
             sync(score, cursor); // signatures at the start of the new bar

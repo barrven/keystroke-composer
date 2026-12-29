@@ -248,7 +248,6 @@ impl Writer {
                 (i, if timed_above.contains(&end) { 0 } else { sixteenths })
             })
             .collect();
-        let split_rests = lone_whole_rests(&staff.items);
         // The closing barline is a property of the staff.
         let end = match closing_barline(&staff.items) {
             Some(BarlineType::RepeatStart) | None => staff.items.len(),
@@ -279,20 +278,10 @@ impl Writer {
             let Some(item) = staff.items[..end].get(i) else {
                 break;
             };
-            if split_rests.contains(&i) {
-                let half = Duration { base: DurationBase::Half, ..Default::default() };
-                self.item(&StaffItem::Rest(half), &contexts[i]);
-            }
             if let Some(&sixteenths) = pauses.get(&i) {
                 self.fermata(sixteenths);
             }
-            match item {
-                StaffItem::Rest(_) | StaffItem::Space(_) if split_rests.contains(&i) => {
-                    let half = Duration { base: DurationBase::Half, ..Default::default() };
-                    self.item(&StaffItem::Rest(half), &contexts[i]);
-                }
-                _ => self.item(item, &contexts[i]),
-            }
+            self.item(item, &contexts[i]);
         }
     }
 
@@ -648,35 +637,6 @@ fn verse_text(items: &[StaffItem], verse: u8) -> String {
     text.trim_start().to_string()
 }
 
-/// Whole rests that are alone in a bar of another length. NoteWorthy would stretch them to it.
-fn lone_whole_rests(items: &[StaffItem]) -> HashSet<usize> {
-    let whole = Duration { base: DurationBase::Whole, ..Default::default() };
-    let mut found = HashSet::new();
-    let mut bar_ticks = duration_ticks(whole);
-    let mut timed: Vec<usize> = Vec::new();
-    for i in 0..=items.len() {
-        match items.get(i) {
-            Some(StaffItem::TimeSignature { numerator, denominator }) => {
-                bar_ticks = duration_ticks(whole) * u64::from(*numerator)
-                    / u64::from((*denominator).max(1));
-            }
-            Some(StaffItem::Barline(_)) | None => {
-                if let [only] = timed[..] {
-                    if matches!(items[only], StaffItem::Rest(d) | StaffItem::Space(d) if d == whole)
-                        && bar_ticks != duration_ticks(whole) {
-                        found.insert(only);
-                    }
-                }
-                timed.clear();
-            }
-            Some(StaffItem::Rest(_) | StaffItem::Space(_)) => timed.push(i),
-            Some(item) if !item.notes().is_empty() && !item.is_grace() => timed.push(i),
-            _ => {}
-        }
-    }
-    found
-}
-
 fn is_timed(item: &StaffItem) -> bool {
     matches!(item, StaffItem::Rest(_) | StaffItem::Space(_)) || !item.notes().is_empty()
 }
@@ -752,7 +712,7 @@ mod tests {
     fn reopen(score: &Score) -> Score {
         let export = export_nwctxt(score);
         let import = import_nwc(export.text.as_bytes()).unwrap();
-        let problems = ["could not be read", "no note to go under", "two rhythms", "whole-bar"];
+        let problems = ["could not be read", "no note to go under", "two rhythms"];
         for loss in &import.unsupported {
             assert!(!problems.iter().any(|p| loss.contains(p)), "{loss}\n{}", export.text);
         }
@@ -869,17 +829,6 @@ mod tests {
                 }
                 staff.items = plain(&staff.items);
                 staff.items = keep_fermatas_on_notes(&staff.items);
-                let split = lone_whole_rests(&staff.items);
-                let half = Duration { base: DurationBase::Half, ..Default::default() };
-                let items = std::mem::take(&mut staff.items);
-                for (i, item) in items.into_iter().enumerate() {
-                    if split.contains(&i) {
-                        let rest = if matches!(item, StaffItem::Space(_)) { StaffItem::Space } else { StaffItem::Rest };
-                        staff.items.extend([rest(half), rest(half)]);
-                    } else {
-                        staff.items.push(item);
-                    }
-                }
             }
             crate::voices::sync(&mut score, &mut Default::default());
             // Where the app itself puts them. Anywhere else, these staves have no beat in common.

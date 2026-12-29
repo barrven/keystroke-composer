@@ -461,11 +461,14 @@ impl PartWriter<'_> {
                 if matches!(item, StaffItem::Space(_)) {
                     x.app_instruction(SPACE_INSTRUCTION);
                 }
-                x.empty("rest");
+                let fills_bar = duration.fills_bar.is_some();
+                x.empty(if fills_bar { "rest measure=\"yes\"" } else { "rest" });
                 x.leaf("duration", &divisions(*duration).to_string());
                 self.position += divisions(*duration);
                 x.leaf("voice", &self.number.to_string());
-                write_note_type(x, *duration, None, None);
+                if !fills_bar {
+                    write_note_type(x, *duration, None, None);
+                }
                 write_notations(x, marks, None);
                 x.close("note");
                 self.accidentals.finish_event(false);
@@ -860,6 +863,9 @@ fn write_flow(x: &mut Xml, mark: FlowMark) {
 }
 
 fn divisions(duration: Duration) -> u32 {
+    if let Some(bar) = duration.bar_length(4 * DIVISIONS) {
+        return bar;
+    }
     let base = match duration.base {
         DurationBase::Whole => 4 * DIVISIONS,
         DurationBase::Half => 2 * DIVISIONS,

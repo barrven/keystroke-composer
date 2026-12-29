@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::bar_rests;
 use crate::beaming::{item_ticks, match_beams, stem_directions, FileBeam};
 use crate::editor::Cursor;
 use crate::endings::EndingPasses;
@@ -37,7 +38,6 @@ enum Loss {
     MixedKey,
     RepeatCounts,
     BarlineStyles,
-    FullBarRests,
     FermataLengths,
     Breaths,
     Articulations,
@@ -76,7 +76,6 @@ impl Loss {
             Loss::MixedKey => "non-standard key signatures",
             Loss::RepeatCounts => "sections repeated more than twice",
             Loss::BarlineStyles => "special barlines, now single or double",
-            Loss::FullBarRests => "whole-bar rests, now written at their exact length",
             Loss::FermataLengths => "fermatas with a set length, now held by the length of their note",
             Loss::Breaths => "breath marks",
             Loss::Articulations => "articulations other than staccato, accent and tenuto",
@@ -375,8 +374,6 @@ struct StaffBuilder {
     /// A fermata for the next note, rest or barline, with its length in 16th notes if it has one.
     fermata: Option<Option<u64>>,
     /// Bar length in 32nd notes, once a time signature is known.
-    bar_length: Option<u32>,
-    bar_start: usize,
     /// Syllables still to be given out, by verse.
     lyrics: Vec<VecDeque<Option<Lyric>>>,
     underscore_is_space: bool,
@@ -408,8 +405,6 @@ impl StaffBuilder {
             octaves_used: Vec::new(),
             hairpin: None,
             fermata: None,
-            bar_length: None,
-            bar_start: 0,
             lyrics: Vec::new(),
             underscore_is_space: true,
             lyrics_above: false,
@@ -566,7 +561,6 @@ impl StaffBuilder {
         if numerator == 0 || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32) {
             return None;
         }
-        self.bar_length = Some(u32::from(numerator) * 32 / u32::from(denominator));
         self.push(StaffItem::TimeSignature {
             numerator,
             denominator,
@@ -575,7 +569,6 @@ impl StaffBuilder {
     }
 
     fn bar(&mut self, record: &Record, losses: &mut Losses) -> Option<()> {
-        self.fill_full_bar_rest(losses);
         let style = record.get("Style").unwrap_or("Single");
         let (barline, exact) = match style {
             "Single" => (BarlineType::Single, true),
@@ -594,64 +587,7 @@ impl StaffBuilder {
         if record.get("SysBreak") == Some("Y") {
             self.breaks.insert(self.place().0);
         }
-        self.bar_start = self.staff.items.len();
         Some(())
-    }
-
-    /// NoteWorthy uses a whole rest for a silent bar of any length. The score model has no such
-    /// meaning, so spell the rest out; otherwise this staff would drift from the others.
-    fn fill_full_bar_rest(&mut self, losses: &mut Losses) {
-        const WHOLE: u32 = 32;
-        const SPELLINGS: [(u32, DurationBase, u8); 11] = [
-            (48, DurationBase::Whole, 1),
-            (32, DurationBase::Whole, 0),
-            (24, DurationBase::Half, 1),
-            (16, DurationBase::Half, 0),
-            (12, DurationBase::Quarter, 1),
-            (8, DurationBase::Quarter, 0),
-            (6, DurationBase::Eighth, 1),
-            (4, DurationBase::Eighth, 0),
-            (3, DurationBase::Sixteenth, 1),
-            (2, DurationBase::Sixteenth, 0),
-            (1, DurationBase::ThirtySecond, 0),
-        ];
-        let Some(mut left) = self.bar_length.filter(|&length| length != WHOLE) else {
-            return;
-        };
-        let bar = &self.staff.items[self.bar_start..];
-        let mut timed = (0..bar.len()).filter(|&i| is_timed(&bar[i]) && !bar[i].is_grace());
-        let (Some(index), None) = (timed.next(), timed.next()) else {
-            return;
-        };
-        let whole = Duration {
-            base: DurationBase::Whole,
-            dots: 0,
-            triplet: false,
-        };
-        let rest = match bar[index] {
-            StaffItem::Rest(duration) if duration == whole => StaffItem::Rest,
-            StaffItem::Space(duration) if duration == whole => StaffItem::Space,
-            _ => return,
-        };
-        let mut rests = Vec::new();
-        while left > 0 {
-            // A dotted whole rest only when it fills the bar, so 8/4 becomes two whole rests.
-            let fits = |&&(length, _, _): &&(u32, DurationBase, u8)| {
-                length == left || (length < left && length != 48)
-            };
-            let Some(&(length, base, dots)) = SPELLINGS.iter().find(fits) else {
-                break;
-            };
-            rests.push(rest(Duration {
-                base,
-                dots,
-                triplet: false,
-            }));
-            left -= length;
-        }
-        let at = self.bar_start + index;
-        self.staff.items.splice(at..=at, rests);
-        losses.add(Loss::FullBarRests);
     }
 
     /// The bar and time of whatever comes next.
@@ -960,7 +896,7 @@ impl StaffBuilder {
         for _ in self.lyrics.iter().flatten().flatten() {
             losses.add(Loss::Lyrics);
         }
-        self.fill_full_bar_rest(losses);
+        bar_rests::update(&mut self.staff.items);
         if self.has_beams {
             self.staff.items = match_beams(std::mem::take(&mut self.staff.items), &self.beams);
         }
@@ -1054,6 +990,7 @@ fn parse_duration(record: &Record, key: &str) -> Option<Duration> {
         base,
         dots,
         triplet: record.has(key, "Triplet"),
+        fills_bar: None,
     })
 }
 

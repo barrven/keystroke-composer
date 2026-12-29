@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::bar_rests;
 use crate::model::Score;
 
 pub const KSC_FORMAT_VERSION: u32 = 1;
@@ -29,7 +30,11 @@ pub fn deserialize_ksc(raw: &str) -> Result<Score, String> {
             env.format_version, KSC_FORMAT_VERSION
         ));
     }
-    Ok(env.score)
+    let mut score = env.score;
+    for staff in &mut score.staves {
+        bar_rests::update(&mut staff.items);
+    }
+    Ok(score)
 }
 
 #[cfg(test)]
