@@ -225,7 +225,7 @@ keystroke-composer/
 | `Esc` | Stop playback, end the selection, close the import notice |
 | `Ctrl+,` | Settings, such as the color theme, the music font and hiding the wavy warning on bars with the wrong number of beats |
 | `Alt+F` / `Alt+E` / `Alt+V` / `Alt+I` / `Alt+H` | File / Edit / View / Insert / Help menu. **Insert** lists what you can add, with its key |
-| `F1` | List of keyboard shortcuts |
+| `F1` | List of keyboard shortcuts, with a search by name or key (`Ctrl+F`). `Esc` clears the search, then closes the list |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |

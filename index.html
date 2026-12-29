@@ -753,9 +753,13 @@
     <!-- Help dialogs, run by src/help.ts -->
     <dialog id="dialog-shortcuts" class="kc-panel kc-dialog kc-help" aria-labelledby="shortcuts-title">
       <form method="dialog">
-        <h2 id="shortcuts-title">Keyboard Shortcuts</h2>
-        <div id="shortcut-scroll" class="kc-shortcut-scroll" tabindex="0" role="group" aria-labelledby="shortcuts-title" autofocus>
+        <div class="kc-shortcut-head">
+          <h2 id="shortcuts-title">Keyboard Shortcuts</h2>
+          <input id="shortcut-search" class="kc-input" type="search" placeholder="Search by name or key" aria-label="Search shortcuts by name or key" autocomplete="off" spellcheck="false" autofocus />
+        </div>
+        <div id="shortcut-scroll" class="kc-shortcut-scroll" tabindex="0" role="group" aria-labelledby="shortcuts-title">
           <div id="shortcut-list" class="kc-shortcut-list"></div>
+          <p id="shortcut-none" class="kc-hint" role="status"></p>
         </div>
         <div class="kc-panel-row kc-dialog-buttons">
           <button class="kc-btn" type="submit">Close</button>
