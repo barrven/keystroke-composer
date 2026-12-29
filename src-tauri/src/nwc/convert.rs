@@ -7,9 +7,10 @@ use crate::jumps::remove_known;
 use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
-    Staff, StaffItem, Voice,
+    Staff, StaffItem, StaffJoin, Voice,
 };
 use crate::playback::length;
+use crate::staff_groups;
 use crate::voices;
 
 use super::records::Record;
@@ -44,6 +45,7 @@ enum Loss {
     HiddenStaves,
     LayeredStaves,
     LayeredInstruments,
+    MixedGroups,
     HiddenText,
     HiddenItems,
     Noteheads,
@@ -80,6 +82,7 @@ impl Loss {
             Loss::MutedStaves => "muted staves, no longer muted",
             Loss::MutedNotes => "muted notes, no longer muted",
             Loss::HiddenStaves => "hidden staves, now visible",
+            Loss::MixedGroups => "different ways of joining staves within one group",
             Loss::LayeredStaves => "layered staves that can't share one here, now separate",
             Loss::LayeredInstruments => "layered staves with another instrument, now the first one's",
             Loss::HiddenText => "hidden text",
@@ -189,6 +192,8 @@ pub fn to_score(records: &[Record]) -> Result<NwcImport, String> {
 struct LayeredStaff {
     staff: Staff,
     with_next: bool,
+    /// Brace or bracket that goes on to the next staff.
+    joined_to_next: StaffJoin,
     /// How many more of its stems are forced up than down.
     stems_up: i32,
 }
@@ -230,7 +235,10 @@ fn join_layers(staves: Vec<LayeredStaff>, losses: &mut Losses) -> Vec<Staff> {
     }
 
     let mut joined = Vec::new();
+    let mut joins = vec![StaffJoin::Apart];
     for mut group in groups {
+        let to_next = group.iter().map(|s| s.joined_to_next).find(|j| *j != StaffJoin::Apart);
+        joins.push(to_next.unwrap_or_default());
         let first = Staff { items: Vec::new(), ..group[0].staff.clone() };
         for layer in &group[1..] {
             let sound = |s: &Staff| (s.instrument.bank, s.instrument.program);
@@ -255,6 +263,9 @@ fn join_layers(staves: Vec<LayeredStaff>, losses: &mut Losses) -> Vec<Staff> {
             joined.push(Staff { voice, items: layer.staff.items, ..first.clone() });
         }
     }
+    joins.pop(); // there is nothing below the last staff
+    losses.add_if(staff_groups::even_out(&mut joins), Loss::MixedGroups);
+    staff_groups::set_joins(&mut joined, &joins);
     joined
 }
 
@@ -288,6 +299,7 @@ enum Hairpin {
 struct StaffBuilder {
     staff: Staff,
     with_next: bool,
+    joined_to_next: StaffJoin,
     stems_up: i32,
     ending_bar: Option<BarlineType>,
     /// Octave shift (-1, 0, 1) of the current clef and of every clef that had notes under it.
@@ -315,9 +327,11 @@ impl StaffBuilder {
                 instrument: Default::default(),
                 transposition: 0,
                 voice: Voice::Top,
+                joined: StaffJoin::Apart,
                 items: Vec::new(),
             },
             with_next: false,
+            joined_to_next: StaffJoin::Apart,
             stems_up: 0,
             ending_bar: Some(BarlineType::Final),
             octave: 0,
@@ -409,6 +423,13 @@ impl StaffBuilder {
         losses.add_if(record.get("Visible") == Some("N"), Loss::HiddenStaves);
         self.with_next |=
             record.get("Layer") == Some("Y") || record.has("WithNextStaff", "Layer");
+        let with_next = |flag| record.has("WithNextStaff", flag);
+        if with_next("Brace") {
+            self.joined_to_next = StaffJoin::Brace;
+        } else if with_next("Bracket") {
+            let through = with_next("ConnectBars");
+            self.joined_to_next = if through { StaffJoin::Bracket } else { StaffJoin::Choir };
+        }
         let lines = record.number::<u8>("Lines").unwrap_or(5);
         losses.add_if(lines != 5, Loss::StaffLines);
     }
@@ -867,7 +888,12 @@ impl StaffBuilder {
         if first_clef.is_none() || first_note < first_clef && first_note.is_some() {
             self.staff.items.insert(0, StaffItem::Clef(ClefType::Treble));
         }
-        LayeredStaff { staff: self.staff, with_next: self.with_next, stems_up: self.stems_up }
+        LayeredStaff {
+            staff: self.staff,
+            with_next: self.with_next,
+            joined_to_next: self.joined_to_next,
+            stems_up: self.stems_up,
+        }
     }
 }
 

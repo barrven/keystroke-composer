@@ -13,12 +13,13 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{beamed_items, item_ticks};
 use crate::fermatas::fermata_on;
 use crate::hairpins::is_played;
-use crate::layout::{draw_system, DrawPrimitive, SystemSlice, STAFF_LINE_SPACING};
+use crate::layout::{draw_system, DrawPrimitive, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
-use crate::model::{BarlineType, Score, Staff, StaffItem};
-use crate::parts::{extract, list_parts};
+use crate::model::{BarlineType, Score, Staff, StaffItem, StaffJoin};
+use crate::parts::{extract, list_parts, part_name};
 use crate::spacing::system_item_xs;
-use crate::voices::shares_staff;
+use crate::staff_groups;
+use crate::voices::{self, shares_staff};
 
 /// Staff heights that can be asked for, in millimeters.
 const STAFF_HEIGHTS: RangeInclusive<f32> = 3.0..=15.0;
@@ -374,6 +375,7 @@ fn with_items(staff: &Staff, items: Vec<StaffItem>) -> Staff {
         instrument: staff.instrument.clone(),
         transposition: staff.transposition,
         voice: staff.voice,
+        joined: staff.joined,
         items,
     }
 }
@@ -593,13 +595,37 @@ fn barline_right(kind: BarlineType) -> f32 {
     }
 }
 
+/// The names to write before the first line, and the middle of the staff or staves that each is
+/// for. Staves of one instrument that are joined have their name between them.
+fn staff_labels(staves: &[Staff]) -> Vec<(&str, f32)> {
+    let tops = StaffRows::new(staves).tops;
+    let rows: Vec<usize> = voices::groups(staves).iter().map(|voices| voices.start).collect();
+    let middle = |row: usize| tops[rows[row]] + 2.0 * STAFF_LINE_SPACING;
+    let mut labels = Vec::new();
+    for group in staff_groups::groups(&staff_groups::joins(staves)) {
+        let name = |row: usize| staves[rows[row]].name.trim();
+        let first = part_name(name(group.start));
+        if group.len() > 1 && group.clone().all(|row| part_name(name(row)) == first) {
+            labels.push((first, (middle(group.start) + middle(group.end - 1)) * 0.5));
+        } else {
+            labels.extend(group.map(|row| (name(row), middle(row))));
+        }
+    }
+    labels.retain(|(name, _)| !name.is_empty());
+    labels
+}
+
+/// Distance from the staff lines to the staff names.
+fn name_gap(staves: &[Staff]) -> f32 {
+    let joined = staves.iter().any(|s| s.joined != StaffJoin::Apart);
+    if joined { 8.0 + GROUP_SIGN_ROOM } else { 14.0 }
+}
+
 /// Staff names, right-aligned before the first line, and the room they take.
 fn name_indent(staves: &[Staff], width: f32) -> f32 {
-    let widest = staves
-        .iter()
-        .map(|s| text_width(s.name.trim(), STAFF_NAME_SIZE))
-        .fold(0.0, f32::max);
-    if widest == 0.0 { 0.0 } else { (widest + 14.0).min(width * 0.25) }
+    let labels = staff_labels(staves);
+    let widest = labels.iter().map(|(name, _)| text_width(name, STAFF_NAME_SIZE)).fold(0.0, f32::max);
+    if widest == 0.0 { 0.0 } else { (widest + name_gap(staves)).min(width * 0.25) }
 }
 
 /// Breaks the score into lines of `width` layout units, choosing the breaks that need the least
@@ -777,17 +803,10 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
 }
 
 fn draw_staff_names(out: &mut Vec<DrawPrimitive>, staves: &[Staff], indent: f32) {
-    let rows = StaffRows::new(staves);
-    for (i, (staff, top)) in staves.iter().zip(rows.tops).enumerate() {
-        if shares_staff(staves, i) {
-            continue;
-        }
-        let name = staff.name.trim();
-        if !name.is_empty() {
-            let size = fitting_size(name, STAFF_NAME_SIZE, indent - 14.0);
-            let y = top + 2.0 * STAFF_LINE_SPACING + size * 0.33;
-            out.push(text(-14.0, y, name, size, "serif", "right"));
-        }
+    let gap = name_gap(staves);
+    for (name, middle) in staff_labels(staves) {
+        let size = fitting_size(name, STAFF_NAME_SIZE, indent - gap);
+        out.push(text(-gap, middle + size * 0.33, name, size, "serif", "right"));
     }
 }
 
@@ -817,6 +836,7 @@ fn ink_extent(primitives: &[DrawPrimitive]) -> (f32, f32) {
                 (y_start.min(*y_end), y_start.max(*y_end))
             }
             DrawPrimitive::Beam { y1, y2, .. } => (y1.min(*y2), y1.max(*y2)),
+            DrawPrimitive::Brace { top, bottom, .. } => (*top, *bottom),
         })
         .fold((0.0, 4.0 * STAFF_LINE_SPACING), |(top, bottom), (a, b)| {
             (f32::min(top, a), f32::max(bottom, b))
@@ -844,6 +864,38 @@ mod tests {
             },
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn joined_staves_share_a_sign_a_name_and_their_barlines() {
+        let mut score = piano(2);
+        let first_line = |score: &Score| layout_systems(score, 700.0).remove(0).primitives;
+        let gap = |p: &DrawPrimitive| {
+            // Vertical lines that begin where the upper staff ends
+            matches!(p, DrawPrimitive::Line { x1, x2, y1, .. }
+                if x1 == x2 && *x1 > 0.0 && *y1 == 4.0 * STAFF_LINE_SPACING)
+        };
+        let names = |line: &[DrawPrimitive]| {
+            let names = line.iter().filter(|p| matches!(p, DrawPrimitive::Text { font, .. } if font == "serif"));
+            names.count()
+        };
+        score.staves[0].name = "Piano".into();
+        score.staves[1].name = "Piano".into();
+        let apart = first_line(&score);
+        assert_eq!((names(&apart), apart.iter().filter(|p| gap(p)).count()), (2, 0));
+
+        score.staves[1].joined = StaffJoin::Brace;
+        let line = first_line(&score);
+        let braces = line.iter().filter(|p| matches!(p, DrawPrimitive::Brace { .. })).count();
+        assert_eq!((names(&line), braces), (1, 1));
+        let shared = line.iter().filter(|p| gap(p)).count();
+        assert!(shared >= 2, "{shared}");
+
+        score.staves[1].joined = StaffJoin::Choir;
+        let line = first_line(&score);
+        assert_eq!((names(&line), line.iter().filter(|p| gap(p)).count()), (1, 0));
+        score.staves[1].name = "Organ".into();
+        assert_eq!(names(&first_line(&score)), 2);
     }
 
     /// `bars` bars of quarters over whole notes, in E flat.

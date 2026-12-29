@@ -378,6 +378,22 @@ function drawPrimitive(
       }
       break;
     }
+    case "Brace": {
+      const { x, top, bottom, width: w } = p;
+      const mid = (top + bottom) / 2;
+      const h = bottom - top;
+      const tip = x - w;
+      ctx.beginPath();
+      ctx.fillStyle = resolveColor(p.color, palette);
+      ctx.moveTo(x, top);
+      ctx.bezierCurveTo(tip - w * 0.9, top + h * 0.2, x + w * 0.6, mid - h * 0.135, tip, mid);
+      ctx.bezierCurveTo(x + w * 0.6, mid + h * 0.135, tip - w * 0.9, bottom - h * 0.2, x, bottom);
+      ctx.bezierCurveTo(tip - w * 0.4, bottom - h * 0.2, x + w * 1.0, mid + h * 0.135, tip, mid);
+      ctx.bezierCurveTo(x + w * 1.0, mid - h * 0.135, tip - w * 0.4, top + h * 0.2, x, top);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
     case "Beam": {
       const space = staffSpace * p.scale;
       const halfStem = stemWidth(metrics, space) * 0.5;

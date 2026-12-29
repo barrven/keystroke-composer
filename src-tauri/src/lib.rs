@@ -29,6 +29,7 @@ pub mod signatures;
 pub mod slurs;
 pub mod soundfont;
 pub mod spacing;
+pub mod staff_groups;
 pub mod voices;
 
 use std::sync::{Arc, Mutex};
@@ -241,20 +242,15 @@ fn get_instruments() -> Vec<InstrumentFamily> {
     gm::instrument_families()
 }
 
-/// Title, composer and staves, for the score setup panel.
+/// Title, composer and staves, for the score setup window.
 #[tauri::command]
 fn get_score_setup(state: State<'_, AppState>) -> Result<ScoreSetup, String> {
     let editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    Ok(ScoreSetup::of(&editor.score, &editor.cursor))
-}
-
-/// Instrument, mute and solo of every staff.
-#[tauri::command]
-fn get_mixer(state: State<'_, AppState>) -> Result<Vec<MixerStaff>, String> {
-    update_mixer(&state, |_| {})
+    let mixer = state.mixer.lock().map_err(|_| "Mixer state mutex poisoned")?;
+    Ok(ScoreSetup::of(&editor.score, &editor.cursor, editor.staff_ids(), &mixer))
 }
 
 /// `staff_index` counts from the top; the staff with the cursor when left out.
@@ -402,7 +398,6 @@ pub fn run() {
             stop_playback,
             playback_position,
             get_instruments,
-            get_mixer,
             get_score_setup,
             toggle_mute,
             toggle_solo

@@ -130,6 +130,15 @@ impl Rng {
         crate::voices::sync(score, &mut Default::default());
     }
 
+    fn join_staves(&mut self, score: &mut Score) {
+        let mut joins = crate::staff_groups::joins(&score.staves);
+        for join in &mut joins {
+            *join = self.pick(&[StaffJoin::Apart, StaffJoin::Brace, StaffJoin::Bracket, StaffJoin::Choir]);
+        }
+        crate::staff_groups::even_out(&mut joins);
+        crate::staff_groups::set_joins(&mut score.staves, &joins);
+    }
+
     pub(crate) fn score(&mut self) -> Score {
         let mut score = Score::new_starter();
         score.metadata.title = self.pick(&["", "Étude <1> & \"2\"", "  spaced  "]).to_string();
@@ -164,6 +173,7 @@ impl Rng {
         if self.chance(50) {
             self.add_voices(&mut score);
         }
+        self.join_staves(&mut score);
         score
     }
 }
@@ -567,4 +577,40 @@ fn more_than_three_voices_need_another_staff() {
     assert_eq!(notes(&staves[1])[0].pos, 6);
     assert_eq!(staves[3].name, "Flute (voice 4)");
     assert_eq!(import.unsupported.len(), 1);
+}
+
+#[test]
+fn groups_of_parts_are_joined() {
+    let part = |n: usize, staves: usize| {
+        format!(
+            "<part id=\"P{n}\"><measure number=\"1\"><attributes><divisions>1</divisions>\
+             <staves>{staves}</staves></attributes><note><rest/><duration>4</duration></note>\
+             </measure></part>"
+        )
+    };
+    let info = |n: usize| format!("<score-part id=\"P{n}\"><part-name>{n}</part-name></score-part>");
+    let start = |n: usize, inner: &str| format!("<part-group type=\"start\" number=\"{n}\">{inner}</part-group>");
+    let stop = |n: usize| format!("<part-group type=\"stop\" number=\"{n}\"/>");
+    let bracket = "<group-symbol>bracket</group-symbol><group-barline>yes</group-barline>";
+    let brace = "<group-symbol>brace</group-symbol><group-barline>yes</group-barline>";
+    let file = [
+        "<score-partwise><part-list>".to_string(),
+        info(1),
+        // Strings, with a brace around two of them
+        start(1, bracket), start(2, brace), info(2), info(3), stop(2), info(4), stop(1),
+        // Voices
+        start(1, "<group-symbol>bracket</group-symbol>"), info(5), info(6), stop(1),
+        info(7),
+        "</part-list>".to_string(),
+        (1..7).map(|n| part(n, 1)).collect(),
+        part(7, 2), // a piano
+        "</score-partwise>".to_string(),
+    ];
+    let import = import_musicxml(file.concat().as_bytes()).unwrap();
+    use StaffJoin::*;
+    let joins = [Apart, Apart, Bracket, Bracket, Apart, Choir, Apart, Brace];
+    assert_eq!(crate::staff_groups::joins(&import.score.staves), joins);
+    assert_eq!(import.unsupported, ["staff groups within other groups"]);
+    let back = reopen(&import.score);
+    assert_eq!(crate::staff_groups::joins(&back.score.staves), joins);
 }

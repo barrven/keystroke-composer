@@ -13,7 +13,7 @@ use crate::editor::Cursor;
 use crate::hairpins::is_hairpin_mark;
 use crate::jumps::adopt;
 use crate::model::{
-    Accidental, BarlineType, ClefType, DurationBase, NoteEvent, Score, Staff, StaffItem, Voice,
+    Accidental, BarlineType, ClefType, DurationBase, NoteEvent, Score, Staff, StaffItem, StaffJoin, Voice,
 };
 use crate::selection::{fill_up, opening_end, rests, Place};
 use crate::signatures::last_time;
@@ -54,6 +54,7 @@ pub fn sync(score: &mut Score, cursor: &mut Cursor) {
             voice.name.clone_from(&first[0].name);
             voice.instrument.clone_from(&first[0].instrument);
             voice.transposition = first[0].transposition;
+            voice.joined = StaffJoin::Apart;
             let at = (cursor.staff_index == index).then_some(&mut cursor.item_index);
             sync_signs(&first[0].items, &mut voice.items, at);
         }
@@ -220,6 +221,7 @@ pub(crate) fn add_voice(
     let opening = &first.items[..opening_end(&first.items)];
     let staff = Staff {
         voice,
+        joined: StaffJoin::Apart,
         items: opening.iter().filter(|i| is_shared_sign(i)).cloned().collect(),
         ..first.clone()
     };

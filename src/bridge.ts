@@ -96,10 +96,6 @@ export async function getInstruments(): Promise<InstrumentFamily[]> {
   return isTauriRuntime() ? invoke<InstrumentFamily[]>("get_instruments") : [];
 }
 
-export async function getMixer(): Promise<MixerStaff[]> {
-  return isTauriRuntime() ? invoke<MixerStaff[]>("get_mixer") : [];
-}
-
 export async function getScoreSetup(): Promise<ScoreSetup> {
   if (!isTauriRuntime()) return { title: "", composer: "", staves: [], current: 0 };
   return invoke<ScoreSetup>("get_score_setup");
