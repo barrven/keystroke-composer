@@ -813,16 +813,6 @@ body {
 }
 
 /* ---------- Settings Panel ---------- */
-.kc-settings {
-  inset: calc(var(--kc-titlebar-h) + 52px) 14px auto auto;
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: var(--kc-radius-md);
-  border: 1px solid var(--kc-border-strong);
-  background: var(--kc-bg-surface);
-  color: var(--kc-text);
-  box-shadow: var(--kc-shadow-toast);
-}
 .kc-setting {
   display: flex;
   align-items: center;
@@ -832,18 +822,6 @@ body {
 .kc-setting input {
   margin: 0;
   accent-color: var(--kc-accent);
-}
-
-.kc-setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 10px;
-}
-
-.kc-setting-row select.kc-input {
-  width: auto;
 }
 
 /* ---------- Signature Controls ---------- */
@@ -1185,6 +1163,59 @@ button.kc-readout:focus-visible {
 .kc-btn[aria-disabled="true"] {
   opacity: 0.42;
   cursor: default;
+}
+
+.kc-settings {
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+}
+.kc-settings form {
+  width: min(420px, calc(100vw - 90px));
+  font-size: 13px;
+}
+.kc-settings fieldset {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--kc-border);
+}
+.kc-settings legend {
+  float: left; /* inside the border line, as a heading of its own */
+  grid-column: 1 / -1;
+  padding: 0;
+  font-weight: 600;
+}
+.kc-settings :is(.kc-setting, .kc-hint) {
+  grid-column: 1 / -1;
+}
+.kc-settings .kc-input {
+  width: 100%;
+}
+.kc-settings #setting-tempo {
+  width: 84px;
+}
+.kc-settings option {
+  background: var(--kc-bg-surface);
+  color: var(--kc-text);
+}
+.kc-settings-volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kc-settings-volume input {
+  flex: 1;
+  margin: 0;
+  accent-color: var(--kc-accent);
+}
+.kc-settings-volume output {
+  width: 5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .kc-help {

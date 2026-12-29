@@ -5,6 +5,7 @@ import type {
   EditorFrame,
   Exported,
   ExportFormat,
+  FoundCopy,
   InstrumentFamily,
   MixerStaff,
   PaperSize,
@@ -14,6 +15,7 @@ import type {
   PrintOptions,
   SaveOutcome,
   ScoreSetup,
+  Settings,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -54,6 +56,38 @@ export async function saveScore(path: string, allowLoss: boolean): Promise<SaveO
 
 export async function openScore(path: string): Promise<EditorFrame> {
   return invoke<EditorFrame>("open_score", { path });
+}
+
+/** Unsaved work that an earlier run of the app left behind, the newest first. */
+export async function findUnsavedWork(): Promise<FoundCopy | null> {
+  return invoke<FoundCopy | null>("find_unsaved_work");
+}
+
+export async function recoverWork(id: string): Promise<EditorFrame> {
+  return invoke<EditorFrame>("recover_work", { id });
+}
+
+export async function discardWork(id: string): Promise<void> {
+  await invoke("discard_work", { id });
+}
+
+/** To call before closing the window, once the score is saved or given up. */
+export async function finishSession(): Promise<void> {
+  await invoke("finish_session");
+}
+
+export async function getSettings(): Promise<Settings | null> {
+  return isTauriRuntime() ? invoke<Settings>("get_settings") : null;
+}
+
+/** Applies and saves the settings. */
+export async function changeSettings(settings: Settings): Promise<void> {
+  if (isTauriRuntime()) await invoke("change_settings", { settings });
+}
+
+/** Lets the user hear a volume before it is saved. */
+export async function tryVolume(percent: number): Promise<void> {
+  if (isTauriRuntime()) await invoke("try_volume", { percent });
 }
 
 export async function printLayout(options: PrintOptions): Promise<PrintJob> {

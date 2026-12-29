@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Duration;
@@ -26,6 +26,8 @@ const AUDITION_SECONDS: f64 = 0.45;
 /// Silence after which the synthesizer is skipped entirely, so an idle app uses almost no CPU.
 const IDLE_SECONDS: f64 = 5.0;
 const MASTER_VOLUME: f32 = 1.8;
+/// How much of the way to a new volume each sample goes, so that changing it doesn't crackle.
+const VOLUME_GLIDE: f32 = 0.002;
 /// Sounds kept unpacked for scores that no longer use them, to switch back quickly.
 const KEPT_SOUNDS: usize = 16;
 const RENDER_CHUNK: usize = 512;
@@ -35,7 +37,6 @@ const MICROS_BITS: u32 = 40;
 ///
 /// Each playback has a session number, so a late update from an earlier one can't be mistaken for
 /// the current one.
-#[derive(Default)]
 pub struct PlaybackStatus {
     /// The latest requested session and its start position, written by the control thread.
     /// Packed as session number above `MICROS_BITS`, microseconds below.
@@ -46,9 +47,33 @@ pub struct PlaybackStatus {
     finished: AtomicU64,
     /// The output device went away; the stream must be reopened.
     device_lost: AtomicBool,
+    /// What every sample is multiplied by, as the bits of an `f32`.
+    gain: AtomicU32,
+}
+
+impl Default for PlaybackStatus {
+    fn default() -> Self {
+        Self {
+            requested: AtomicU64::default(),
+            position: AtomicU64::default(),
+            finished: AtomicU64::default(),
+            device_lost: AtomicBool::default(),
+            gain: AtomicU32::new(1f32.to_bits()),
+        }
+    }
 }
 
 impl PlaybackStatus {
+    fn gain(&self) -> f32 {
+        f32::from_bits(self.gain.load(Ordering::Relaxed))
+    }
+
+    /// Hearing is not linear, so the middle of the scale is a quarter of the level.
+    fn set_volume(&self, percent: u8) {
+        let part = f32::from(percent.min(100)) / 100.0;
+        self.gain.store((part * part).to_bits(), Ordering::Relaxed);
+    }
+
     fn finish(&self, session: u32) {
         self.finished.fetch_max(session as u64, Ordering::AcqRel);
     }
@@ -116,6 +141,8 @@ struct Player {
     /// Auditioned notes still sounding, and frames until their release.
     audition: Option<(Audition, u64)>,
     idle_frames: u64,
+    /// The volume as it is now, on its way to `PlaybackStatus::gain`.
+    gain: f32,
 }
 
 impl Player {
@@ -132,6 +159,7 @@ impl Player {
             channels: [None; Synthesizer::CHANNEL_COUNT],
             silent,
             sample_rate: sample_rate as f64,
+            gain: status.gain(),
             status,
             playing: None,
             audition: None,
@@ -281,8 +309,11 @@ impl Player {
             }
             done += n;
         }
-        for sample in left.iter_mut().chain(right) {
-            *sample = soft_limit(*sample);
+        let gain = self.status.gain();
+        for (l, r) in left.iter_mut().zip(right) {
+            self.gain += (gain - self.gain) * VOLUME_GLIDE;
+            *l = soft_limit(*l * self.gain);
+            *r = soft_limit(*r * self.gain);
         }
     }
 }
@@ -323,9 +354,10 @@ pub struct AudioEngine {
 impl AudioEngine {
     /// Starts the engine in the background. `custom_font` is used instead of the bundled sounds
     /// when that file exists.
-    pub fn start(custom_font: Option<PathBuf>) -> Self {
+    pub fn start(custom_font: Option<PathBuf>, volume: u8) -> Self {
         let (control, requests) = mpsc::channel();
         let status = Arc::new(PlaybackStatus::default());
+        status.set_volume(volume);
         let thread_status = Arc::clone(&status);
         thread::spawn(move || control_loop(requests, thread_status, custom_font));
         Self { control, status }
@@ -351,6 +383,11 @@ impl AudioEngine {
         // Report "stopped" at once instead of waiting for the next audio buffer.
         let session = self.status.requested.load(Ordering::Acquire) >> MICROS_BITS;
         self.status.finish(session as u32);
+    }
+
+    /// Sets the volume of everything, in percent, also while playing.
+    pub fn set_volume(&self, percent: u8) {
+        self.status.set_volume(percent);
     }
 
     pub fn audition(&self, notes: Audition) {
@@ -775,6 +812,20 @@ mod tests {
         assert_eq!(heard, vec![71, 67, 76]);
         assert!(audio.iter().all(|v| v.abs() <= 1.0));
         assert!(rms(&audio) > 0.02, "too quiet: {}", rms(&audio));
+    }
+
+    #[test]
+    fn the_volume_changes_while_playing() {
+        let level = |percent: u8| {
+            let mut p = player();
+            play(&mut p, &score(&[0, 0]), 0.0);
+            render(&mut p, 0.1);
+            p.status.set_volume(percent);
+            rms(&render(&mut p, 0.4)[4800..])
+        };
+        let full = level(100);
+        assert!((level(50) / full - 0.25).abs() < 0.01);
+        assert!(level(0) < full / 1000.0);
     }
 
     #[test]

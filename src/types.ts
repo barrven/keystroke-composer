@@ -417,3 +417,32 @@ export interface Exported {
   /** What will be different in the other program. */
   differences: string[];
 }
+
+export type StartingStaves =
+  | "TrebleAndBass"
+  | "Treble"
+  | "Bass"
+  | "Piano"
+  | "VoiceAndPiano"
+  | "Choir"
+  | "StringQuartet";
+
+/** What holds for the whole app; see settings.rs. */
+export interface Settings {
+  entry_sounds: boolean;
+  /** Percent. */
+  volume: number;
+  alt_enters_note: boolean;
+  /** 0 for never. */
+  autosave_seconds: number;
+  new_score: { staves: StartingStaves; tempo: number; composer: string };
+}
+
+/** Unsaved work left behind by a crash. */
+export interface FoundCopy {
+  id: string;
+  title: string;
+  file_path: string | null;
+  /** Seconds since 1970. */
+  saved_at: number;
+}

@@ -36,12 +36,11 @@ function loadChoice(): ThemeChoice {
   return saved === "system" || isTheme(saved) ? saved : "dark";
 }
 
-/** Runs the button in the title bar and the list in the settings panel. */
+/** Runs the button in the title bar. */
 export function createThemes(host: { changed(): void; focusScore(): void }): ThemeControl {
   const button = document.getElementById("btn-theme") as HTMLButtonElement;
   const sun = document.getElementById("icon-sun")!;
   const moon = document.getElementById("icon-moon")!;
-  const list = document.getElementById("setting-theme") as HTMLSelectElement;
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
   let choice = loadChoice();
@@ -68,7 +67,6 @@ export function createThemes(host: { changed(): void; focusScore(): void }): The
     const label = `Switch to the ${THEMES[opposite()].name} theme`;
     button.title = label;
     button.setAttribute("aria-label", label);
-    list.value = choice;
     host.changed();
   }
 
@@ -85,7 +83,6 @@ export function createThemes(host: { changed(): void; focusScore(): void }): The
     choose(opposite());
     host.focusScore();
   });
-  list.addEventListener("change", () => choose(list.value as ThemeChoice));
   systemDark.addEventListener("change", () => {
     if (choice === "system") show();
   });
