@@ -154,6 +154,7 @@ function fallbackNoticeFrame(): EditorFrame {
       bar_warnings: [],
       lyric_field: null,
       cursor: { x: 0, y: 0, height: 0 },
+      caret: null,
       names: [],
       primitives: [
         {

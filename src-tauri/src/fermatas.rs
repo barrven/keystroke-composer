@@ -236,18 +236,20 @@ mod tests {
     fn stays_with_its_note() {
         // Notes entered before or after it don't take it over, and it goes when its note goes
         let mut ed = editor(&[InsertNote, InsertRest, MoveLeft, ToggleFermata, InsertNote]);
-        assert_eq!(sketch(&ed), "nr^n");
-        ed.apply(MoveLeft);
+        assert_eq!(sketch(&ed), "nnr^");
+        ed.apply(EditorCommand::MoveRight);
+        ed.apply(InsertNote);
+        assert_eq!(sketch(&ed), "nnr^n");
         ed.apply(MoveLeft);
         ed.apply(DeleteBefore);
-        assert_eq!(sketch(&ed), "nn");
+        assert_eq!(sketch(&ed), "nnn");
         ed.apply(EditorCommand::JumpStaffEnd);
         ed.apply(ToggleFermata);
         ed.apply(EditorCommand::Extend { to: crate::selection::Extent::Left });
         ed.apply(EditorCommand::Copy);
         ed.apply(EditorCommand::Paste);
         ed.apply(EditorCommand::Paste);
-        assert_eq!(sketch(&ed), "nn^n^");
+        assert_eq!(sketch(&ed), "nnn^n^");
     }
 
     #[test]

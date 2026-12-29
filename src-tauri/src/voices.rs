@@ -630,10 +630,10 @@ mod tests {
         assert_eq!(kinds(&ed), "nrnrn|n");
 
         // Back to the start, past the signatures shared with the top voice
-        run(&mut ed, &[JumpStaffStart, DeleteBefore, InsertRest]);
+        run(&mut ed, &[JumpStaffStart, MoveRight, DeleteBefore, InsertRest]);
         assert_eq!(kinds(&ed), "rnrn|n");
         run(&mut ed, &[JumpStaffStart]);
-        for at in [3, 2, 1, 0] {
+        for at in [2, 1, 0] {
             run(&mut ed, &[MoveLeft]);
             assert_eq!(ed.cursor.item_index, at);
         }

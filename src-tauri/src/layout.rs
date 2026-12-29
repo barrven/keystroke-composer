@@ -8,7 +8,7 @@ use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
 use crate::dynamics::draw_dynamics;
 use crate::fermatas::draw_fermatas;
-use crate::gaps;
+use crate::caret;
 use crate::hairpins;
 use crate::jumps::draw_marks;
 use crate::lyric_entry::shown_text;
@@ -27,7 +27,7 @@ use crate::voices::{group, groups, placements, shares_staff, Placement};
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
 pub const STEP_Y: f32 = STAFF_LINE_SPACING / 2.0; // One diatonic step (line or space)
 pub const STAFF_GAP: f32 = 112.0; // Least vertical distance between staff top lines
-const NOTEHEAD_HALF_WIDTH: f32 = 7.5;
+pub(crate) const NOTEHEAD_HALF_WIDTH: f32 = 7.5;
 pub const SMUF_EM: f32 = STAFF_LINE_SPACING * 4.0; // SMuFL standard: 1em = 4 staff spaces (48px)
 
 // Canonical SMuFL codepoints (Bravura / Leland / Petaluma compatible)
@@ -81,8 +81,17 @@ pub struct LayoutScene {
     pub lyric_field: Option<LyricField>,
     /// The part of the page to keep in view.
     pub cursor: CursorBox,
+    /// The blinking line between two notes, when notes can be entered there.
+    pub caret: Option<Caret>,
     /// The texts that can be changed where they are, by double-clicking them.
     pub names: Vec<NameLabel>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Caret {
+    pub x: f32,
+    pub y: f32,
+    pub height: f32,
 }
 
 /// The score's title or the name of a staff, also when it is empty and nothing is drawn.
@@ -315,6 +324,14 @@ pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
     (x, x + width)
 }
 
+fn notehead(base: DurationBase) -> &'static str {
+    match base {
+        DurationBase::Whole => NOTEHEAD_WHOLE,
+        DurationBase::Half => NOTEHEAD_HALF,
+        _ => NOTEHEAD_BLACK,
+    }
+}
+
 /// Left edge of the notehead of an item at `x`.
 fn head_left(item: &StaffItem, x: f32) -> f32 {
     let scale = if item.is_grace() { GRACE_SCALE } else { 1.0 };
@@ -349,6 +366,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     let mut bar_warnings = Vec::new();
     let mut lyric_field = None;
     let mut cursor = CursorBox::default();
+    let mut caret = None;
     // The staves fill the window, also before there is enough music for it.
     let mut max_x = editor.view_width;
 
@@ -439,6 +457,23 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         },
     ));
 
+    // The picked note of a chord, drawn over itself in another color
+    if let Some((staff, item, head)) = editor.picked_note() {
+        let picked = &score.staves[staff].items[item];
+        let note = &picked.notes()[head];
+        let scale = if note.grace { GRACE_SCALE } else { 1.0 };
+        let dx = placements(&score.staves)[staff][item].head_dx;
+        primitives.push(DrawPrimitive::Text {
+            x: head_left(picked, staff_xs[staff][item]) + dx,
+            y: top_y + rows.tops[staff] + 2.0 * STAFF_LINE_SPACING - note.pos as f32 * STEP_Y,
+            text: notehead(note.duration.base).to_string(),
+            size: SMUF_EM * scale,
+            color: "accent".to_string(),
+            font: "smufl".to_string(),
+            align: "left".to_string(),
+        });
+    }
+
     // What only the editor shows: staff names, warnings and the cursor
     for (staff_idx, staff) in score.staves.iter().enumerate() {
         let staff_top = top_y + rows.tops[staff_idx];
@@ -496,14 +531,14 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         if staff_idx == editor.cursor.staff_index {
             let slot = editor.cursor.item_index.min(xs.len() - 1);
             let item = staff.items.get(slot);
-            let on_sign = !editor.gap && item.is_some_and(|i| !hairpins::is_played(i) && !hairpins::takes_no_place(i));
-            let (cx, half_width) = if editor.gap {
-                (gaps::center(&staff.items, xs, slot), gaps::HALF_WIDTH)
-            } else if on_sign {
+            let typing_lyrics = editor.lyric_verse.is_some();
+            let (cx, half_width) = if editor.on_sign {
                 let (left, right) = item_span(item, xs[slot]);
                 ((left + right) * 0.5, (right - left) * 0.5 + 4.0)
-            } else {
+            } else if typing_lyrics {
                 (head_center(item, xs[slot]), 12.0)
+            } else {
+                (caret::center(&staff.items, xs, slot), 0.0)
             };
             let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
             lyric_field = editor.lyric_verse.map(|verse| LyricField {
@@ -524,21 +559,24 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
                 continue;
             }
 
-            // Soft rounded guide pill behind active slot
-            primitives.push(DrawPrimitive::Rect {
-                x: cx - half_width,
-                y: staff_top - 12.0,
-                w: 2.0 * half_width,
-                h: (staff_bottom - staff_top) + 24.0,
-                radius: 6.0,
-                fill: Some("accent-soft".to_string()),
-                stroke: Some("accent-border".to_string()),
-            });
-
-            // Barlines, clefs and the like are highlighted by themselves, without a note preview.
-            if on_sign {
+            // Barlines, clefs and the like are highlighted, and so is the note that gets words.
+            if editor.on_sign || typing_lyrics {
+                primitives.push(DrawPrimitive::Rect {
+                    x: cx - half_width,
+                    y: staff_top - 12.0,
+                    w: 2.0 * half_width,
+                    h: (staff_bottom - staff_top) + 24.0,
+                    radius: 6.0,
+                    fill: Some("accent-soft".to_string()),
+                    stroke: Some("accent-border".to_string()),
+                });
                 continue;
             }
+
+            // Long enough to reach the note preview
+            let top = (staff_top - 8.0).min(cy - 10.0);
+            let bottom = (staff_bottom + 8.0).max(cy + 10.0);
+            caret = Some(Caret { x: cx, y: top, height: bottom - top });
 
             // Ledger lines when cursor sits outside the 5 staff lines
             draw_ledger_lines(&mut primitives, cx, center_y, editor.cursor.pos, "accent-border", 1.0);
@@ -548,12 +586,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             primitives.push(DrawPrimitive::Text {
                 x: cx - NOTEHEAD_HALF_WIDTH * scale,
                 y: cy,
-                text: match editor.entry.duration.base {
-                    DurationBase::Whole => NOTEHEAD_WHOLE,
-                    DurationBase::Half => NOTEHEAD_HALF,
-                    _ => NOTEHEAD_BLACK,
-                }
-                .to_string(),
+                text: notehead(editor.entry.duration.base).to_string(),
                 size: SMUF_EM * scale,
                 color: "accent-ghost".to_string(),
                 font: "smufl".to_string(),
@@ -570,6 +603,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         bar_warnings,
         lyric_field,
         cursor,
+        caret,
         names,
     }
 }
@@ -1472,46 +1506,51 @@ mod tests {
         let mut ed = EditorState::new();
         (0..3).for_each(|_| ed.apply(EditorCommand::InsertNote));
         let marks = |ed: &EditorState| {
-            let is_mark = |p: &&DrawPrimitive| match p {
-                DrawPrimitive::Text { color, .. } => color == "accent-ghost",
-                DrawPrimitive::Rect { fill, .. } => fill.as_deref() == Some("accent-soft"),
-                _ => false,
-            };
-            build_layout(ed).primitives.iter().filter(is_mark).count()
+            let scene = build_layout(ed);
+            let is_ghost = |p: &&DrawPrimitive| matches!(p, DrawPrimitive::Text { color, .. } if color == "accent-ghost");
+            (scene.primitives.iter().filter(is_ghost).count(), scene.caret.is_some())
         };
-        assert_eq!(marks(&ed), 2);
+        assert_eq!(marks(&ed), (1, true));
         ed.apply(EditorCommand::Extend { to: Extent::Left });
-        assert_eq!(marks(&ed), 0);
+        assert_eq!(marks(&ed), (0, false));
         // Shrunk back to nothing, the cursor is all there is to see.
         ed.apply(EditorCommand::Extend { to: Extent::Right });
-        assert_eq!(marks(&ed), 2);
+        assert_eq!(marks(&ed), (1, true));
     }
 
     #[test]
-    fn the_ghost_note_is_only_on_notes_and_empty_space() {
+    fn the_caret_is_between_the_notes_with_the_ghost_note() {
         let mut ed = EditorState::new();
-        for cmd in [EditorCommand::InsertNote, EditorCommand::InsertRest, EditorCommand::InsertBarline] {
+        for cmd in [
+            EditorCommand::InsertNote,
+            EditorCommand::InsertRest,
+            EditorCommand::InsertNote,
+            EditorCommand::InsertBarline,
+            EditorCommand::InsertNote,
+        ] {
             ed.apply(cmd);
         }
-        let ghosts = |ed: &EditorState| {
+        let xs = system_item_xs(&ed.score.staves, first_item_x(&ed.score));
+        let ghost = |ed: &EditorState| {
             let scene = build_layout(ed);
-            let is_ghost = |p: &&DrawPrimitive| matches!(p, DrawPrimitive::Text { color, .. } if color == "accent-ghost");
-            (scene.primitives.iter().filter(is_ghost).count(), scene.cursor.x)
+            let x = scene.primitives.iter().find_map(|p| match p {
+                DrawPrimitive::Text { color, x, .. } if color == "accent-ghost" => Some(x + NOTEHEAD_HALF_WIDTH),
+                _ => None,
+            });
+            assert_eq!(x, scene.caret.map(|c| c.x));
+            x
         };
-        // Clef, key, time signature, note, rest, barline and the end of the staff
         let mut last = 0.0;
-        for (i, expected) in [0, 0, 0, 1, 1, 0, 1].into_iter().enumerate() {
-            ed.cursor.item_index = i;
-            ed.gap = false;
-            assert_eq!(ghosts(&ed).0, expected, "on item {i}");
-            if i == 3 || i == 5 {
-                let on_item = ghosts(&ed).1;
-                ed.gap = true;
-                let (count, x) = ghosts(&ed);
-                assert_eq!(count, 1);
-                assert!(last < x && x < on_item);
-            }
-            last = ghosts(&ed).1;
+        for i in 3..8 {
+            (ed.cursor.item_index, ed.on_sign) = (i, false);
+            let x = ghost(&ed).expect("a caret");
+            let items = &ed.score.staves[0].items;
+            assert!(last < x && x < item_span(items.get(i), xs[0][i]).0, "before item {i}");
+            last = item_span(items.get(i), xs[0][i]).1;
+        }
+        for i in [0, 1, 2, 6] {
+            (ed.cursor.item_index, ed.on_sign) = (i, true);
+            assert_eq!(ghost(&ed), None);
         }
     }
 }

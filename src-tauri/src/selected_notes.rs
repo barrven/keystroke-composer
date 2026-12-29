@@ -1,6 +1,6 @@
 //! Changing all selected notes at once: transposing them, and giving them a duration or
-//! articulations with the keys that otherwise choose those for the next note. The keys for dots and
-//! slurs also change the highlighted note when nothing is selected.
+//! articulations with the keys that otherwise choose those for the next note. The key for
+//! slurs also changes the note after the cursor when nothing is selected.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -45,19 +45,18 @@ impl EditorState {
         if self.selection.as_ref().is_some_and(|s| !s.is_empty()) {
             return applies;
         }
-        let item = || self.highlighted_item().map(|i| &self.score.staves[self.cursor.staff_index].items[i]);
-        match cmd {
-            EditorCommand::ToggleDot | EditorCommand::ToggleDoubleDot => item().is_some(),
-            EditorCommand::ToggleSlur => item().is_some_and(|i| !i.notes().is_empty()),
-            _ => false,
-        }
+        *cmd == EditorCommand::ToggleSlur && self.next_note().is_some()
     }
 
     /// Runs a command for which `changes_selected_notes` holds. Items only change in place, so
     /// the selection stays, ready for the next change.
     pub(crate) fn change_selected_notes(&mut self, cmd: &EditorCommand) {
+        if let (&EditorCommand::Transpose { by }, Some(_)) = (cmd, self.picked_note()) {
+            self.move_picked(by);
+            return;
+        }
         let selection = self.selection.as_ref().filter(|s| !s.is_empty());
-        let ranges: Ranges = match (selection, self.highlighted_item()) {
+        let ranges: Ranges = match (selection, self.next_note()) {
             (Some(selection), _) => {
                 let staves = 0..self.score.staves.len();
                 staves.filter_map(|s| Some((s, selection.on_staff(s)?))).collect()
@@ -67,7 +66,7 @@ impl EditorState {
         };
         let mut score = self.score.clone();
         let done = match *cmd {
-            EditorCommand::Transpose { by } => transpose(&mut score, &ranges, by),
+            EditorCommand::Transpose { by } => transpose(&mut score, &ranges, by, None),
             EditorCommand::ToggleStaccato => toggle_mark(&mut score, &ranges, |a| &mut a.staccato),
             EditorCommand::ToggleAccent => toggle_mark(&mut score, &ranges, |a| &mut a.accent),
             EditorCommand::ToggleTenuto => toggle_mark(&mut score, &ranges, |a| &mut a.tenuto),
@@ -255,8 +254,14 @@ impl Reader {
 }
 
 /// Moves the selected notes. Every other note keeps its sound: where a sign that applied to it
-/// moved away or a new one gets in its way, it gets or loses a sign of its own.
-fn transpose(score: &mut Score, ranges: &Ranges, by: Interval) -> Result<(), &'static str> {
+/// moved away or a new one gets in its way, it gets or loses a sign of its own. With `only`, just
+/// that note of each chord moves.
+pub(crate) fn transpose(
+    score: &mut Score,
+    ranges: &[(usize, Range<usize>)],
+    by: Interval,
+    only: Option<usize>,
+) -> Result<(), &'static str> {
     let by = match by {
         Interval::Semitones(n) if n % 12 == 0 => Interval::Steps(n / 12 * 7),
         by => by,
@@ -268,7 +273,7 @@ fn transpose(score: &mut Score, ranges: &Ranges, by: Interval) -> Result<(), &'s
             drums |= staff.items[range.clone()].iter().any(|i| !i.notes().is_empty());
             continue;
         }
-        moved |= transpose_staff(staff, range, by)?;
+        moved |= transpose_staff(staff, range, by, only)?;
     }
     match (moved, drums) {
         (true, _) => Ok(()),
@@ -278,7 +283,12 @@ fn transpose(score: &mut Score, ranges: &Ranges, by: Interval) -> Result<(), &'s
 }
 
 /// Returns whether there were notes to move.
-fn transpose_staff(staff: &mut Staff, range: &Range<usize>, by: Interval) -> Result<bool, &'static str> {
+fn transpose_staff(
+    staff: &mut Staff,
+    range: &Range<usize>,
+    by: Interval,
+    only: Option<usize>,
+) -> Result<bool, &'static str> {
     let mut moved = false;
     let mut reader = Reader::new();
     let mut pitches: Vec<Vec<Pitch>> = Vec::with_capacity(staff.items.len());
@@ -303,13 +313,17 @@ fn transpose_staff(staff: &mut Staff, range: &Range<usize>, by: Interval) -> Res
         let moves = range.contains(&index) && reader.clef != ClefType::Percussion && !old.is_empty();
         if moves {
             moved = true;
-            old = match by {
-                Interval::Steps(steps) => old.iter().map(|p| along_key(&reader, *p, steps)).collect(),
+            let moving = only.map_or(0..old.len(), |head| head..head + 1);
+            let new = match by {
+                Interval::Steps(steps) => {
+                    old[moving.clone()].iter().map(|p| along_key(&reader, *p, steps)).collect()
+                }
                 Interval::Semitones(n) => {
-                    reminds.fill(false);
-                    spell(&reader, &old, n)
+                    reminds[moving.clone()].fill(false);
+                    spell(&reader, &old[moving.clone()], n)
                 }
             };
+            old.splice(moving, new);
             let sounds = |p: &Pitch| p.midi() + i32::from(staff.transposition);
             if !old.iter().all(|p| (0..=127).contains(&p.midi()) && (0..=127).contains(&sounds(p))) {
                 return Err("Not transposed: some notes would be too high or too low to play");
@@ -640,37 +654,20 @@ mod tests {
     }
 
     #[test]
-    fn dots_go_on_the_highlighted_note() {
-        let mut ed = editor(0, vec![n("C4"), chord("C4 E4"), StaffItem::Rest(Duration::default()), BAR]);
-        let entry = ed.entry;
-        let dots = |ed: &EditorState, item: usize| match &ed.score.staves[0].items[3 + item] {
-            StaffItem::Rest(d) => vec![d.dots],
-            item => item.notes().iter().map(|n| n.duration.dots).collect(),
-        };
+    fn dots_are_for_the_next_note_unless_notes_are_selected() {
+        let mut ed = editor(0, vec![n("C4"), chord("C4 E4"), BAR]);
         ed.apply(EditorCommand::JumpStaffStart);
-        ed.apply(EditorCommand::ToggleDot);
-        assert_eq!((dots(&ed, 0), dots(&ed, 1)), (vec![1], vec![0, 0]));
-        ed.apply(EditorCommand::ToggleDoubleDot);
-        assert_eq!(dots(&ed, 0), [2]);
-        ed.apply(EditorCommand::MoveRight);
-        ed.apply(EditorCommand::ToggleDot);
-        assert_eq!(dots(&ed, 1), [1, 1]);
-        ed.apply(EditorCommand::ToggleDot);
-        assert_eq!(dots(&ed, 1), [0, 0]);
-        ed.apply(EditorCommand::MoveRight);
-        ed.apply(EditorCommand::ToggleDot);
-        assert_eq!(dots(&ed, 2), [1]);
-        assert_eq!(ed.entry, entry);
-        ed.apply(EditorCommand::Undo);
-        assert_eq!(dots(&ed, 2), [0]);
-
-        // On a barline or after the last item, they are for the next note.
-        for command in [EditorCommand::MoveRight, EditorCommand::JumpStaffEnd] {
+        for command in [EditorCommand::MoveRight, EditorCommand::MoveRight, EditorCommand::JumpStaffEnd] {
             let before = (ed.score.clone(), ed.entry.duration.dots);
             ed.apply(command);
             ed.apply(EditorCommand::ToggleDot);
             assert!(ed.score == before.0 && ed.entry.duration.dots != before.1);
         }
+        let entry = ed.entry;
+        select(&mut ed, 1, 1);
+        ed.apply(EditorCommand::ToggleDot);
+        let dots: Vec<u8> = ed.score.staves[0].items[4].notes().iter().map(|n| n.duration.dots).collect();
+        assert_eq!((dots, ed.entry), (vec![1, 1], entry));
     }
 
     #[test]
@@ -688,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slur_goes_from_the_highlighted_note_to_the_next() {
+    fn a_slur_goes_from_the_note_after_the_cursor_to_the_next() {
         let mut ed = editor(0, vec![n("C4"), chord("D4 F4"), BAR, n("E4")]);
         ed.apply(EditorCommand::JumpStaffStart);
         ed.apply(EditorCommand::MoveRight);
@@ -714,7 +711,7 @@ mod tests {
         select(&mut ed, 0, 2);
         ed.apply(EditorCommand::ToggleSlur);
         assert_eq!(slurs(&ed), [false, true, false, true, false, false]);
-        // One selected note works like the highlighted one.
+        // One selected note works the same.
         select(&mut ed, 4, 1);
         ed.apply(EditorCommand::ToggleSlur);
         assert_eq!(slurs(&ed), [false, true, false, true, true, false]);

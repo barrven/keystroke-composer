@@ -116,6 +116,7 @@ export type EditorCommand =
   | { action: "InsertBarline" }
   | { action: "DeleteBefore" }
   | { action: "DeleteAt" }
+  | { action: "DeleteChordNote" }
   | { action: "SetDurationBase"; base: DurationBase }
   | { action: "ToggleShortest" }
   | { action: "ToggleGrace" }
@@ -245,6 +246,8 @@ export interface LayoutScene {
   lyric_field: { verse: number; text: string; x: number; y: number } | null;
   /** The part of the page to keep in view: the center of the cursor, and its staff. */
   cursor: { x: number; y: number; height: number };
+  /** The blinking line between two notes: its center and its top. */
+  caret: { x: number; y: number; height: number } | null;
   /** The title and the staff names, which can be changed where they are. */
   names: NameLabel[];
 }

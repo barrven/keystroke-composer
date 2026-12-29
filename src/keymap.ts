@@ -108,6 +108,9 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "editor", cmd: { action: "Paste" } };
       case "enter":
         return { kind: "editor", cmd: { action: "AddChordNote" } };
+      case "backspace":
+      case "delete":
+        return { kind: "editor", cmd: { action: "DeleteChordNote" } };
       case ".":
         return { kind: "editor", cmd: { action: "ToggleDoubleDot" } };
       default:

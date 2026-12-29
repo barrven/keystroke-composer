@@ -163,7 +163,8 @@ keystroke-composer/
         ├── playback.rs          # Score -> timed note events (ties, accidentals, repeats, tempo)
         ├── soundfont.rs         # Built-in instruments, unpacked as a score needs them
         ├── mixer.rs             # Synthesizer channel per staff, mute and solo
-        ├── gaps.rs              # Empty space at the start and end of a bar, and what a click means
+        ├── caret.rs             # Where the cursor stands between notes, and what a click means
+        ├── chord_notes.rs       # Picking, moving and deleting one note of a chord
         ├── gm.rs                # General MIDI instrument names
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
         ├── nwc/                 # NoteWorthy import (.nwctxt, .nwc) and export (.nwctxt)
@@ -179,8 +180,8 @@ keystroke-composer/
 
 | Key | Action |
 | :--- | :--- |
-| `Up` / `Down` | Move cursor diatonically up/down one line or space |
-| `Left` / `Right` | Step cursor horizontally, also through the empty space at the start and end of a bar (`Ctrl+Left/Right` jumps by barline) |
+| `Up` / `Down` | Move cursor diatonically up/down one line or space. With one chord selected, pick a single note of it |
+| `Left` / `Right` | Move the cursor between the notes, and onto barlines, clefs and signatures (`Ctrl+Left/Right` jumps to the start of a bar) |
 | `Home` / `End` | Start / end of the staff |
 | `PageUp` / `PageDown` | Switch active staff |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Top / middle / bottom voice of the staff, each with its own rhythm |
@@ -189,36 +190,37 @@ keystroke-composer/
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / zoom out / normal size, keeping the cursor in place |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
-| `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave) |
+| `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave), or only the picked note of a chord |
 | `Alt+Up` / `Alt+Down` | Move the selected notes a half step |
 | `Ctrl+T` | Transpose the selection by any amount |
-| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, after the highlighted note or rest, or in the empty space with the cursor. Does nothing on a barline, clef or signature |
-| `Ctrl+Enter` | Add notehead at current position (build chord) |
+| `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, at the blinking cursor. Does nothing on a highlighted barline, clef or signature |
+| `Ctrl+Enter` | Add notehead at cursor pitch to the note before the cursor (build chord) |
 | `Space` | Insert rest of selected duration, in the same place |
-| `Tab` | Insert barline after the highlighted item; in a middle or bottom voice, go past the one that is there |
+| `Tab` | Insert barline at the cursor; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
-| `Backspace` / `Delete` | Delete the highlighted item and go to the one before / after it, or delete the selection. After the last item, `Backspace` deletes that one |
+| `Backspace` / `Delete` | Delete the item before / after the cursor, or the selection or highlighted sign |
+| `Ctrl+Backspace` / `Ctrl+Delete` | Delete only the picked note of a chord |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |
-| `.` / `Ctrl+.` | Dotted / Double-dotted, on the highlighted note or rest, or for the next note when none is highlighted |
+| `.` / `Ctrl+.` | Dotted / Double-dotted, for the next note, or on the selected ones |
 | `T` | Triplet toggle |
 | `G` | Grace notes on / off, with a duration of their own |
-| `L` | Type lyrics under the notes |
+| `L` | Type lyrics, from the note after the cursor on |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
 | `D` | D.C., D.S., Fine, To Coda, and the segno and coda signs, in the bar with the cursor |
-| `U` | Fermata on or off, on the note at the cursor or the one just entered |
+| `U` | Fermata on or off, on the note after the cursor, or on the last one at the end of a bar |
 | `H` / `Shift+H` | Start or end a crescendo / diminuendo wedge at the cursor |
-| `P` / `F` | *p* / *f* at the cursor; press again for *pp*, *ppp* / *ff*, *fff*, and once more to remove it |
-| `Shift+P` / `Shift+F` | *mp* / *mf* at the cursor; press again to remove it |
+| `P` / `F` | *p* / *f* on the note after the cursor; press again for *pp*, *ppp* / *ff*, *fff*, and once more to remove it |
+| `Shift+P` / `Shift+F` | *mp* / *mf* on the note after the cursor; press again to remove it |
 | `C` | Clef, from the cursor on |
 | `K` | Key signature, from the start of the bar |
 | `M` | Time signature, from the start of the bar |
 | `Shift+T` | Tempo, from the cursor on |
-| `B` | Cycle beam of the note at the cursor: Auto / Join / Break / Flag |
-| `S` | Turn the stem of the highlighted or selected notes around; press again to let it follow the pitch |
+| `B` | Cycle beam of the note before the cursor: Auto / Join / Break / Flag |
+| `S` | Turn the stem of the note before the cursor, or of the selected notes, around; press again to let it follow the pitch |
 | `N` | Start the bar with the cursor on a new line in print, or no longer |
 | `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle |
 | `;` | Toggle tie on next note |
-| `/` | Slur from the highlighted note to the one after it, or from the next note you enter when none is highlighted |
+| `/` | Slur from the note after the cursor to the next one, or from the next note you enter when there is none |
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the cursor / from the beginning |
@@ -262,7 +264,9 @@ To change only the title or a staff's name, double-click it on the page. `Enter`
 
 ## Selecting, Copying and Pasting
 
-Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. A click puts the cursor on a note, rest, barline, clef or signature, or in the empty space at the start or end of a bar. Between two notes it takes the closer one. While something is selected, only the selection is highlighted. The ghost note shows only on notes, rests and empty space, and only there `Enter` and `Space` add something. `Shift+click` selects up to where you click.
+Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. The cursor is a blinking line between two notes, as in a text, with a ghost note where `Enter` puts the next one. A click on the left half of a note puts it before that note, and on the right half after it. Clicking a barline, clef or signature highlights that sign, and nothing can be entered on it. While something is selected, the cursor is hidden. `Shift+click` selects up to where you click.
+
+To change one note of a chord, select the chord with `Shift+Left` or `Shift+Right` and pick the note with `Up` or `Down`, or click the notehead. `Ctrl+Up/Down` then moves only that note, past the others where they are in its way, and `Ctrl+Backspace` or `Ctrl+Delete` deletes it. Without `Ctrl`, `Backspace` deletes the whole chord. Going past the top or bottom note selects the whole chord again.
 
 - Pasting inserts at the cursor and moves what follows along. With something selected, it replaces that.
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.
@@ -298,7 +302,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Lyrics
 
-`L`, or the **Lyrics** button in the toolbar, opens a text field under the note at the cursor. From the end of the staff it goes to the first note that has no words yet.
+`L`, or the **Lyrics** button in the toolbar, opens a text field under the note after the cursor. From the end of the staff it goes to the first note that has no words yet.
 
 - Double-click a word to edit it, in any verse, or the place under a note where a word is missing. Right-clicking a note also offers it.
 - `Space` ends a word and `-` ends a syllable; both move to the next note. Notes tied or slurred to the one before, grace notes and rests are passed over. Type `_` for a space inside a syllable.
@@ -318,11 +322,11 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Fermatas
 
-`U` puts a fermata on the note or rest at the cursor, or on the one just entered, and takes it off again. Fermatas on barlines are kept when a file has them. When played, the note lasts twice as long, but at most two beats longer, and the other staves wait for it.
+`U` puts a fermata on the note or rest after the cursor, or on the last one at the end of a bar, and takes it off again. Fermatas on barlines are kept when a file has them. When played, the note lasts twice as long, but at most two beats longer, and the other staves wait for it.
 
 ## Dynamics
 
-`P` writes *p* under the highlighted note or rest, and `F` writes *f*. No notes move, unless two dynamics would touch. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there. **Insert > Dynamics** picks any of them directly.
+`P` writes *p* under the note or rest after the cursor, and `F` writes *f*. No notes move, unless two dynamics would touch. Press the same key again to go on to *pp* and *ppp*, or *ff* and *fff*; the next press removes it. `Shift+P` and `Shift+F` give *mp* and *mf*. Another dynamic key replaces what is there. **Insert > Dynamics** picks any of them directly.
 
 - A dynamic belongs to its own staff and is heard from that note on, up to the next one. Before the first one, notes play as *mf*.
 - `H`, some notes and then `F` give a crescendo that ends at the *f*. `Shift+H` and `P` work the same way for a diminuendo.
@@ -331,7 +335,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Crescendos and Diminuendos
 
-`H` starts a crescendo wedge at the note with the cursor, and `H` again ends it before the cursor. `Shift+H` does the same for a diminuendo. You can press it before entering the notes or go back to notes that are already there.
+`H` starts a crescendo wedge at the note after the cursor, and `H` again ends it before the cursor. `Shift+H` does the same for a diminuendo. You can press it before entering the notes or go back to notes that are already there.
 
 - With the cursor inside a wedge, its key ends it there, and the other key turns the rest into the opposite wedge.
 - Right after a wedge, its key opens it again, to make it longer. At its first note, its key removes it.

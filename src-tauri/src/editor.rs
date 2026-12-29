@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::{self, item_ticks};
+use crate::caret;
 use crate::document::LoadedDocument;
 use crate::dynamics::{self, DynamicKey};
 use crate::endings::{self, BarlinePlace, EndingPasses};
 use crate::fermatas;
-use crate::gaps;
 use crate::hairpins::{self, HairpinKind};
 use crate::jumps::{self, FlowMark};
 use crate::line_breaks;
@@ -73,7 +73,7 @@ pub struct StatusSnapshot {
     pub staccato: bool,
     pub accent: bool,
     pub tenuto: bool,
-    /// Beaming of the note at the cursor; `None` when there is no beamable note there.
+    /// Beaming of the note before the cursor; `None` when there is no beamable note there.
     pub beam_mode: Option<BeamMode>,
     pub key_fifths: i8,
     pub time_numerator: u8,
@@ -129,6 +129,8 @@ pub enum EditorCommand {
     InsertBarline,
     DeleteBefore,
     DeleteAt,
+    /// Deletes only the picked note of a chord. See `chord_notes.rs`.
+    DeleteChordNote,
     SetDurationBase { base: DurationBase },
     /// A 32nd, or a 64th when it already is a 32nd.
     ToggleShortest,
@@ -169,7 +171,7 @@ pub enum EditorCommand {
     ToggleFermata,
     /// Starts the bar at the cursor on a new line in print, or no longer does.
     ToggleLineBreak,
-    /// Turns the stems of the highlighted or selected notes around, or lets them follow the pitch again.
+    /// Turns the stems of the selected notes, or of the one before the cursor, around, or lets them follow the pitch again.
     ToggleStem,
     /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
     ToggleFlowMark { mark: FlowMark },
@@ -204,6 +206,7 @@ impl EditorCommand {
                 | EditorCommand::InsertBarline
                 | EditorCommand::DeleteBefore
                 | EditorCommand::DeleteAt
+                | EditorCommand::DeleteChordNote
                 | EditorCommand::Cut
                 | EditorCommand::Paste
                 | EditorCommand::SetSignature { .. }
@@ -228,8 +231,7 @@ impl EditorCommand {
 struct UndoSnapshot {
     score: Score,
     cursor: Cursor,
-    keep_rest: bool,
-    gap: bool,
+    on_sign: bool,
     staff_ids: Vec<u32>,
 }
 
@@ -246,11 +248,8 @@ pub struct EditorState {
     pub view_width: f32,
     /// Verse whose words are being typed under the note at the cursor.
     pub lyric_verse: Option<u8>,
-    /// Set while the cursor is where the last entry or backspace left it. Otherwise a rest there
-    /// can give way to a note, when voices share the staff. See `entry_index`.
-    keep_rest: bool,
-    /// Whether the cursor is in the empty space before its item, not on it. See `gaps.rs`.
-    pub(crate) gap: bool,
+    /// The cursor is on its item, a barline, clef or the like, and not before it. See `caret.rs`.
+    pub(crate) on_sign: bool,
     /// The duration to go back to when grace notes are switched on or off.
     other_duration: Duration,
     pub dirty: bool,
@@ -289,8 +288,7 @@ impl EditorState {
             clipboard: None,
             view_width: 960.0,
             lyric_verse: None,
-            keep_rest: false,
-            gap: false,
+            on_sign: false,
             other_duration: Duration { base: DurationBase::Eighth, ..Duration::default() },
             dirty: false,
             file_path: None,
@@ -318,8 +316,7 @@ impl EditorState {
         self.redo_stack.clear();
         self.selection = None;
         self.lyric_verse = None;
-        self.keep_rest = false;
-        self.gap = false;
+        self.on_sign = false;
         self.leave_signs();
         self.dirty = false;
         self.file_path = file_path;
@@ -422,17 +419,16 @@ impl EditorState {
     }
 
     pub fn apply(&mut self, cmd: EditorCommand) {
-        let sets_keep_rest = matches!(
+        // Other commands leave a sign when they move the cursor or take the sign away.
+        let sets_on_sign = matches!(
             cmd,
-            EditorCommand::InsertNote
-                | EditorCommand::AddChordNote
-                | EditorCommand::InsertRest
-                | EditorCommand::InsertBarline
-                | EditorCommand::DeleteBefore
+            EditorCommand::MoveLeft
+                | EditorCommand::MoveRight
+                | EditorCommand::PointAt { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
         );
-        let leaves_gap = matches!(
+        let moves = matches!(
             cmd,
             EditorCommand::JumpMeasureLeft
                 | EditorCommand::JumpMeasureRight
@@ -444,31 +440,21 @@ impl EditorState {
                 | EditorCommand::Extend { .. }
                 | EditorCommand::SelectAll
                 | EditorCommand::SelectArea { .. }
-                | EditorCommand::StartLyrics
-                | EditorCommand::EditLyricAt { .. }
+                | EditorCommand::DeleteBefore
+                | EditorCommand::DeleteAt
+                | EditorCommand::Cut
+                | EditorCommand::Paste
                 | EditorCommand::EditSetup { .. }
         );
         let place = (self.cursor.staff_index, self.cursor.item_index);
-        let leaves_signs = matches!(
-            cmd,
-            EditorCommand::JumpMeasureRight
-                | EditorCommand::JumpStaffStart
-                | EditorCommand::StaffUp
-                | EditorCommand::StaffDown
-                | EditorCommand::SelectVoice { .. }
-        );
-        let deletes = matches!(cmd, EditorCommand::DeleteAt | EditorCommand::Cut);
         self.run(cmd);
-        if !sets_keep_rest && place != (self.cursor.staff_index, self.cursor.item_index) {
-            self.keep_rest = false;
+        let moved = place != (self.cursor.staff_index, self.cursor.item_index);
+        if !sets_on_sign && (moves || moved) || self.lyric_verse.is_some() {
+            self.on_sign = false;
         }
         voices::sync(&mut self.score, &mut self.cursor);
-        let items = &self.score.staves[self.cursor.staff_index].items;
-        let at_gap = gaps::is_gap(items, self.cursor.item_index);
-        // Where the last note of a bar was deleted, another can be entered.
-        self.gap |= deletes && items.get(self.cursor.item_index).is_some_and(gaps::is_sign);
-        self.gap &= !leaves_gap && at_gap;
-        if leaves_signs {
+        // A selection can end between two signs.
+        if self.selection.is_none() {
             self.leave_signs();
         }
     }
@@ -498,34 +484,22 @@ impl EditorState {
             }
             EditorCommand::MoveLeft => {
                 let items = &self.score.staves[self.cursor.staff_index].items;
-                if !self.gap && gaps::is_gap(items, self.cursor.item_index) {
-                    self.gap = true;
-                } else if let Some(before) = hairpins::item_before(items, self.cursor.item_index) {
-                    self.cursor.item_index = before;
-                    self.gap = false;
-                }
+                (self.cursor.item_index, self.on_sign) =
+                    caret::step_left(items, self.cursor.item_index, self.on_sign);
             }
             EditorCommand::MoveRight => {
                 let items = &self.score.staves[self.cursor.staff_index].items;
-                if self.gap {
-                    self.gap = false;
-                    return;
-                }
-                let current = hairpins::skip_marks(items, self.cursor.item_index);
-                self.cursor.item_index = hairpins::skip_marks(items, current + 1);
-                self.gap = gaps::is_gap(items, self.cursor.item_index);
+                (self.cursor.item_index, self.on_sign) =
+                    caret::step_right(items, self.cursor.item_index, self.on_sign);
             }
             EditorCommand::JumpMeasureLeft => {
                 let items = &self.score.staves[self.cursor.staff_index].items;
-                let mut i = self.cursor.item_index;
-                while i > 0 {
-                    i -= 1;
-                    if matches!(items[i], StaffItem::Barline(_)) {
-                        self.cursor.item_index = i;
-                        return;
-                    }
-                }
-                self.cursor.item_index = 0;
+                let at = self.cursor.item_index;
+                // To the start of this bar, or of the one before from there
+                let starts = (0..at).filter(|&i| i == 0 || matches!(items[i - 1], StaffItem::Barline(_)));
+                let starts = starts.map(|i| caret::past_signs(items, hairpins::skip_marks(items, i)));
+                let before = starts.filter(|&i| i < at).last();
+                self.cursor.item_index = before.unwrap_or_else(|| music_start(items));
             }
             EditorCommand::JumpMeasureRight => {
                 let items = &self.score.staves[self.cursor.staff_index].items;
@@ -620,14 +594,16 @@ impl EditorState {
             EditorCommand::InsertBarline => {
                 let at = Cursor { item_index: self.entry_index(selected), ..self.cursor };
                 if let Some(next) = voices::shared_barline(&self.score, &at) {
-                    self.go_past_barline(next);
+                    self.cursor.item_index = next + 1;
+                    self.on_sign = false;
                     return;
                 }
                 self.push_undo();
                 let kind = endings::new_barline(&self.score, &at);
                 let staff = &mut self.score.staves[self.cursor.staff_index];
                 staff.items.insert(at.item_index, StaffItem::Barline(kind));
-                self.go_past_barline(at.item_index);
+                self.cursor.item_index = at.item_index + 1;
+                self.on_sign = false;
                 self.dirty = true;
             }
             EditorCommand::DeleteBefore => {
@@ -636,7 +612,8 @@ impl EditorState {
                 while let Some(sign) = before.filter(|&i| self.is_first_voices(i)) {
                     before = hairpins::item_before(items, sign);
                 }
-                let Some(idx) = before else {
+                // The first clef, key and time signature only go when they are highlighted.
+                let Some(idx) = before.filter(|&i| self.on_sign || i >= opening_end(items)) else {
                     return;
                 };
                 self.push_undo();
@@ -645,7 +622,6 @@ impl EditorState {
                 self.cursor.item_index = idx;
                 fermatas::remove_with_fermata(items, idx);
                 hairpins::remove_empty(items, &mut self.cursor.item_index);
-                self.step_back();
                 self.dirty = true;
             }
             EditorCommand::DeleteAt => {
@@ -721,7 +697,7 @@ impl EditorState {
                     self.cursor = Cursor { staff_index, item_index, pos: self.cursor.pos };
                     self.lyric_verse = Some(verse);
                 } else if or_note {
-                    self.point_at(x, y);
+                    self.point_at_item(x, y);
                     self.start_lyrics();
                 }
             }
@@ -861,6 +837,7 @@ impl EditorState {
             EditorCommand::Extend { .. }
             | EditorCommand::SelectAll
             | EditorCommand::ClearSelection
+            | EditorCommand::DeleteChordNote
             | EditorCommand::PointAt { .. }
             | EditorCommand::SelectArea { .. }
             | EditorCommand::Copy
@@ -890,28 +867,20 @@ impl EditorState {
         }
     }
 
-    /// Index of the item under the cursor, or, in empty space, of the one before it.
+    /// Index of the sign under the cursor, or else of the item before it.
     fn current_item(&self) -> Option<usize> {
         let items = &self.score.staves[self.cursor.staff_index].items;
-        let at = self.cursor.item_index;
-        match items.get(at) {
-            Some(item) if !self.gap && !hairpins::takes_no_place(item) => Some(at),
-            _ => hairpins::item_before(items, at),
+        match self.on_sign {
+            true => Some(self.cursor.item_index),
+            false => hairpins::item_before(items, self.cursor.item_index),
         }
     }
 
-    /// The note, chord or rest under the cursor. Not one next to empty space, and not a rest that the
-    /// next note is going to replace.
-    pub(crate) fn highlighted_item(&self) -> Option<usize> {
-        if self.gap {
-            return None;
-        }
-        let at = self.cursor.item_index;
-        match self.score.staves[self.cursor.staff_index].items.get(at)? {
-            StaffItem::Note(_) | StaffItem::Chord(_) => Some(at),
-            StaffItem::Rest(_) | StaffItem::Space(_) => (self.entry_index(None) != at).then_some(at),
-            _ => None,
-        }
+    /// The note or chord right after the cursor.
+    pub(crate) fn next_note(&self) -> Option<usize> {
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        let at = hairpins::skip_marks(items, self.cursor.item_index);
+        items.get(at).is_some_and(|i| !i.notes().is_empty()).then_some(at)
     }
 
     /// The last selected item on the staff with the cursor.
@@ -928,77 +897,46 @@ impl EditorState {
         range.into_iter().find(|&i| hairpins::is_played(&items[i]))
     }
 
-    /// Where the next item goes: after the last selected one, or else after the one under the
-    /// cursor, or in the empty space there. Only a rest that voices sharing a staff are filled up with is entered over.
+    /// Where the next item goes: after the last selected one, or else at the cursor. After a sign
+    /// when that is highlighted.
     fn entry_index(&self, selected: Option<usize>) -> usize {
-        let staff_index = self.cursor.staff_index;
-        let items = &self.score.staves[staff_index].items;
-        let on = selected.unwrap_or(self.cursor.item_index);
-        if selected.is_none() && self.gap {
-            return dynamics::before_level(items, on);
-        }
-        let after = match items.get(on) {
-            None => items.len(),
-            Some(item) if hairpins::takes_no_place(item) => on,
-            Some(StaffItem::Space(_)) if selected.is_none() && !self.keep_rest => on,
-            Some(StaffItem::Rest(_))
-                if selected.is_none()
-                    && !self.keep_rest
-                    && voices::shares_staff(&self.score.staves, staff_index) =>
-            {
-                on
-            }
-            Some(_) => fermatas::marks_end(items, on),
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        let at = self.cursor.item_index.min(items.len());
+        let place = match selected.or(self.on_sign.then_some(at)) {
+            Some(on) => fermatas::marks_end(items, on),
+            None => dynamics::before_level(items, at),
         };
-        after.max(opening_end(items))
+        place.max(opening_end(items))
     }
 
     /// Whether the cursor is on a barline, clef, signature or the like, where notes and rests
     /// can't be entered. They can after a selection, whatever it ends with.
     fn takes_no_entry(&self, selected: Option<usize>) -> bool {
-        let items = &self.score.staves[self.cursor.staff_index].items;
-        selected.is_none() && !self.gap && items.get(self.cursor.item_index).is_some_and(gaps::is_sign)
+        selected.is_none() && self.on_sign
     }
 
-    /// Moves a cursor that landed on a sign to where notes can be entered after it.
+    /// Moves a cursor that isn't on a sign to where notes can be entered.
     fn leave_signs(&mut self) {
         let items = &self.score.staves[self.cursor.staff_index].items;
-        if items.get(self.cursor.item_index).is_some_and(gaps::is_sign) {
-            (self.cursor.item_index, self.gap) = gaps::past_signs(items, self.cursor.item_index);
+        self.on_sign &= items.get(self.cursor.item_index).is_some_and(caret::is_sign);
+        if !self.on_sign {
+            self.cursor.item_index = caret::past_signs(items, self.cursor.item_index);
         }
     }
 
-    /// Adds a note or rest where `entry_index` says, behind the signatures at the start of a bar.
+    /// Adds a note or rest where `entry_index` says, behind the signatures at the start of a bar,
+    /// and puts the cursor after it.
     fn enter(&mut self, item: StaffItem, selected: Option<usize>) {
         let mut at = self.entry_index(selected);
         let items = &self.score.staves[self.cursor.staff_index].items;
-        let on = selected.unwrap_or(self.cursor.item_index);
-        let opens_bar = |i: &StaffItem| {
-            matches!(i, StaffItem::Barline(_)) || signatures::is_marking(i) && !hairpins::takes_no_place(i)
-        };
-        let in_gap = selected.is_none() && self.gap;
-        if !in_gap && items.get(on).is_some_and(opens_bar) {
+        if selected.is_some_and(|i| caret::is_sign(&items[i])) {
             at = dynamics::before_level(items, signatures::markings_end(items, at));
         }
         self.cursor.item_index = at;
         self.make_room();
         let at = self.cursor.item_index;
         self.score.staves[self.cursor.staff_index].items.insert(at, item);
-        self.stay_after(at);
-    }
-
-    /// Puts the cursor where the next item goes after the one at `index`: on that one, or on the
-    /// trailing slot when nothing follows. In the empty space at the end of a bar, it stays there.
-    fn stay_after(&mut self, index: usize) {
-        let items = &self.score.staves[self.cursor.staff_index].items;
-        let next = hairpins::skip_marks(items, index + 1);
-        self.gap &= gaps::is_gap(items, next);
-        self.cursor.item_index = match next == items.len() {
-            true => index + 1,
-            false if self.gap => next,
-            false => index,
-        };
-        self.keep_rest = true;
+        self.cursor.item_index = at + 1;
     }
 
     /// A repeat starts before the note at the cursor. Other barlines go where the next item would.
@@ -1029,7 +967,7 @@ impl EditorState {
                         if before_cursor {
                             self.cursor.item_index += 1;
                         } else {
-                            self.go_past_barline(at);
+                            self.cursor.item_index = at + 1;
                         }
                         if !ends_staff {
                             return; // the other staves have this barline somewhere else
@@ -1041,35 +979,6 @@ impl EditorState {
         };
         let bar = endings::barline_number(&self.score.staves[staff_index].items, index);
         endings::set_barlines(&mut self.score, bar, kind);
-    }
-
-    /// Goes to the start of the bar that a barline opens, ready to enter its first note.
-    fn go_past_barline(&mut self, index: usize) {
-        self.gap = false;
-        self.stay_after(index);
-        let items = &self.score.staves[self.cursor.staff_index].items;
-        if let Some(start) = gaps::start_of_bar(items, index) {
-            self.cursor.item_index = start;
-            self.gap = true;
-        }
-    }
-
-    /// After deleting backwards, goes to the item before, so that entering goes on from there.
-    pub(crate) fn step_back(&mut self) {
-        let items = &self.score.staves[self.cursor.staff_index].items;
-        let at = self.cursor.item_index;
-        let next = hairpins::skip_marks(items, at);
-        self.gap &= gaps::is_gap(items, next);
-        if self.gap {
-            self.cursor.item_index = next;
-        } else if next < items.len() {
-            let before = hairpins::item_before(items, at);
-            (self.cursor.item_index, self.gap) = match before.filter(|&i| hairpins::is_played(&items[i])) {
-                Some(before) => (before, false),
-                None => gaps::past_signs(items, next), // the first note of a bar was deleted
-            };
-        }
-        self.keep_rest = true;
     }
 
     fn build_note_event(&self) -> NoteEvent {
@@ -1085,8 +994,8 @@ impl EditorState {
         }
     }
 
-    /// Index of the note or chord the cursor refers to: the one under it, or, in empty space
-    /// after a note, the one just entered (so Enter -> Up -> Ctrl+Enter stacks onto it).
+    /// The note or chord right before the cursor, such as the one just entered. Ctrl+Enter stacks
+    /// onto it, and beams and stems change it.
     fn note_at_cursor(&self) -> Option<usize> {
         let items = &self.score.staves[self.cursor.staff_index].items;
         self.current_item()
@@ -1211,8 +1120,7 @@ impl EditorState {
         UndoSnapshot {
             score: self.score.clone(),
             cursor: self.cursor,
-            keep_rest: self.keep_rest,
-            gap: self.gap,
+            on_sign: self.on_sign,
             staff_ids: self.staff_ids.clone(),
         }
     }
@@ -1220,8 +1128,7 @@ impl EditorState {
     fn restore(&mut self, snapshot: UndoSnapshot) {
         self.score = snapshot.score;
         self.cursor = snapshot.cursor;
-        self.keep_rest = snapshot.keep_rest;
-        self.gap = snapshot.gap;
+        self.on_sign = snapshot.on_sign;
         self.staff_ids = snapshot.staff_ids;
     }
 
@@ -1265,7 +1172,7 @@ impl EditorState {
             self.undo_stack.remove(0);
         }
         let staff_ids = self.staff_ids.clone();
-        self.undo_stack.push(UndoSnapshot { score, cursor, keep_rest: self.keep_rest, gap: self.gap, staff_ids });
+        self.undo_stack.push(UndoSnapshot { score, cursor, on_sign: self.on_sign, staff_ids });
         self.redo_stack.clear();
     }
 }
@@ -1311,10 +1218,7 @@ mod tests {
 
         // Jump left across barline
         ed.apply(EditorCommand::JumpMeasureLeft);
-        assert!(matches!(
-            ed.score.staves[0].items[ed.cursor.item_index],
-            StaffItem::Barline(_)
-        ));
+        assert_eq!(ed.cursor.item_index, initial_len);
         assert_eq!(ed.status().bar_number, 1);
 
         // Undo removes barline, redo restores it
@@ -1325,7 +1229,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_enter_adds_to_current_note_under_cursor() {
+    fn ctrl_enter_adds_to_the_note_before_the_cursor() {
         let mut ed = EditorState::new();
         let start = ed.score.staves[0].items.len();
 
@@ -1335,9 +1239,9 @@ mod tests {
         ed.apply(EditorCommand::MoveUp);
         ed.apply(EditorCommand::InsertNote); // index = start + 1
 
-        // Move left so cursor sits directly on the second note (start + 1)
-        ed.apply(EditorCommand::MoveLeft);
-        assert_eq!(ed.cursor.item_index, start + 1);
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::MoveLeft); // between the second and the third
+        assert_eq!(ed.cursor.item_index, start + 2);
 
         // Move up and press Ctrl+Enter — must attach to note at start + 1, NOT start!
         ed.apply(EditorCommand::MoveUp);
@@ -1372,9 +1276,9 @@ mod tests {
         assert_eq!(enter(&mut ed, EditorCommand::AddChordNote), Some(start));
         // Inserted between two notes.
         ed.apply(EditorCommand::InsertNote);
-        ed.cursor.item_index = start;
+        ed.cursor.item_index = start + 1;
         assert_eq!(enter(&mut ed, EditorCommand::InsertNote), Some(start + 1));
-        // Stacked onto the note under the cursor.
+        // Stacked onto the note before the cursor.
         assert_eq!(enter(&mut ed, EditorCommand::AddChordNote), Some(start + 1));
         assert_eq!(enter(&mut ed, EditorCommand::InsertRest), None);
     }
@@ -1402,7 +1306,6 @@ mod tests {
         let chord = &ed.score.staves[0].items[start + 1];
         assert!(chord.notes().iter().all(|n| n.beam == BeamMode::Join));
 
-        ed.apply(EditorCommand::MoveLeft);
         ed.apply(EditorCommand::SetBeamMode {
             mode: BeamMode::Flag,
         });
@@ -1460,7 +1363,7 @@ mod tests {
         ed.apply(EditorCommand::InsertNote);
         // Stacking onto a grace note follows it, whatever is set for the next note.
         ed.apply(EditorCommand::MoveUp);
-        ed.cursor.item_index = start;
+        ed.cursor.item_index = start + 1;
         ed.apply(EditorCommand::AddChordNote);
         let items = &ed.score.staves[0].items;
         assert!(items[start].notes().len() == 2 && items[start].is_grace());
@@ -1573,14 +1476,14 @@ mod tests {
     }
 
     #[test]
-    fn enter_adds_after_the_highlighted_note() {
+    fn enter_adds_a_note_at_the_cursor() {
         let mut ed = with_music(&[Some(1), Some(2)]);
-        ed.cursor.item_index = 3;
+        ed.cursor.item_index = 4;
         // Going on from there keeps the order in which the notes were entered.
         enter_at(&mut ed, 5);
         enter_at(&mut ed, 6);
         assert_eq!(sketch(&ed), [Some(1), Some(5), Some(6), Some(2)]);
-        assert_eq!(ed.cursor.item_index, 5);
+        assert_eq!(ed.cursor.item_index, 6);
         ed.apply(EditorCommand::InsertBarline);
         enter_at(&mut ed, 7);
         assert_eq!(sketch(&ed), [Some(1), Some(5), Some(6), None, Some(7), Some(2)]);
@@ -1590,12 +1493,11 @@ mod tests {
         enter_at(&mut ed, 8);
         assert_eq!(sketch(&ed), [Some(1), Some(5), Some(8), Some(2)]);
 
-        // On the last note, and in the empty space before the first one
-        ed.cursor.item_index = 6;
+        // After the last note, and before the first one
+        ed.cursor.item_index = 7;
         enter_at(&mut ed, 3);
         assert_eq!((sketch(&ed)[4], ed.cursor.item_index), (Some(3), 8));
         ed.apply(EditorCommand::JumpStaffStart);
-        ed.apply(EditorCommand::MoveLeft);
         enter_at(&mut ed, 9);
         assert_eq!(sketch(&ed)[..2], [Some(9), Some(1)]);
     }
@@ -1605,14 +1507,14 @@ mod tests {
         let mut ed = with_music(&[Some(1), None, Some(2), None]);
         let score = ed.score.clone();
         for sign in [0, 1, 2, 4, 6] {
-            ed.cursor.item_index = sign;
+            (ed.cursor.item_index, ed.on_sign) = (sign, true);
             for cmd in [EditorCommand::InsertNote, EditorCommand::AddChordNote, EditorCommand::InsertRest] {
                 ed.apply(cmd);
-                assert_eq!((&ed.score, ed.cursor.item_index), (&score, sign));
+                assert_eq!((&ed.score, ed.cursor.item_index, ed.on_sign), (&score, sign, true));
             }
         }
         assert!(!ed.dirty && !ed.status().can_undo);
-        // The empty space after a barline is one step on.
+        // The place after a barline is one step on.
         ed.cursor.item_index = 4;
         ed.apply(EditorCommand::MoveRight);
         enter_at(&mut ed, 5);
@@ -1623,7 +1525,7 @@ mod tests {
         let mut ed = with_music(&[Some(1), None, Some(2)]);
         let signs = [StaffItem::Fermata, StaffItem::KeySignature(2)];
         ed.score.staves[0].items.splice(5..5, signs.clone());
-        ed.cursor.item_index = 6;
+        (ed.cursor.item_index, ed.on_sign) = (6, true);
         ed.apply(EditorCommand::MoveRight);
         enter_at(&mut ed, 5);
         assert_eq!(ed.score.staves[0].items[5..7], signs);
@@ -1633,17 +1535,17 @@ mod tests {
     #[test]
     fn deleting_leaves_a_place_to_enter() {
         // The only note of a bar, the first one, and one after a new clef in the middle
-        for key in [EditorCommand::DeleteBefore, EditorCommand::DeleteAt] {
+        for (key, after) in [(EditorCommand::DeleteBefore, 1), (EditorCommand::DeleteAt, 0)] {
             let mut ed = with_music(&[Some(1), None, Some(2), None]);
             for (at, expected) in [(5, [Some(1), None, Some(7), None]), (3, [Some(7), None, Some(7), None])] {
-                (ed.cursor.item_index, ed.gap) = (at, false);
+                ed.cursor.item_index = at + after;
                 ed.apply(key.clone());
                 enter_at(&mut ed, 7);
                 assert_eq!(sketch(&ed), expected);
             }
             let mut ed = with_music(&[Some(1), Some(2), None]);
             ed.score.staves[0].items.insert(4, StaffItem::Clef(ClefType::Bass));
-            ed.cursor.item_index = 5;
+            ed.cursor.item_index = 5 + after;
             ed.apply(key);
             enter_at(&mut ed, 7);
             assert_eq!(sketch(&ed), [Some(1), None, Some(7), None]);
@@ -1668,57 +1570,70 @@ mod tests {
     }
 
     #[test]
-    fn the_cursor_stops_in_empty_space_at_both_ends_of_a_bar() {
+    fn the_cursor_goes_between_the_notes_and_onto_the_signs() {
         let mut ed = with_music(&[Some(1), Some(2), None, Some(3), None, None]);
-        ed.cursor.item_index = 2; // time signature
+        (ed.cursor.item_index, ed.on_sign) = (1, true); // key signature
         let mut stops = Vec::new();
         while ed.cursor.item_index < ed.score.staves[0].items.len() {
             ed.apply(EditorCommand::MoveRight);
-            stops.push((ed.cursor.item_index, ed.gap));
+            stops.push((ed.cursor.item_index, ed.on_sign));
         }
         let expected = [
-            (3, true), (3, false), (4, false), (5, true), (5, false),
-            (6, true), (6, false), (7, true), (7, false),
-            (8, true), (8, false), (9, false), // an empty bar has one
+            (2, true), (3, false), (4, false), (5, false), (5, true),
+            (6, false), (7, false), (7, true),
+            (8, false), (8, true), (9, false), // an empty bar has one place
         ];
         assert_eq!(stops, expected);
         for stop in expected.iter().rev().skip(1) {
             ed.apply(EditorCommand::MoveLeft);
-            assert_eq!((ed.cursor.item_index, ed.gap), *stop);
+            assert_eq!((ed.cursor.item_index, ed.on_sign), *stop);
         }
+        // By bars, to the start of this one first
+        ed.cursor.item_index = 7;
+        for expected in [6, 3, 3] {
+            ed.apply(EditorCommand::JumpMeasureLeft);
+            assert_eq!(ed.cursor.item_index, expected);
+        }
+        ed.apply(EditorCommand::JumpMeasureRight);
+        assert_eq!((ed.cursor.item_index, ed.on_sign), (6, false));
     }
 
     #[test]
-    fn enter_fills_the_empty_space() {
+    fn enter_and_backspace_work_as_in_a_text() {
         let mut ed = with_music(&[Some(1), None, Some(2)]);
-        // At the end of a bar, it goes on there, and so does Backspace.
-        (ed.cursor.item_index, ed.gap) = (4, true);
+        ed.cursor.item_index = 4; // at the end of the bar
         enter_at(&mut ed, 5);
         enter_at(&mut ed, 6);
         assert_eq!(sketch(&ed), [Some(1), Some(5), Some(6), None, Some(2)]);
-        assert_eq!((ed.cursor.item_index, ed.gap), (6, true));
+        assert_eq!(ed.cursor.item_index, 6);
         assert_eq!(ed.entered_item(&EditorCommand::InsertNote), Some(5));
         ed.apply(EditorCommand::DeleteBefore);
-        assert_eq!((sketch(&ed)[2], ed.cursor.item_index, ed.gap), (None, 5, true));
+        assert_eq!((sketch(&ed)[2], ed.cursor.item_index), (None, 5));
         ed.apply(EditorCommand::Undo);
-        assert_eq!((ed.cursor.item_index, ed.gap), (6, true));
+        assert_eq!(ed.cursor.item_index, 6);
 
-        // At the start of one, the first note keeps its dots and its dynamic.
+        // Before the first note, the signatures stay unless one is highlighted.
+        let mut opening = with_music(&[Some(1)]);
+        opening.cursor.item_index = 3;
+        opening.apply(EditorCommand::DeleteBefore);
+        assert_eq!((opening.score.staves[0].items.len(), opening.dirty), (4, false));
+        opening.apply(EditorCommand::MoveLeft);
+        opening.apply(EditorCommand::DeleteBefore);
+        assert_eq!(opening.score.staves[0].items.len(), 3);
+
+        // Dots are for the next note. The first note of the bar keeps its dynamic.
         ed.score.staves[0].items.insert(7, StaffItem::Dynamic(crate::model::DynamicMarking::F));
-        (ed.cursor.item_index, ed.gap) = (8, true);
+        ed.cursor.item_index = 8;
         ed.apply(EditorCommand::ToggleDot);
-        assert_eq!((ed.entry.duration.dots, ed.gap), (1, true));
+        assert_eq!(ed.entry.duration.dots, 1);
         enter_at(&mut ed, 7);
-        assert_eq!(ed.score.staves[0].items[7].notes()[0].pos, 7);
-        assert_eq!((ed.cursor.item_index, ed.gap), (7, false));
         enter_at(&mut ed, 8);
-        assert_eq!(ed.score.staves[0].items[8].notes()[0].pos, 8);
+        assert_eq!(sketch(&ed)[4..], [Some(7), Some(8), None, Some(2)]);
 
-        // A new barline in the middle leaves the cursor at the start of the bar after it.
         ed.apply(EditorCommand::InsertBarline);
-        assert_eq!((ed.cursor.item_index, ed.gap), (11, true)); // before the dynamic's note
+        assert_eq!(sketch(&ed)[4..], [Some(7), Some(8), None, None, Some(2)]);
         ed.apply(EditorCommand::DeleteBefore);
-        assert_eq!((ed.cursor.item_index, ed.gap), (8, false));
+        assert_eq!(sketch(&ed)[4..], [Some(7), Some(8), None, Some(2)]);
     }
 
     #[test]
@@ -1735,6 +1650,7 @@ mod tests {
         assert!(ed.notice.is_some());
         assert!(!ed.dirty);
 
+        ed.cursor.item_index = 4;
         set(&mut ed, BarlineType::RepeatEnd);
         assert_eq!(bars(&ed, 0), [BarlineType::RepeatEnd]);
         set(&mut ed, BarlineType::Double); // right after it, so that one
@@ -1743,6 +1659,7 @@ mod tests {
         ed.cursor.item_index = 5;
         set(&mut ed, BarlineType::RepeatStart); // before that note
         assert_eq!(bars(&ed, 0), [BarlineType::RepeatStart]);
+        ed.apply(EditorCommand::MoveRight);
         set(&mut ed, BarlineType::Final); // after it
         assert_eq!(bars(&ed, 0), [BarlineType::RepeatStart, BarlineType::Final]);
         ed.apply(EditorCommand::Undo);
@@ -1752,6 +1669,7 @@ mod tests {
         ed.score.staves[1].items.push(StaffItem::Barline(BarlineType::Single));
         ed.cursor.item_index = 5;
         set(&mut ed, BarlineType::RepeatStart);
+        ed.apply(EditorCommand::MoveRight);
         set(&mut ed, BarlineType::Double);
         assert_eq!(bars(&ed, 1), [BarlineType::RepeatStart]);
     }
