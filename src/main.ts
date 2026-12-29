@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   applyCommand,
   getFrame,
+  setViewWidth,
   isTauriRuntime,
   play,
   playbackPosition,
@@ -748,6 +749,40 @@ window.addEventListener("keyup", (e) => {
 });
 
 window.addEventListener("resize", () => scheduleRender());
+
+/** Room for the page in the stage; `sent` is what the score was last laid out for. */
+const viewWidth = { now: 0, sent: 0, sending: false };
+
+/** Has the staves drawn as wide as the stage. Widths passed while a call is on its way are skipped. */
+async function fitToStage(): Promise<void> {
+  if (viewWidth.sending) return;
+  viewWidth.sending = true;
+  try {
+    while (viewWidth.sent !== viewWidth.now) {
+      viewWidth.sent = viewWidth.now;
+      const frame = await setViewWidth(viewWidth.sent);
+      // Only the page has changed, so messages in the status must not show again.
+      if (currentFrame) {
+        currentFrame = frame;
+        scheduleRender();
+      } else {
+        updateUI(frame);
+      }
+    }
+  } catch (err) {
+    showToast(String(err));
+  } finally {
+    viewWidth.sending = false;
+  }
+}
+
+// Also notices a scroll bar that takes some of the room.
+new ResizeObserver(([entry]) => {
+  const paper = canvas.parentElement!;
+  const border = paper.offsetWidth - paper.clientWidth;
+  viewWidth.now = Math.max(0, Math.floor(entry.contentRect.width) - border);
+  void fitToStage();
+}).observe(stage);
 
 // Bootstrap
 wireWindowControls();
