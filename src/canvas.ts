@@ -1,4 +1,5 @@
 import type { PageView } from "./page";
+import type { Theme } from "./themes";
 import type {
   Accidental,
   ClefType,
@@ -6,7 +7,6 @@ import type {
   LayoutScene,
   MusicFontId,
   StatusSnapshot,
-  ThemeMode,
 } from "./types";
 
 interface SmuflMetrics {
@@ -114,7 +114,7 @@ export type DrawContext = Pick<
   stroke(): void;
 };
 
-const PALETTES: Record<ThemeMode | "print", ScorePalette> = {
+const PALETTES: Record<Theme | "print", ScorePalette> = {
   print: {
     paper: "#fff",
     ink: "#000",
@@ -153,6 +153,58 @@ const PALETTES: Record<ThemeMode | "print", ScorePalette> = {
     playhead: "rgba(74, 222, 128, 0.32)",
     selection: "rgba(96, 165, 250, 0.3)",
     warning: "#f59e0b",
+  },
+  sage: {
+    paper: "#fbfcf6",
+    ink: "#1b2a20",
+    muted: "#56675a",
+    staff: "#5f7063",
+    accent: "#3a7a55",
+    accentSoft: "rgba(58, 122, 85, 0.08)",
+    accentBorder: "rgba(58, 122, 85, 0.38)",
+    accentGhost: "rgba(58, 122, 85, 0.42)",
+    playhead: "rgba(217, 148, 30, 0.3)",
+    selection: "rgba(58, 122, 85, 0.2)",
+    warning: "#b45309",
+  },
+  classic: {
+    paper: "#ffffff",
+    ink: "#000000",
+    muted: "#4f4f4f",
+    staff: "#4a4a4a",
+    accent: "#1f3a93",
+    accentSoft: "rgba(31, 58, 147, 0.08)",
+    accentBorder: "rgba(31, 58, 147, 0.38)",
+    accentGhost: "rgba(31, 58, 147, 0.42)",
+    playhead: "rgba(22, 163, 74, 0.3)",
+    selection: "rgba(31, 58, 147, 0.2)",
+    warning: "#b45309",
+  },
+  nordic: {
+    paper: "#2b303b",
+    ink: "#e5e9f0",
+    muted: "#a3afc3",
+    staff: "#6f7d96",
+    accent: "#88c0d0",
+    accentSoft: "rgba(136, 192, 208, 0.13)",
+    accentBorder: "rgba(136, 192, 208, 0.46)",
+    accentGhost: "rgba(136, 192, 208, 0.5)",
+    playhead: "rgba(163, 190, 140, 0.3)",
+    selection: "rgba(136, 192, 208, 0.3)",
+    warning: "#ebcb8b",
+  },
+  synthwave: {
+    paper: "#1f162d",
+    ink: "#f3ecff",
+    muted: "#a896cb",
+    staff: "#6f5e98",
+    accent: "#ff7edb",
+    accentSoft: "rgba(255, 126, 219, 0.13)",
+    accentBorder: "rgba(255, 126, 219, 0.46)",
+    accentGhost: "rgba(255, 126, 219, 0.5)",
+    playhead: "rgba(54, 249, 246, 0.3)",
+    selection: "rgba(255, 126, 219, 0.3)",
+    warning: "#fede5d",
   },
 };
 
@@ -208,7 +260,7 @@ export function renderScene(
   ctx: CanvasRenderingContext2D,
   scene: LayoutScene,
   view: PageView,
-  theme: ThemeMode,
+  theme: Theme,
   musicFont: MusicFontId,
   playheads: readonly Playhead[] = [],
   showBarWarnings = true,
@@ -249,7 +301,7 @@ export function drawPrimitives(
   ctx: DrawContext,
   primitives: readonly DrawPrimitive[],
   staffSpace: number,
-  theme: ThemeMode | "print",
+  theme: Theme | "print",
   musicFont: MusicFontId,
 ): void {
   for (const p of primitives) {
@@ -426,7 +478,7 @@ export function renderNotePreview(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
   status: StatusSnapshot,
-  theme: ThemeMode,
+  theme: Theme,
   musicFont: MusicFontId,
 ): void {
   const palette = PALETTES[theme];
@@ -600,7 +652,7 @@ export function renderClefPreview(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
   clef: ClefType,
-  theme: ThemeMode,
+  theme: Theme,
   musicFont: MusicFontId,
 ): void {
   const palette = PALETTES[theme];

@@ -1,4 +1,5 @@
 import type { SignatureKind } from "./signatures";
+import type { ThemeChoice } from "./themes";
 import type { EditorCommand, Extent, Interval, MusicFontId } from "./types";
 import type { ZoomChange } from "./zoom";
 
@@ -15,7 +16,7 @@ export type KeyAction =
   | { kind: "exit" }
   | { kind: "export" }
   | { kind: "settings" }
-  | { kind: "theme" }
+  | { kind: "theme"; to: ThemeChoice }
   | { kind: "barWarnings" }
   | { kind: "zoom"; to: ZoomChange }
   | { kind: "font"; font: MusicFontId }
