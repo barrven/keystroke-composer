@@ -180,7 +180,7 @@ keystroke-composer/
 
 | Key | Action |
 | :--- | :--- |
-| `Up` / `Down` | Move cursor diatonically up/down one line or space. With one chord selected, pick a single note of it |
+| `Up` / `Down` | Move cursor diatonically up/down one line or space. With one note or chord selected, go through the lines and spaces in it: a note there is picked, and elsewhere a ghost note shows what `Ctrl+Enter` adds |
 | `Left` / `Right` | Move the cursor between the notes, and onto barlines, clefs and signatures (`Ctrl+Left/Right` jumps to the start of a bar) |
 | `Home` / `End` | Start / end of the staff |
 | `PageUp` / `PageDown` | Switch active staff |
@@ -194,7 +194,7 @@ keystroke-composer/
 | `Alt+Up` / `Alt+Down` | Move the selected notes a half step |
 | `Ctrl+T` | Transpose the selection by any amount |
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, at the blinking cursor. Does nothing on a highlighted barline, clef or signature |
-| `Ctrl+Enter` | Add notehead at cursor pitch to the note before the cursor (build chord) |
+| `Ctrl+Enter` | Add notehead at cursor pitch to the note before the cursor, or to the selected note or chord |
 | `Space` | Insert rest of selected duration, in the same place |
 | `Tab` | Insert barline at the cursor; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
@@ -266,7 +266,7 @@ To change only the title or a staff's name, double-click it on the page. `Enter`
 
 Drag over notes to select them, on one staff or several, or hold `Shift` with the keys that move the cursor. The cursor is a blinking line between two notes, as in a text, with a ghost note where `Enter` puts the next one. A click on the left half of a note puts it before that note, and on the right half after it. Clicking a barline, clef or signature highlights that sign, and nothing can be entered on it. While something is selected, the cursor is hidden. `Shift+click` selects up to where you click.
 
-To change one note of a chord, select the chord with `Shift+Left` or `Shift+Right` and pick the note with `Up` or `Down`, or click the notehead. `Ctrl+Up/Down` then moves only that note, past the others where they are in its way, and `Ctrl+Backspace` or `Ctrl+Delete` deletes it. Without `Ctrl`, `Backspace` deletes the whole chord. Going past the top or bottom note selects the whole chord again.
+To change one note of a chord, select the chord with `Shift+Left` or `Shift+Right` and go to the note with `Up` or `Down`, or click the notehead. Between the notes, a ghost note shows where `Ctrl+Enter` adds one to the chord, with the length of the chord. `Ctrl+Up/Down` then moves only that note, past the others where they are in its way, and `Ctrl+Backspace` or `Ctrl+Delete` deletes it. Without `Ctrl`, `Backspace` deletes the whole chord.
 
 - Pasting inserts at the cursor and moves what follows along. With something selected, it replaces that.
 - Notes copied from several staves go back to those staves when the cursor is on one of them, and otherwise to the cursor's staff and the ones below. A staff that is still too short is filled up with rests.

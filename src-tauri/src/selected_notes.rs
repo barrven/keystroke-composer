@@ -93,7 +93,7 @@ fn selected<'a>(score: &'a mut Score, ranges: &'a Ranges) -> impl Iterator<Item 
     })
 }
 
-fn notes_mut(item: &mut StaffItem) -> &mut [NoteEvent] {
+pub(crate) fn notes_mut(item: &mut StaffItem) -> &mut [NoteEvent] {
     match item {
         StaffItem::Note(note) => std::slice::from_mut(note),
         StaffItem::Chord(notes) => notes,

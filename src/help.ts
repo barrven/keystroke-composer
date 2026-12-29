@@ -8,7 +8,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
   {
     title: "Moving around",
     keys: [
-      ["↑ ↓", "Up or down a line or space, or pick a note of a selected chord", "arrow move cursor pitch"],
+      ["↑ ↓", "Up or down a line or space, also inside a selected chord", "arrow move cursor pitch"],
       ["← →", "Before or after a note, or onto a sign", "arrow move cursor left right note"],
       ["Ctrl+← →", "Previous or next bar", "arrow move cursor left right measure"],
       ["Home / End", "Start or end of the staff", "beginning"],
@@ -22,7 +22,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
     title: "Entering music",
     keys: [
       ["Enter / tap Alt", "Note", "insert add enter"],
-      ["Ctrl+Enter", "Add a note to the chord"],
+      ["Ctrl+Enter", "Add a note to the chord before the cursor, or to the selected one"],
       ["Space", "Rest"],
       ["Tab", "Barline", "bar line measure"],
       ["Shift+Tab", "Change the barline", "bar line repeat sign double final"],

@@ -544,39 +544,17 @@ impl EditorState {
                 self.dirty = true;
             }
             EditorCommand::AddChordNote => {
-                let mut new_note = self.build_note_event();
+                let new_note = self.build_note_event();
                 let target_idx = self.note_at_cursor();
                 if target_idx.is_none() && self.takes_no_entry(selected) {
                     return;
                 }
                 self.push_undo();
                 if let Some(idx) = target_idx {
-                    let staff = &mut self.score.staves[self.cursor.staff_index];
-                    new_note.beam = staff.items[idx].beam_mode();
-                    new_note.grace = staff.items[idx].is_grace();
-                    if new_note.grace != self.entry.grace {
-                        new_note.duration = staff.items[idx].notes()[0].duration;
-                    }
-                    match staff.items.get_mut(idx) {
-                        Some(StaffItem::Note(existing)) => {
-                            let mut notes = vec![existing.clone()];
-                            if notes.iter().all(|n| n.pos != new_note.pos) {
-                                notes.push(new_note);
-                                notes.sort_by_key(|n| n.pos);
-                            }
-                            staff.items[idx] = StaffItem::Chord(notes);
-                        }
-                        Some(StaffItem::Chord(notes)) => {
-                            if notes.iter().all(|n| n.pos != new_note.pos) {
-                                notes.push(new_note);
-                                notes.sort_by_key(|n| n.pos);
-                            }
-                        }
-                        _ => unreachable!(),
-                    }
-                } else {
-                    self.enter(StaffItem::Note(new_note), selected);
+                    self.stack_note(idx, None);
+                    return;
                 }
+                self.enter(StaffItem::Note(new_note), selected);
                 self.clear_one_shot_modifiers();
                 self.dirty = true;
             }
@@ -862,7 +840,10 @@ impl EditorState {
     /// `None` when `cmd` does not enter a pitch.
     pub fn entered_item(&self, cmd: &EditorCommand) -> Option<usize> {
         match cmd {
-            EditorCommand::InsertNote | EditorCommand::AddChordNote => self.current_item(),
+            EditorCommand::InsertNote => self.current_item(),
+            EditorCommand::AddChordNote => {
+                self.selected_note().map(|(_, item)| item).or_else(|| self.current_item())
+            }
             _ => None,
         }
     }
@@ -979,6 +960,26 @@ impl EditorState {
         };
         let bar = endings::barline_number(&self.score.staves[staff_index].items, index);
         endings::set_barlines(&mut self.score, bar, kind);
+    }
+
+    /// Adds the next note to the note or chord at `index`. Grace notes keep their own length.
+    pub(crate) fn stack_note(&mut self, index: usize, duration: Option<Duration>) {
+        let mut note = self.build_note_event();
+        let item = &mut self.score.staves[self.cursor.staff_index].items[index];
+        let mut notes = item.notes().to_vec();
+        note.beam = notes[0].beam;
+        note.grace = notes[0].grace;
+        if note.grace != self.entry.grace {
+            note.duration = notes[0].duration;
+        }
+        note.duration = duration.unwrap_or(note.duration);
+        if notes.iter().all(|n| n.pos != note.pos) {
+            notes.push(note);
+            notes.sort_by_key(|n| n.pos);
+            *item = StaffItem::Chord(notes);
+        }
+        self.clear_one_shot_modifiers();
+        self.dirty = true;
     }
 
     fn build_note_event(&self) -> NoteEvent {

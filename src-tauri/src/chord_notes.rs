@@ -1,67 +1,85 @@
-//! Picking one note of a chord, to move it or delete it on its own. The chord stays selected as a
-//! whole, and `Selection::head` tells which of its notes was picked, counted from the lowest.
+//! Going up and down inside a selected note or chord, to add a note to it, or to pick one of its
+//! notes and move it or delete it on its own. The chord stays selected as a whole, and with
+//! `Selection::stepping` the cursor's line or space counts: the note there is the picked one, and
+//! where there is none, a ghost note shows what Ctrl+Enter would add.
 
 use std::ops::Range;
 
 use crate::caret;
-use crate::editor::{Cursor, EditorState};
+use crate::editor::{Cursor, EditorState, MAX_CURSOR_POS, MIN_CURSOR_POS};
 use crate::hairpins::{is_played, skip_marks};
 use crate::layout::{head_center, NOTEHEAD_HALF_WIDTH};
-use crate::model::{NoteEvent, Score, StaffItem};
-use crate::selected_notes::{transpose, Interval};
+use crate::model::StaffItem;
+use crate::selected_notes::{notes_mut, transpose, Interval};
 use crate::selection::Selection;
 
 /// Notes above each other that a picked note may have to jump over
 const MAX_JUMP: i32 = 24;
 
-fn chord_at(score: &Score, staff: usize, item: usize) -> Option<&Vec<NoteEvent>> {
-    match score.staves.get(staff)?.items.get(item)? {
-        StaffItem::Chord(notes) if notes.len() > 1 => Some(notes),
-        _ => None,
-    }
-}
-
 impl EditorState {
-    /// Staff and item of the chord that is selected, when nothing else is.
-    fn selected_chord(&self) -> Option<(usize, usize)> {
+    /// Staff and item of the note or chord that is selected, when nothing else is.
+    pub(crate) fn selected_note(&self) -> Option<(usize, usize)> {
         let (staff, range) = self.selection.as_ref()?.only_range()?;
         let items = &self.score.staves[staff].items;
-        let mut played = range.filter(|&i| is_played(&items[i]) || caret::is_sign(&items[i]));
-        let (item, None) = (played.next()?, played.next()) else { return None };
-        chord_at(&self.score, staff, item).map(|_| (staff, item))
+        let mut placed = range.filter(|&i| is_played(&items[i]) || caret::is_sign(&items[i]));
+        let (item, None) = (placed.next()?, placed.next()) else { return None };
+        (staff == self.cursor.staff_index && !items[item].notes().is_empty()).then_some((staff, item))
+    }
+
+    /// Staff, item and, when there is one at the cursor's line or space, the number of the note.
+    fn stepped_to(&self) -> Option<(usize, usize, Option<usize>)> {
+        self.selection.as_ref().filter(|s| s.stepping)?;
+        let (staff, item) = self.selected_note()?;
+        let notes = self.score.staves[staff].items[item].notes();
+        Some((staff, item, notes.iter().position(|n| n.pos == self.cursor.pos)))
     }
 
     /// Staff, item and number of the picked note.
     pub(crate) fn picked_note(&self) -> Option<(usize, usize, usize)> {
-        let head = self.selection.as_ref()?.head?;
-        let (staff, item) = self.selected_chord()?;
-        Some((staff, item, head))
+        let (staff, item, head) = self.stepped_to()?;
+        Some((staff, item, head?))
     }
 
-    /// Up and Down in a selected chord go through its notes, from the bottom or the top. After the
-    /// last one, the whole chord is selected again. Returns whether a chord is selected.
-    pub(crate) fn pick_next(&mut self, up: bool) -> bool {
-        let Some((staff, item)) = self.selected_chord() else { return false };
-        let count = self.score.staves[staff].items[item].notes().len();
-        let head = self.selection.as_ref().and_then(|s| s.head);
-        let next = match (head, up) {
-            (None, true) => Some(0),
-            (None, false) => Some(count - 1),
-            (Some(head), true) => Some(head + 1).filter(|&h| h < count),
-            (Some(head), false) => head.checked_sub(1),
+    /// Item that Ctrl+Enter would add a note to at the cursor's line or space.
+    pub(crate) fn ghost_in_chord(&self) -> Option<usize> {
+        self.stepped_to().filter(|(_, _, head)| head.is_none()).map(|(_, item, _)| item)
+    }
+
+    /// Up and Down in a selected note or chord go through the lines and spaces, starting at the
+    /// bottom or the top note of a chord. Returns whether a note or chord is selected.
+    pub(crate) fn step_in_chord(&mut self, up: bool) -> bool {
+        let Some((staff, item)) = self.selected_note() else { return false };
+        let by = if up { 1 } else { -1 };
+        let all = || self.score.staves[staff].items[item].notes().iter().map(|n| n.pos);
+        let count = all().count();
+        let end = if up { all().min() } else { all().max() };
+        let pos = match end {
+            Some(end) if self.stepped_to().is_none() => if count > 1 { end } else { end + by },
+            _ => self.cursor.pos + by,
         };
-        self.pick(next);
+        self.step_to(pos.clamp(MIN_CURSOR_POS, MAX_CURSOR_POS));
         true
     }
 
-    fn pick(&mut self, head: Option<usize>) {
-        let Some((staff, item)) = self.selected_chord() else { return };
-        if let Some(head) = head {
-            self.cursor.pos = self.score.staves[staff].items[item].notes()[head].pos;
-        }
+    fn step_to(&mut self, pos: i32) {
+        self.cursor.pos = pos;
         if let Some(selection) = &mut self.selection {
-            selection.head = head;
+            selection.stepping = true;
         }
+    }
+
+    /// Adds a note to the selected note or chord, which stays selected to go on from there.
+    /// Returns whether a note or chord is selected.
+    pub(crate) fn add_to_selected(&mut self) -> bool {
+        let Some((staff, item)) = self.selected_note() else { return false };
+        let notes = self.score.staves[staff].items[item].notes();
+        if notes.iter().all(|n| n.pos != self.cursor.pos) {
+            let duration = notes[0].duration;
+            self.push_undo();
+            self.stack_note(item, Some(duration));
+        }
+        self.step_to(self.cursor.pos);
+        true
     }
 
     /// Picks the note of a chord that was clicked on, if any.
@@ -70,12 +88,12 @@ impl EditorState {
         let items = &self.score.staves[staff].items;
         let Some(item) = caret::item_at(items, &xs[staff], x) else { return };
         let on_head = (head_center(Some(&items[item]), xs[staff][item]) - x).abs() <= NOTEHEAD_HALF_WIDTH + 1.0;
-        let head = chord_at(&self.score, staff, item).and_then(|notes| notes.iter().position(|n| n.pos == pos));
-        if let (true, Some(head)) = (on_head, head) {
+        let notes = items[item].notes();
+        if on_head && notes.len() > 1 && notes.iter().any(|n| n.pos == pos) {
             let anchor = Cursor { item_index: item, ..self.cursor };
             self.cursor.item_index = skip_marks(items, item + 1);
             self.select_from(anchor);
-            self.pick(Some(head));
+            self.step_to(pos);
         }
     }
 
@@ -93,19 +111,18 @@ impl EditorState {
                 self.notice = Some(why.into());
                 return;
             }
-            let StaffItem::Chord(notes) = &mut score.staves[staff].items[item] else { return };
+            let notes = notes_mut(&mut score.staves[staff].items[item]);
             let pos = notes[head].pos;
             if notes.iter().filter(|n| n.pos == pos).count() > 1 {
                 continue;
             }
             notes.sort_by_key(|n| n.pos);
-            let head = notes.iter().position(|n| n.pos == pos);
             if score != self.score {
                 self.push_undo();
                 self.score = score;
                 self.dirty = true;
             }
-            self.pick(head);
+            self.step_to(pos);
             return;
         }
     }
@@ -113,9 +130,13 @@ impl EditorState {
     /// Deletes the picked note and picks the one below it, or the new lowest one.
     pub(crate) fn delete_picked(&mut self) {
         let Some((staff, item, head)) = self.picked_note() else {
-            self.notice = Some("Select a chord with Shift+Left or Right, then pick a note of it with Up or Down".into());
+            self.notice = Some("Select a chord with Shift+Left or Right, then go to one of its notes with Up or Down".into());
             return;
         };
+        if self.score.staves[staff].items[item].notes().len() == 1 {
+            self.delete_selection();
+            return;
+        }
         self.push_undo();
         let chord = &mut self.score.staves[staff].items[item];
         let StaffItem::Chord(notes) = chord else { return };
@@ -129,14 +150,11 @@ impl EditorState {
         if !gone.lyrics.is_empty() {
             holder.lyrics = gone.lyrics;
         }
+        let pos = notes[head.saturating_sub(1)].pos;
         if notes.len() == 1 {
             *chord = StaffItem::Note(notes.remove(0));
-            if let Some(selection) = &mut self.selection {
-                selection.head = None;
-            }
-        } else {
-            self.pick(Some(head.saturating_sub(1)));
         }
+        self.step_to(pos);
         self.dirty = true;
     }
 }
@@ -183,18 +201,16 @@ mod tests {
     }
 
     #[test]
-    fn up_and_down_go_through_the_notes_of_a_chord() {
+    fn up_and_down_go_through_the_places_in_a_chord() {
         let (mut ed, chord) = with_chord();
-        let picked = |ed: &EditorState| ed.picked_note().map(|(_, _, head)| head);
-        for expected in [Some(0), Some(1), Some(2), None, Some(0)] {
+        let at = |ed: &EditorState| (ed.cursor.pos, ed.picked_note().map(|(_, _, head)| head));
+        for expected in [(0, Some(0)), (1, None), (2, Some(1)), (3, None), (4, Some(2)), (5, None)] {
             ed.apply(EditorCommand::MoveUp);
-            assert_eq!(picked(&ed), expected);
+            assert_eq!(at(&ed), expected);
+            assert_eq!(ed.ghost_in_chord(), expected.1.is_none().then_some(chord));
         }
-        for expected in [None, Some(2), Some(1)] {
-            ed.apply(EditorCommand::MoveDown);
-            assert_eq!(picked(&ed), expected);
-        }
-        assert_eq!(ed.cursor.pos, 2);
+        ed.apply(EditorCommand::MoveDown);
+        assert_eq!(at(&ed), (4, Some(2)));
         // Backspace still deletes the chord.
         ed.apply(EditorCommand::DeleteBefore);
         assert_eq!(heads(&ed, chord), [0]);
@@ -204,9 +220,41 @@ mod tests {
         ed.apply(EditorCommand::MoveUp);
         assert_eq!(ed.cursor.pos, pos + 1);
         let (mut ed, _) = with_chord();
+        ed.apply(EditorCommand::MoveDown);
+        assert_eq!(at(&ed), (4, Some(2))); // from the top
         ed.apply(EditorCommand::Extend { to: Extent::Right });
         ed.apply(EditorCommand::MoveUp);
         assert!(ed.selection.is_none());
+    }
+
+    #[test]
+    fn ctrl_enter_adds_the_ghost_note_to_the_selected_chord() {
+        // Whichever side of it the cursor is on, and with the length of the chord
+        for to in [Extent::Right, Extent::Left] {
+            let (mut ed, chord) = with_chord();
+            ed.apply(EditorCommand::ClearSelection);
+            ed.cursor.item_index = if to == Extent::Right { chord - 1 } else { chord };
+            ed.apply(EditorCommand::SetDurationBase { base: crate::model::DurationBase::Half });
+            ed.apply(EditorCommand::Extend { to });
+            ed.apply(EditorCommand::MoveUp); // a single note, so to the place above it
+            assert_eq!((ed.cursor.pos, ed.ghost_in_chord()), (1, Some(chord - 1)));
+            ed.apply(EditorCommand::MoveUp);
+            ed.apply(EditorCommand::AddChordNote);
+            assert_eq!(ed.entered_item(&EditorCommand::AddChordNote), Some(chord - 1));
+            assert_eq!((heads(&ed, chord - 1), ed.picked_note().unwrap().2), (vec![0, 2], 1));
+            let notes = ed.score.staves[0].items[chord - 1].notes();
+            assert_eq!(notes[0].duration, notes[1].duration);
+            // Nothing happens where there is a note, and it goes on from there.
+            let score = ed.score.clone();
+            ed.apply(EditorCommand::AddChordNote);
+            assert_eq!(ed.score, score);
+            ed.apply(EditorCommand::MoveUp);
+            ed.apply(EditorCommand::AddChordNote);
+            assert_eq!(heads(&ed, chord - 1), [0, 2, 3]);
+            assert_eq!(heads(&ed, chord), [0, 2, 4]);
+            ed.apply(EditorCommand::Undo);
+            assert_eq!(heads(&ed, chord - 1), [0, 2]);
+        }
     }
 
     #[test]
@@ -248,7 +296,7 @@ mod tests {
         assert!(crate::slurs::is_slurred(&ed.score.staves[0].items[chord]));
         ed.apply(EditorCommand::DeleteChordNote);
         assert!(matches!(ed.score.staves[0].items[chord], StaffItem::Note(_)));
-        assert!(ed.selection.is_some() && ed.picked_note().is_none());
+        assert_eq!(ed.picked_note(), Some((0, chord, 0)));
         ed.apply(EditorCommand::Undo);
         assert_eq!(heads(&ed, chord), [0, 2]);
     }
