@@ -61,9 +61,16 @@ export type SetupChange =
   | { kind: "Title"; value: string }
   | { kind: "Composer"; value: string }
   | { kind: "AddStaff"; value: ClefType }
+  | { kind: "AddPiano" }
   | { kind: "RemoveStaff"; value: number }
-  | { kind: "MoveStaff"; value: { from: number; to: number } }
-  | { kind: "RenameStaff"; value: { staff: number; name: string } };
+  | { kind: "MoveStaff"; value: { staff: number; up: boolean } }
+  | { kind: "RenameStaff"; value: { staff: number; name: string } }
+  | { kind: "JoinStaff"; value: { staff: number; joined: boolean } }
+  | { kind: "SetGroupStyle"; value: { staff: number; style: StaffJoin } }
+  | { kind: "SetTransposition"; value: { staff: number; semitones: number } };
+
+/** How a staff is joined to the one above it. */
+export type StaffJoin = "Apart" | "Brace" | "Bracket" | "Choir";
 
 export type FlowMark =
   | "Segno"
@@ -136,6 +143,14 @@ export type EditorCommand =
   | { action: "NewScore" };
 
 export type DrawPrimitive =
+  | {
+      type: "Brace";
+      x: number;
+      top: number;
+      bottom: number;
+      width: number;
+      color: string;
+    }
   | {
       type: "Line";
       x1: number;
@@ -324,7 +339,7 @@ export interface EditorFrame {
   unsupported: string[];
 }
 
-/** One staff in the mixer panel. */
+/** One staff with its sound. */
 export interface MixerStaff {
   /** Index of its first voice in the score. */
   staff_index: number;
@@ -335,11 +350,19 @@ export interface MixerStaff {
   solo: boolean;
 }
 
-/** What the score setup panel shows. */
+export interface SetupStaff extends MixerStaff {
+  id: number;
+  clef: ClefType;
+  /** Half steps from the written to the sounding note. */
+  transposition: number;
+  joined: StaffJoin;
+}
+
+/** What the score setup window shows. */
 export interface ScoreSetup {
   title: string;
   composer: string;
-  staves: { name: string; clef: ClefType }[];
+  staves: SetupStaff[];
   /** Index of the staff with the cursor. */
   current: number;
 }

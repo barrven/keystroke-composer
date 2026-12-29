@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use roxmltree::{Document, Node, ParsingOptions};
 
@@ -14,8 +15,9 @@ use crate::jumps::FlowMark;
 use crate::lyrics::{Lyric, MAX_VERSES};
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
-    MidiPatch, NoteEvent, Score, Staff, StaffItem, Voice,
+    MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, Voice,
 };
+use crate::staff_groups;
 use crate::voices::{self, advance, barline_kinds, shared_signs, BarPlace};
 
 /// Internal time unit. Divides evenly by every `Duration` and by common tuplets.
@@ -68,6 +70,7 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
     read_header(root, own, &mut score, &mut lost);
 
     let mut base_bpm = None;
+    let mut part_ends = Vec::new();
     for (index, part) in children(root, "part").enumerate() {
         let info = part.attribute("id").and_then(|id| {
             root.descendants()
@@ -75,7 +78,9 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
         });
         let reader = PartReader::new(own, index == 0, &mut lost, &mut base_bpm);
         score.staves.extend(reader.read(part, info, index));
+        part_ends.push((part.attribute("id"), voices::groups(&score.staves).len()));
     }
+    join_part_groups(root, &part_ends, &mut score.staves, &mut lost);
     if score.staves.is_empty() {
         return Err("This MusicXML file has no parts in it".to_string());
     }
@@ -87,6 +92,64 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
         score,
         unsupported: lost.phrases(),
     })
+}
+
+/// Braces and brackets around several parts. `part_ends` has the id of each part, and how many
+/// staves there are up to its end.
+fn join_part_groups(
+    root: Node,
+    part_ends: &[(Option<&str>, usize)],
+    staves: &mut [Staff],
+    lost: &mut Lost,
+) {
+    let Some(list) = child(root, "part-list") else { return };
+    let mut open: Vec<(&str, usize, Option<StaffJoin>)> = Vec::new();
+    let mut found: Vec<(Range<usize>, Option<StaffJoin>)> = Vec::new();
+    let mut end = 0;
+    for node in list.children().filter(Node::is_element) {
+        if node.has_tag_name("score-part") {
+            let id = node.attribute("id");
+            end = part_ends.iter().find(|(part, _)| *part == id).map_or(end, |(_, end)| *end);
+            continue;
+        }
+        let number = node.attribute("number").unwrap_or("1");
+        if node.attribute("type") == Some("stop") {
+            if let Some(i) = open.iter().rposition(|(n, ..)| *n == number) {
+                let (_, start, style) = open.remove(i);
+                found.push((start..end, style));
+            }
+            continue;
+        }
+        let value = |name| child(node, name).map(text_of).unwrap_or_default();
+        let style = match value("group-symbol").trim() {
+            "brace" => Some(StaffJoin::Brace),
+            "bracket" | "line" | "square" if value("group-barline").trim() == "yes" => Some(StaffJoin::Bracket),
+            "bracket" | "line" | "square" => Some(StaffJoin::Choir),
+            _ => None,
+        };
+        open.push((number, end, style));
+        if child(node, "group-name").is_some() {
+            lost.add("names of staff groups");
+        }
+    }
+
+    // One staff can only be in one group: a piano part keeps its brace, and otherwise the larger
+    // group wins.
+    let mut joins = staff_groups::joins(staves);
+    found.sort_by_key(|(range, _)| std::cmp::Reverse(range.len()));
+    for (range, style) in found.into_iter().filter(|(range, _)| range.len() > 1) {
+        let inner = range.start + 1..range.end;
+        let whole_group = staff_groups::groups(&joins).contains(&range);
+        let is_free = joins[inner.clone()].iter().all(|j| *j == StaffJoin::Apart)
+            && joins[range.start] == StaffJoin::Apart
+            && joins.get(range.end).is_none_or(|j| *j == StaffJoin::Apart);
+        match style {
+            Some(style) if is_free || whole_group => joins[inner].fill(style),
+            Some(_) => lost.add("staff groups within other groups"),
+            None => lost.add("staff groups without a brace or bracket"),
+        }
+    }
+    staff_groups::set_joins(staves, &joins);
 }
 
 fn decode_text(bytes: &[u8]) -> Result<String, String> {
@@ -205,11 +268,7 @@ fn read_header(root: Node, own: bool, score: &mut Score, lost: &mut Lost) {
     for node in root.children().filter(Node::is_element) {
         match node.tag_name().name() {
             "work" | "movement-title" | "identification" | "part" => {}
-            "part-list" => {
-                if child(node, "part-group").is_some() {
-                    lost.add("staff group brackets");
-                }
-            }
+            "part-list" => {} // read with the parts
             "movement-number" => lost.add("movement number"),
             _ => lost.add_element(node),
         }
@@ -371,10 +430,6 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 }
             }
         }
-        if self.staff_count > 1 {
-            self.lost.add("staves joined by a brace (now separate)");
-        }
-
         let name = info
             .and_then(|i| child(i, "part-name"))
             .map(|n| clean(n, self.own))
@@ -386,6 +441,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             instrument: instrument.clone(),
             transposition,
             voice,
+            joined: StaffJoin::Apart,
             items,
         };
         let mut staves = Vec::new();
@@ -398,7 +454,11 @@ impl<'a, 'l> PartReader<'a, 'l> {
             for &(_, voice) in streams.iter().filter(|s| s.0 == staff) {
                 let items = self.build_stream(staff, voice, &[]);
                 match voice {
-                    None => staves.push(new_staff(name.clone(), Voice::Top, items)),
+                    None => {
+                        let joined = if staff > 0 { StaffJoin::Brace } else { StaffJoin::Apart };
+                        let staff = new_staff(name.clone(), Voice::Top, items);
+                        staves.push(Staff { joined, ..staff });
+                    }
                     Some(_) => extra.push(items),
                 }
             }
@@ -1395,6 +1455,7 @@ fn match_beams(items: Vec<StaffItem>, wanted: &[(usize, FileBeam)]) -> Vec<Staff
         instrument: MidiPatch::default(),
         transposition: 0,
         voice: Voice::Top,
+        joined: StaffJoin::Apart,
         items,
     };
     // Setting one note can change how automatic beaming treats the next, hence several passes.

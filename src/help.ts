@@ -76,7 +76,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
       ["F5 / Shift+F5", "Play from the cursor, from the start"],
       ["Esc", "Stop"],
       ["F6 / Shift+F6", "Mute, solo the staff"],
-      ["Ctrl+M", "Mixer"],
+      ["Ctrl+M", "Instruments, mute and solo"],
     ],
   },
   {
@@ -87,7 +87,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string][] }[] = [
       ["Ctrl+S / Ctrl+Shift+S", "Save, save as"],
       ["Ctrl+P / Ctrl+Shift+P", "Print, export as PDF"],
       ["Ctrl+E", "Export"],
-      ["Ctrl+I", "Score setup"],
+      ["Ctrl+I", "Score setup: staves, groups, transposition"],
       ["Ctrl+,", "Settings"],
       ["F1", "This list"],
     ],

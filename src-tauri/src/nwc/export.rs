@@ -14,7 +14,7 @@ use crate::lyrics::{continues, Lyric};
 use crate::mixer::{plays_drums, DRUM_CHANNEL};
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, MidiPatch,
-    NoteEvent, Score, Staff, StaffItem,
+    NoteEvent, Score, Staff, StaffItem, StaffJoin,
 };
 use crate::playback::{duration_ticks, length, DYNAMIC_VELOCITIES};
 use crate::voices::{placements, shares_staff, Placement};
@@ -60,7 +60,14 @@ pub fn export_nwctxt(score: &Score) -> NwcExport {
     let mut longer_repeats = 0;
     for (index, endings) in endings_to_follow(&score.staves).iter().enumerate() {
         let staff = &score.staves[index];
-        out.staff_header(staff, channels[index], shares_staff(&score.staves, index + 1));
+        let with_next = match score.staves.get(index + 1).map(|next| next.joined) {
+            _ if shares_staff(&score.staves, index + 1) => "|WithNextStaff:Layer",
+            Some(StaffJoin::Brace) => "|WithNextStaff:Brace,ConnectBars",
+            Some(StaffJoin::Bracket) => "|WithNextStaff:Bracket,ConnectBars",
+            Some(StaffJoin::Choir) => "|WithNextStaff:Bracket",
+            Some(StaffJoin::Apart) | None => "",
+        };
+        out.staff_header(staff, channels[index], with_next);
         out.items(score, index, endings, &placements[index]);
         longer_repeats = longer_repeats.max(repeats_from_further_back(&staff.items));
     }
@@ -155,8 +162,8 @@ impl Writer {
         self.text.push_str("\r\n");
     }
 
-    /// `layered` staves share their lines with the next one.
-    fn staff_header(&mut self, staff: &Staff, channel: u8, layered: bool) {
+    /// `with_next` says how the staff is drawn together with the next one.
+    fn staff_header(&mut self, staff: &Staff, channel: u8, with_next: &str) {
         let name = quote(if staff.name.trim().is_empty() { "Staff" } else { &staff.name });
         self.line(&format!("|AddStaff|Name:{name}|Label:{name}|Group:\"Standard\""));
 
@@ -173,8 +180,7 @@ impl Writer {
         };
         self.line(&format!(
             "|StaffProperties|EndingBar:{ending_bar}|Visible:Y|BoundaryTop:{above}\
-             |BoundaryBottom:{below}|Lines:5{}|Color:Default",
-            if layered { "|WithNextStaff:Layer" } else { "" },
+             |BoundaryBottom:{below}|Lines:5{with_next}|Color:Default",
         ));
         let patch = &staff.instrument;
         self.line(&format!(
