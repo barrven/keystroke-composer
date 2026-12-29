@@ -393,3 +393,26 @@ fn layered_staves_in_different_keys_stay_apart() {
     assert!(import.score.staves.iter().all(|s| s.voice == Voice::Top));
     assert!(import.unsupported.iter().any(|u| u.contains("layered staves")));
 }
+
+#[test]
+fn braces_and_brackets_go_both_ways() {
+    let staves = |flags: [&str; 5]| -> String {
+        let staves = flags.map(|flags| {
+            format!("|AddStaff|Name:\"A\"\n|StaffProperties|EndingBar:Single{flags}\n|Clef|Type:Treble\n|Rest|Dur:Whole\n")
+        });
+        format!("!NoteWorthyComposer(2.75)\n{}!NoteWorthyComposer-End\n", staves.concat())
+    };
+    use crate::model::StaffJoin::*;
+    let flags = ["|WithNextStaff:Brace,ConnectBars", "", "|WithNextStaff:Bracket,ConnectBars", "", ""];
+    let import = import_nwc(staves(flags).as_bytes()).unwrap();
+    let joins = [Apart, Brace, Apart, Bracket, Apart];
+    assert_eq!(crate::staff_groups::joins(&import.score.staves), joins);
+    assert!(import.unsupported.is_empty());
+    let again = import_nwc(export_nwctxt(&import.score).text.as_bytes()).unwrap().score;
+    assert_eq!(crate::staff_groups::joins(&again.staves), joins);
+
+    let flags = ["|WithNextStaff:Bracket", "|WithNextStaff:Brace", "", "", "|WithNextStaff:Brace"];
+    let import = import_nwc(staves(flags).as_bytes()).unwrap();
+    assert_eq!(crate::staff_groups::joins(&import.score.staves), [Apart, Choir, Choir, Apart, Apart]);
+    assert_eq!(import.unsupported.len(), 1);
+}

@@ -113,7 +113,7 @@ pub struct Mixer {
     solo: BTreeSet<usize>,
 }
 
-/// One staff as the mixer panel shows it.
+/// One staff with its sound, as the score setup window shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MixerStaff {
     /// Index of its first voice in the score, to change it by.

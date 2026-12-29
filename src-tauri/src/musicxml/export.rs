@@ -12,8 +12,9 @@ use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
-    Staff, StaffItem,
+    Staff, StaffItem, StaffJoin,
 };
+use crate::staff_groups;
 use crate::voices::{groups, placements, Placement};
 
 /// Divisions per quarter note. 192 represents every `Duration` exactly, down to a
@@ -78,7 +79,17 @@ fn write_header(x: &mut Xml, score: &Score) {
     x.close("identification");
 
     x.open("part-list");
+    let joins = staff_groups::joins(&score.staves);
+    let staff_groups = staff_groups::groups(&joins);
     for (i, voices) in groups(&score.staves).into_iter().enumerate() {
+        if let Some(group) = staff_groups.iter().find(|g| g.start == i && g.len() > 1) {
+            let style = staff_groups::style(&joins, group);
+            let symbol = if style == StaffJoin::Brace { "brace" } else { "bracket" };
+            x.open("part-group type=\"start\" number=\"1\"");
+            x.leaf("group-symbol", symbol);
+            x.leaf("group-barline", if style.shares_barlines() { "yes" } else { "no" });
+            x.close("part-group");
+        }
         let staff = &score.staves[voices.start];
         let n = i + 1;
         let patch = &staff.instrument;
@@ -96,6 +107,9 @@ fn write_header(x: &mut Xml, score: &Score) {
         x.leaf("pan", &format!("{:.2}", (patch.pan as f64 - 64.0) * 90.0 / 64.0));
         x.close("midi-instrument");
         x.close("score-part");
+        if staff_groups.iter().any(|g| g.end == n && g.len() > 1) {
+            x.empty("part-group type=\"stop\" number=\"1\"");
+        }
     }
     x.close("part-list");
 }

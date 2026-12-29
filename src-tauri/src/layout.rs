@@ -14,13 +14,14 @@ use crate::jumps::draw_marks;
 use crate::lyric_entry::shown_text;
 use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
 use crate::model::{
-    Accidental, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
+    Accidental, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score, StaffJoin,
     StaffItem,
 };
 use crate::playback::{Timeline, TrackStep};
 use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
 use crate::slurs::{draw_slurs, NoteInk};
+use crate::staff_groups;
 use crate::voices::{group, groups, placements, shares_staff, Placement};
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
@@ -38,6 +39,8 @@ const PERC_CLEF: &str = "\u{E069}";
 const NOTEHEAD_WHOLE: &str = "\u{E0A2}";
 const NOTEHEAD_HALF: &str = "\u{E0A3}";
 const NOTEHEAD_BLACK: &str = "\u{E0A4}";
+const BRACKET_TOP: &str = "\u{E003}";
+const BRACKET_BOTTOM: &str = "\u{E004}";
 
 const ACC_FLAT: &str = "\u{E260}";
 const ACC_NATURAL: &str = "\u{E261}";
@@ -161,6 +164,14 @@ pub enum DrawPrimitive {
         color: String,
         /// Size of the note relative to a normal one, which moves the stem anchor with it.
         scale: f32,
+    },
+    /// Curly brace that opens to the right, where its ends are at `x`.
+    Brace {
+        x: f32,
+        top: f32,
+        bottom: f32,
+        width: f32,
+        color: String,
     },
     /// Beam between two stems. `x1`/`x2` are notehead origins and `y1`/`y2` the edge farthest
     /// from the noteheads; the renderer adds the active SMuFL font's stem anchor.
@@ -382,9 +393,12 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
         // Staff name label
         if !shares_staff(&score.staves, staff_idx) {
+            let below = score.staves.get(group(&score.staves, staff_idx).end).map(|s| s.joined);
+            let under_bracket_tip = staff.joined == StaffJoin::Apart
+                && matches!(below, Some(StaffJoin::Bracket | StaffJoin::Choir));
             primitives.push(DrawPrimitive::Text {
                 x: margin_left,
-                y: staff_top - 16.0,
+                y: staff_top - if under_bracket_tip { 24.0 } else { 16.0 },
                 text: staff.name.to_uppercase(),
                 size: 10.5,
                 color: "muted".to_string(),
@@ -530,15 +544,17 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
         });
     }
 
+    draw_group_signs(&mut primitives, score, rows, top_y, left);
+
     let placements = placements(&score.staves);
-    // Where drawing the current staff began, and the barlines it has so far
+    // Where drawing the current staff began, and the barlines of each staff
     let mut drawn = 0;
-    let mut bar_xs: Vec<f32> = Vec::new();
+    let mut bars: Vec<Vec<(f32, BarlineType)>> = Vec::new();
     for (staff_idx, staff) in score.staves.iter().enumerate() {
         let shares_lines = shares_staff(&score.staves, staff_idx);
         if !shares_lines {
             drawn = primitives.len();
-            bar_xs.clear();
+            bars.push(Vec::new());
         }
         let staff_top = top_y + rows.tops[staff_idx];
         let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
@@ -587,7 +603,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 // The first voice shows these for all.
                 StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. }
                     if shares_lines => {}
-                StaffItem::Barline(_) if bar_xs.iter().any(|bar| (bar - x).abs() < 0.5) => {}
+                StaffItem::Barline(_) if bars.last().is_some_and(|bars| bar_at(bars, x).is_some()) => {}
                 StaffItem::Clef(clef) => {
                     // Exact SMuFL baseline alignment:
                     // G clef -> line 2 (staff_top + 3*SP)
@@ -651,7 +667,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 }
                 StaffItem::Barline(kind) => {
                     draw_barline(&mut primitives, x + 8.0, staff_top, staff_bottom, *kind);
-                    bar_xs.push(x);
+                    bars.last_mut().expect("a staff begins with its first voice").push((x, *kind));
                 }
                 StaffItem::Note(_) | StaffItem::Chord(_) => {
                     let stem = beams.stems.get(&item_idx).copied();
@@ -757,7 +773,84 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
             }
         }
     }
+    draw_shared_barlines(&mut primitives, score, rows, top_y, &bars);
     primitives
+}
+
+/// Room that braces and brackets take to the left of the staff lines.
+pub(crate) const GROUP_SIGN_ROOM: f32 = 14.0;
+
+fn draw_group_signs(
+    out: &mut Vec<DrawPrimitive>,
+    score: &Score,
+    rows: &StaffRows,
+    top_y: f32,
+    left: f32,
+) {
+    const BRACKET_WIDTH: f32 = 5.0;
+    let joins = staff_groups::joins(&score.staves);
+    let staves = groups(&score.staves);
+    for group in staff_groups::groups(&joins) {
+        let top = top_y + rows.tops[staves[group.start].start];
+        let bottom = top_y + rows.tops[staves[group.end - 1].start] + 4.0 * STAFF_LINE_SPACING;
+        match staff_groups::style(&joins, &group) {
+            StaffJoin::Apart => {}
+            StaffJoin::Brace => out.push(DrawPrimitive::Brace {
+                x: left - 2.5,
+                top,
+                bottom,
+                width: GROUP_SIGN_ROOM - 2.5,
+                color: "ink".to_string(),
+            }),
+            StaffJoin::Bracket | StaffJoin::Choir => {
+                let x = left - 6.0 - BRACKET_WIDTH * 0.5;
+                out.push(DrawPrimitive::Line {
+                    x1: x,
+                    y1: top,
+                    x2: x,
+                    y2: bottom,
+                    color: "ink".to_string(),
+                    width: BRACKET_WIDTH,
+                });
+                for (y, tip) in [(top - 2.0, BRACKET_TOP), (bottom + 2.0, BRACKET_BOTTOM)] {
+                    out.push(DrawPrimitive::Text {
+                        x: x - BRACKET_WIDTH * 0.5,
+                        y,
+                        text: tip.to_string(),
+                        size: SMUF_EM,
+                        color: "ink".to_string(),
+                        font: "smufl".to_string(),
+                        align: "left".to_string(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn bar_at(bars: &[(f32, BarlineType)], x: f32) -> Option<BarlineType> {
+    bars.iter().find(|(bar, _)| (bar - x).abs() < 0.5).map(|(_, kind)| *kind)
+}
+
+/// Barlines between the staves of a group, wherever both have one.
+fn draw_shared_barlines(
+    out: &mut Vec<DrawPrimitive>,
+    score: &Score,
+    rows: &StaffRows,
+    top_y: f32,
+    bars: &[Vec<(f32, BarlineType)>],
+) {
+    let staves = groups(&score.staves);
+    let joins = staff_groups::joins(&score.staves);
+    for below in (1..staves.len()).filter(|&i| joins[i].shares_barlines()) {
+        let from = top_y + rows.tops[staves[below - 1].start] + 4.0 * STAFF_LINE_SPACING;
+        let to = top_y + rows.tops[staves[below].start];
+        for &(x, kind) in &bars[below - 1] {
+            if bar_at(&bars[below], x) == Some(kind) {
+                draw_bar_strokes(out, x + 8.0, from, to, kind);
+            }
+        }
+    }
 }
 
 /// Wavy vertical line over the height of a staff, warning about the bar that starts there.
@@ -821,75 +914,44 @@ fn draw_ending(
 }
 
 fn draw_barline(out: &mut Vec<DrawPrimitive>, x: f32, top: f32, bottom: f32, kind: BarlineType) {
-    match kind {
-        BarlineType::Single => {
-            out.push(DrawPrimitive::Line {
-                x1: x,
-                y1: top,
-                x2: x,
-                y2: bottom,
-                color: "ink".to_string(),
-                width: 1.3,
-            });
-        }
-        BarlineType::Double => {
-            for dx in [-2.2, 2.2] {
-                out.push(DrawPrimitive::Line {
-                    x1: x + dx,
-                    y1: top,
-                    x2: x + dx,
-                    y2: bottom,
-                    color: "ink".to_string(),
-                    width: 1.2,
-                });
-            }
-        }
-        BarlineType::Final => {
-            out.push(DrawPrimitive::Line {
-                x1: x - 3.5,
-                y1: top,
-                x2: x - 3.5,
-                y2: bottom,
-                color: "ink".to_string(),
-                width: 1.2,
-            });
-            out.push(DrawPrimitive::Line {
-                x1: x + 2.0,
-                y1: top,
-                x2: x + 2.0,
-                y2: bottom,
-                color: "ink".to_string(),
-                width: 3.6,
-            });
-        }
-        BarlineType::RepeatStart | BarlineType::RepeatEnd => {
-            out.push(DrawPrimitive::Line {
-                x1: x,
-                y1: top,
-                x2: x,
-                y2: bottom,
-                color: "ink".to_string(),
-                width: 3.0,
-            });
-            let dot_x = if matches!(kind, BarlineType::RepeatStart) {
-                x + 6.5
-            } else {
-                x - 6.5
-            };
-            let mid = (top + bottom) * 0.5;
-            for dy in [-6.0, 6.0] {
-                out.push(DrawPrimitive::Ellipse {
-                    cx: dot_x,
-                    cy: mid + dy,
-                    rx: 1.9,
-                    ry: 1.9,
-                    rotation: 0.0,
-                    fill: Some("ink".to_string()),
-                    stroke: None,
-                    stroke_width: 0.0,
-                });
-            }
-        }
+    draw_bar_strokes(out, x, top, bottom, kind);
+    let dot_x = match kind {
+        BarlineType::RepeatStart => x + 6.5,
+        BarlineType::RepeatEnd => x - 6.5,
+        _ => return,
+    };
+    let mid = (top + bottom) * 0.5;
+    for dy in [-6.0, 6.0] {
+        out.push(DrawPrimitive::Ellipse {
+            cx: dot_x,
+            cy: mid + dy,
+            rx: 1.9,
+            ry: 1.9,
+            rotation: 0.0,
+            fill: Some("ink".to_string()),
+            stroke: None,
+            stroke_width: 0.0,
+        });
+    }
+}
+
+/// A barline without repeat dots.
+fn draw_bar_strokes(out: &mut Vec<DrawPrimitive>, x: f32, top: f32, bottom: f32, kind: BarlineType) {
+    let strokes: &[(f32, f32)] = match kind {
+        BarlineType::Single => &[(0.0, 1.3)],
+        BarlineType::Double => &[(-2.2, 1.2), (2.2, 1.2)],
+        BarlineType::Final => &[(-3.5, 1.2), (2.0, 3.6)],
+        BarlineType::RepeatStart | BarlineType::RepeatEnd => &[(0.0, 3.0)],
+    };
+    for &(dx, width) in strokes {
+        out.push(DrawPrimitive::Line {
+            x1: x + dx,
+            y1: top,
+            x2: x + dx,
+            y2: bottom,
+            color: "ink".to_string(),
+            width,
+        });
     }
 }
 
