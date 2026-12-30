@@ -239,7 +239,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Ctrl+M` | The same window, on the instrument of the staff with the cursor |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
 | `Esc` | Stop playback, end the selection, close the import notice |
-| `Ctrl+,` | Settings for the whole app: volume, sound while entering notes, tapping `Alt`, new scores and autosave |
+| `Ctrl+,` | Settings for the whole app: volume, sound while entering and moving notes, tapping `Alt`, new scores and autosave |
 | `Alt+F` / `Alt+E` / `Alt+V` / `Alt+I` / `Alt+H` | File / Edit / View / Insert / Help menu. **Insert** lists what you can add, with its key |
 | `F1` | List of keyboard shortcuts, with a search by name or key (`Ctrl+F`). `Esc` clears the search, then closes the list |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
@@ -256,7 +256,7 @@ The palette button in the title bar and **View > Theme** have three light themes
 `Ctrl+,`, or **File > Settings**, has what holds for the whole app. Changes count at once and are kept for the next start. How the score looks (theme, music font, and the wavy warning on bars with the wrong number of beats) is in the **View** menu.
 
 - **Volume** is for everything you hear, on top of the instruments' own levels. Press `F5` in the window to hear it.
-- **Play notes as I enter them** and **Tapping Alt enters a note** can be turned off.
+- **Play notes as I enter or move them** and **Tapping Alt enters a note** can be turned off.
 - **New scores** sets the staves, tempo and composer that `Ctrl+N` and the next start of the app begin with. The open score doesn't change.
 - **Autosave** keeps a copy of unsaved work, every minute unless you change it. It never writes to your own file. If the app ends without asking about your changes, the next start offers the copy.
 
@@ -368,7 +368,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Sound
 
-Notes sound as you enter them (unless turned off in the settings), and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the score setup window, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **File** is lit while a staff is on mute or solo.
+Notes sound as you enter them or move them up and down (unless turned off in the settings; with several notes selected, you hear the first), and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the score setup window, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **File** is lit while a staff is on mute or solo.
 
 **Play at**, next to the play button (`Ctrl+Shift+T`), sets the tempo for listening only, such as to practice slowly. Nothing is written in the score, and printing, saving and MIDI export are not affected.
 

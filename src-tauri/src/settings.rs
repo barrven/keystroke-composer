@@ -17,7 +17,7 @@ const MAX_AUTOSAVE_SECONDS: u32 = 60 * 60;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Whether notes sound as they are entered.
+    /// Whether notes sound as they are entered or moved up and down.
     pub entry_sounds: bool,
     /// Percent of the full level, on top of the volume of each staff.
     pub volume: u8,
