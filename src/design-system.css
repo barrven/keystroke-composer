@@ -733,12 +733,6 @@ body {
   }
 }
 
-/* The lyrics button while typing. */
-#btn-lyrics[aria-pressed="true"] {
-  background: var(--kc-accent-soft);
-  border-color: var(--kc-accent-border);
-}
-
 /* Lies over the syllable it edits, with its text in the same place as on the score. */
 .kc-lyric-input {
   position: absolute;

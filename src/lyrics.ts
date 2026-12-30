@@ -26,7 +26,6 @@ export const TEXT_SHORTCUTS = ["a", "c", "v", "x", "backspace", "delete", "arrow
 
 export function createLyricsField(host: LyricsHost): LyricsField {
   const input = document.getElementById("lyric-input") as HTMLInputElement;
-  const button = document.getElementById("btn-lyrics")!;
   const measure = document.createElement("canvas").getContext("2d")!;
   let words: Extract<DrawPrimitive, { type: "Text" }>[] = [];
   let active = false;
@@ -154,7 +153,6 @@ export function createLyricsField(host: LyricsHost): LyricsField {
       const hadFocus = document.activeElement === input;
       active = field !== null;
       input.classList.toggle("hidden", field === null);
-      button.setAttribute("aria-pressed", String(active));
       if (!field) {
         if (hadFocus) host.focusScore();
         return;
