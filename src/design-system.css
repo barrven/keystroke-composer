@@ -751,7 +751,7 @@ body {
   field-sizing: content;
 }
 
-/* Lies over the title or staff name it edits; names.ts gives it the place and font of that text. */
+/* Lies over the title, staff name or text it edits; names.ts gives it the place and font of that text. */
 .kc-name-input {
   position: absolute;
   box-sizing: border-box;

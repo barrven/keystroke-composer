@@ -3,6 +3,7 @@ use crate::endings::EndingPasses;
 use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 use crate::model::*;
+use crate::texts::StaffText;
 
 /// Small deterministic generator, so a failing score can be reproduced from its seed.
 pub(crate) struct Rng(pub(crate) u64);
@@ -119,10 +120,10 @@ impl Rng {
             20 => StaffItem::Fermata,
             22 => StaffItem::LineBreak,
             21 => StaffItem::Flow(self.pick(&FlowMark::ALL)),
-            _ => StaffItem::Text(
-                self.pick(&["", "dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"])
-                    .to_string(),
-            ),
+            _ => StaffItem::Text(StaffText {
+                text: self.pick(&["", "dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"]).to_string(),
+                below: self.chance(50),
+            }),
         }
     }
 
@@ -409,8 +410,30 @@ fn reads_and_writes_fermatas_and_jumps() {
     let words = foreign(&format!("<measure>{START}{}{}</measure>", note("B4", ""), direction("<words>Da Capo al Coda</words>", "")));
     assert!(words.score.staves[0].items.contains(&StaffItem::Flow(FlowMark::DaCapoAlCoda)));
     let mut old = Score::new_starter();
-    old.staves[0].items.push(StaffItem::Text("Fine".to_string()));
-    assert_eq!(reopen(&old).score.staves[0].items[3], StaffItem::Flow(FlowMark::Fine));
+    old.staves[0].items.push(StaffItem::Text(StaffText::above("Fine")));
+    // Typed as text, it stays one.
+    assert_eq!(reopen(&old).score, old);
+    let before = export_musicxml(&old).replace("<?keystroke-composer text?>", "");
+    let import = import_musicxml(before.as_bytes()).unwrap();
+    assert_eq!(import.score.staves[0].items[3], StaffItem::Flow(FlowMark::Fine));
+}
+
+#[test]
+fn text_keeps_its_side_of_the_staff() {
+    let words = |attributes: &str, height: &str| {
+        format!("<direction{attributes}><direction-type><words{height}>dolce</words></direction-type></direction>")
+    };
+    for (attributes, height, below) in [
+        (" placement=\"above\"", "", false),
+        (" placement=\"below\"", " default-y=\"20\"", true),
+        ("", " default-y=\"-70\"", true),
+        ("", " default-y=\"15\"", false),
+        ("", "", false),
+    ] {
+        let import = foreign(&format!("<measure>{START}{}{}</measure>", words(attributes, height), note("B4", "")));
+        let text = StaffItem::Text(StaffText { text: "dolce".into(), below });
+        assert!(import.score.staves[0].items.contains(&text), "{attributes} {height}");
+    }
 }
 
 #[test]

@@ -12,7 +12,7 @@ use crate::caret;
 use crate::hairpins;
 use crate::jumps::draw_marks;
 use crate::lyric_entry::shown_text;
-use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
+use crate::lyrics::{draw_lyrics, extra_room_on_top, StaffRows, VERSE_GAP};
 use crate::model::{
     Accidental, Articulations, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
     StaffItem, StaffJoin, TempoMark,
@@ -22,6 +22,7 @@ use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
 use crate::slurs::{draw_slurs, NoteInk};
 use crate::staff_groups;
+use crate::texts::{self, draw_texts, DrawnText, StaffText};
 use crate::voices::{group, groups, placements, shares_staff, Placement};
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
@@ -88,6 +89,8 @@ pub struct LayoutScene {
     pub caret: Option<Caret>,
     /// The texts that can be changed where they are, by double-clicking them.
     pub names: Vec<NameLabel>,
+    /// The text above and the one below the staff at the cursor. Empty where there is none yet.
+    pub text_at_cursor: [NameLabel; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -97,11 +100,22 @@ pub struct Caret {
     pub height: f32,
 }
 
-/// The score's title or the name of a staff, also when it is empty and nothing is drawn.
+/// What a `NameLabel` names.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Labeled {
+    Title,
+    /// Number of the staff as in `SetupChange::RenameStaff`.
+    Staff { staff: usize },
+    /// A text on the staff, as in `EditorCommand::SetText`, with its baseline on either side.
+    Text { staff: usize, index: usize, below: bool, above_y: f32, below_y: f32 },
+}
+
+/// The score's title, the name of a staff or a text on it, also when it is empty and nothing is
+/// drawn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NameLabel {
-    /// Number of the staff as in `SetupChange::RenameStaff`; the title has none.
-    pub staff: Option<usize>,
+    pub what: Labeled,
     pub text: String,
     /// The text as it looks on the page.
     pub drawn: String,
@@ -262,7 +276,7 @@ fn credits_height(score: &Score) -> f32 {
 }
 
 pub(crate) fn first_staff_top(score: &Score) -> f32 {
-    score.metadata.margin_top + 56.0 + credits_height(score)
+    score.metadata.margin_top + 56.0 + credits_height(score) + extra_room_on_top(&score.staves)
 }
 
 /// Pairs a compiled timeline with positions on the page. Staves can be at different places in a
@@ -310,11 +324,11 @@ pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
         Some(StaffItem::Clef(_)) => 32.0,
         Some(StaffItem::KeySignature(fifths)) => f32::from(fifths.unsigned_abs()) * 11.0,
         Some(StaffItem::TimeSignature { .. }) => 20.0,
-        Some(StaffItem::Text(text)) => text.chars().count() as f32 * 6.5,
         Some(
             StaffItem::Tempo(_)
             | StaffItem::Ending(_)
             | StaffItem::Dynamic(_)
+            | StaffItem::Text(_)
             | StaffItem::Fermata
             | StaffItem::LineBreak,
         ) => 0.0,
@@ -375,7 +389,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
 
     // Score title
     let title = NameLabel {
-        staff: None,
+        what: Labeled::Title,
         text: score.metadata.title.clone(),
         drawn: score.metadata.title.clone(),
         x: margin_left,
@@ -417,6 +431,14 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     for end_x in staff_xs.iter().filter_map(|xs| xs.last()) {
         max_x = max_x.max(end_x + margin_right + 120.0);
     }
+    for (staff, xs) in score.staves.iter().zip(&staff_xs) {
+        for (i, item) in staff.items.iter().enumerate() {
+            if let StaffItem::Text(text) = item {
+                let end = texts::left_edge(&staff.items, xs, i) + texts::width(&text.text);
+                max_x = max_x.max(end + margin_right);
+            }
+        }
+    }
 
     let line_end_x = max_x - margin_right;
     let rows = StaffRows::new(&score.staves);
@@ -447,7 +469,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
     }
 
     let item_ranges: Vec<Range<usize>> = score.staves.iter().map(|s| 0..s.items.len()).collect();
-    primitives.extend(draw_system(
+    let music = draw_music(
         score,
         &SystemSlice {
             item_ranges: &item_ranges,
@@ -458,7 +480,56 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             right: line_end_x,
             fillers_of: Some(editor.cursor.staff_index),
         },
-    ));
+    );
+
+    // The texts on the staves, and where another one would go
+    let label = |staff: usize, index: usize, x: f32, below: bool| {
+        let items = &score.staves[staff].items;
+        let text = match items.get(index) {
+            Some(StaffItem::Text(StaffText { text, .. })) => text.clone(),
+            _ => String::new(),
+        };
+        let staff_top = top_y + rows.tops[staff];
+        let ys = (staff_top, staff_top + 4.0 * STAFF_LINE_SPACING);
+        let width = texts::width(&text).max(60.0);
+        let y = |below| texts::baseline(&music.primitives[music.staves[staff].clone()], x, x + width, ys, below);
+        let (above_y, below_y) = (y(false), y(true));
+        NameLabel {
+            what: Labeled::Text { staff, index, below, above_y, below_y },
+            drawn: text.clone(),
+            text,
+            x,
+            y: if below { below_y } else { above_y },
+            size: texts::TEXT_SIZE,
+            font: "italic".to_string(),
+        }
+    };
+    let text_labels: Vec<NameLabel> = (music.texts.iter())
+        .map(|drawn| {
+            let below = matches!(&score.staves[drawn.staff].items[drawn.index], StaffItem::Text(t) if t.below);
+            let mut label = label(drawn.staff, drawn.index, drawn.x, below);
+            label.y = drawn.y;
+            if let Labeled::Text { above_y, below_y, .. } = &mut label.what {
+                *(if below { below_y } else { above_y }) = drawn.y;
+            }
+            label
+        })
+        .collect();
+    let text_at_cursor = [false, true].map(|below| {
+        let staff = editor.cursor.staff_index;
+        let items = &score.staves[staff].items;
+        let owner = editor.text_owner();
+        let is_there = |index: usize| {
+            let same = |l: &&NameLabel| {
+                matches!(l.what, Labeled::Text { staff: s, index: i, .. } if (s, i) == (staff, index))
+            };
+            text_labels.iter().find(same).cloned()
+        };
+        let existing = texts::text_of(items, owner, below).and_then(is_there);
+        let x = texts::left_edge(items, &staff_xs[staff], owner);
+        existing.unwrap_or_else(|| label(staff, owner, x, below))
+    });
+    primitives.extend(music.primitives);
 
     // The picked note of a chord, drawn over itself in another color
     if let Some((staff, item, head)) = editor.picked_note() {
@@ -488,12 +559,21 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             let below = score.staves.get(group(&score.staves, staff_idx).end).map(|s| s.joined);
             let under_bracket_tip = staff.joined == StaffJoin::Apart
                 && matches!(below, Some(StaffJoin::Bracket | StaffJoin::Choir));
+            let mut y = staff_top - if under_bracket_tip { 24.0 } else { 16.0 };
+            // Above the texts at the start of the staff
+            let end = margin_left + staff.name.chars().count() as f32 * 8.5;
+            let voices = group(&score.staves, staff_idx);
+            for text in music.texts.iter().filter(|t| voices.contains(&t.staff) && t.x < end) {
+                if (text.y - texts::TEXT_SIZE..text.y + 12.0).contains(&y) {
+                    y = text.y - texts::TEXT_SIZE;
+                }
+            }
             let name = NameLabel {
-                staff: Some(names.len() - 1), // the title comes first
+                what: Labeled::Staff { staff: names.len() - 1 }, // the title comes first
                 text: staff.name.clone(),
                 drawn: staff.name.to_uppercase(),
                 x: margin_left,
-                y: staff_top - if under_bracket_tip { 24.0 } else { 16.0 },
+                y,
                 size: 10.5,
                 font: "ui".to_string(),
             };
@@ -593,6 +673,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         }
     }
 
+    names.extend(text_labels);
     LayoutScene {
         width: max_x,
         height,
@@ -603,6 +684,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         cursor,
         caret,
         names,
+        text_at_cursor,
     }
 }
 
@@ -640,6 +722,17 @@ pub(crate) struct SystemSlice<'a> {
 
 /// Draws the staff lines and music of one system, without anything that only the editor shows.
 pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimitive> {
+    draw_music(score, slice).primitives
+}
+
+struct Music {
+    primitives: Vec<DrawPrimitive>,
+    /// Which of them belong to each entry of the score. Voices on one staff share theirs.
+    staves: Vec<Range<usize>>,
+    texts: Vec<DrawnText>,
+}
+
+fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
     let SystemSlice {
         item_ranges,
         item_xs,
@@ -650,6 +743,8 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
         fillers_of,
     } = *slice;
     let mut primitives = Vec::new();
+    let mut staves = Vec::new();
+    let mut texts = Vec::new();
 
     // Subtle system connector bar joining multiple staves
     if score.staves.len() > 1 {
@@ -823,18 +918,7 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 }
                 StaffItem::Ending(_) => {} // drawn as a bracket below
                 StaffItem::LineBreak => {} // only the editor shows it
-                StaffItem::Fermata | StaffItem::Flow(_) => {} // drawn above everything else
-                StaffItem::Text(text) => {
-                    primitives.push(DrawPrimitive::Text {
-                        x,
-                        y: staff_bottom + 26.0,
-                        text: text.clone(),
-                        size: 12.0,
-                        color: "muted".to_string(),
-                        font: "italic".to_string(),
-                        align: "left".to_string(),
-                    });
-                }
+                StaffItem::Fermata | StaffItem::Flow(_) | StaffItem::Text(_) => {} // drawn around everything else
             }
         }
 
@@ -897,10 +981,19 @@ pub(crate) fn draw_system(score: &Score, slice: &SystemSlice) -> Vec<DrawPrimiti
                 draw_fermatas(&mut primitives, drawn, items, range.clone(), xs, staff_top);
                 draw_marks(&mut primitives, drawn, items, range, xs, staff_top);
             }
+            let voices = group(&score.staves, staff_idx);
+            for voice in voices.clone() {
+                let staff = (voice, &score.staves[voice].items[..]);
+                let range = item_ranges[voice].clone();
+                let staff_ys = (staff_top, staff_bottom);
+                let edges = (left, right);
+                texts.extend(draw_texts(&mut primitives, drawn, staff, range, &item_xs[voice], edges, staff_ys));
+            }
+            staves.extend(voices.map(|_| drawn..primitives.len()));
         }
     }
     draw_shared_barlines(&mut primitives, score, rows, top_y, &bars);
-    primitives
+    Music { primitives, staves, texts }
 }
 
 /// Room that braces and brackets take to the left of the staff lines.
@@ -1479,8 +1572,8 @@ mod tests {
         ed.apply(EditorCommand::EditSetup { change: SetupChange::Title("Waltz".into()) });
 
         let names = build_layout(&ed).names;
-        let staves: Vec<_> = names.iter().map(|n| n.staff).collect();
-        assert_eq!(staves, [None, Some(0), Some(1)]);
+        let staves: Vec<_> = names.iter().map(|n| n.what).collect();
+        assert_eq!(staves, [Labeled::Title, Labeled::Staff { staff: 0 }, Labeled::Staff { staff: 1 }]);
         let texts: Vec<_> = names.iter().map(|n| n.text.as_str()).collect();
         assert_eq!(texts, ["Waltz", "Violin", ""]);
         assert_eq!(names[1].drawn, "VIOLIN");

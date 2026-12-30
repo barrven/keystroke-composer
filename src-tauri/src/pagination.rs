@@ -450,7 +450,7 @@ fn has_music(staves: &[Staff], from: &Cut, to: &Cut) -> bool {
 
 /// How a line starts on one staff.
 struct Opening {
-    /// Clef and key in force, then whatever else comes before the first note.
+    /// Clef and key in force, then whatever comes before the last sign at the start of the line.
     items: Vec<StaffItem>,
     /// First item of the score that is not in `items`.
     resume: usize,
@@ -470,7 +470,16 @@ fn opening(staff: &Staff, start: usize) -> Opening {
     let mut repeat = None;
     let mut others = Vec::new();
     let mut resume = start;
-    for item in &staff.items[start..] {
+    let upcoming = staff.items[start..].iter().take_while(|i| {
+        matches!(i, StaffItem::Barline(BarlineType::RepeatStart)) || !(is_barline(i) || is_played(i))
+    });
+    let is_sign = |i: &StaffItem| {
+        use StaffItem::{Barline, Clef, KeySignature, TimeSignature};
+        matches!(i, Clef(_) | KeySignature(_) | TimeSignature { .. } | Barline(_))
+    };
+    // Marks after the last sign are drawn with the music, to keep clear of its notes.
+    let signs_end = start + upcoming.enumerate().filter(|(_, i)| is_sign(i)).last().map_or(0, |(i, _)| i + 1);
+    for item in &staff.items[start..signs_end] {
         match item {
             StaffItem::Clef(_) => clef = Some(item),
             StaffItem::KeySignature(_) => key = Some(item),
@@ -882,6 +891,30 @@ mod tests {
             },
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn a_text_at_the_start_of_a_line_is_clear_of_the_notes_and_the_tempo() {
+        use crate::texts::StaffText;
+        let mut score = Score::new_starter();
+        score.staves.truncate(1);
+        let mut high = note(DurationBase::Quarter);
+        if let StaffItem::Note(note) = &mut high {
+            note.pos = 9;
+        }
+        let words = StaffItem::Text(StaffText::above("a text over all of these notes"));
+        score.staves[0].items.extend([words, StaffItem::tempo(90), high.clone(), high]);
+        let system = &layout_systems(&score, 700.0)[0];
+        let y_of = |found: &dyn Fn(&str, &str) -> bool| {
+            let ys = system.primitives.iter().filter_map(|p| match p {
+                DrawPrimitive::Text { y, text, font, .. } if found(text, font) => Some(*y),
+                _ => None,
+            });
+            ys.fold(f32::MAX, f32::min)
+        };
+        let text = y_of(&|_, font| font == "italic");
+        assert!(text < y_of(&|text, _| text == "\u{E0A4}") - 6.0);
+        assert!(text < y_of(&|text, _| text.contains("90")) - 9.0);
     }
 
     #[test]

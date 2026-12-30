@@ -53,6 +53,8 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
 const AFTER_JUMP_INSTRUCTION: &str = "after-jump";
 const FERMATA_INSTRUCTION: &str = "fermata";
 const LINE_BREAK_INSTRUCTION: &str = "line-break";
+/// On words that would be read as a D.C. or the like, but are only text.
+const TEXT_INSTRUCTION: &str = "text";
 const SPACE_INSTRUCTION: &str = "space";
 const STEM_INSTRUCTIONS: [(StemMode, &str); 2] =
     [(StemMode::Up, "stem-up"), (StemMode::Down, "stem-down")];

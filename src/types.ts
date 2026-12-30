@@ -159,6 +159,7 @@ export type EditorCommand =
   | { action: "ToggleHairpin"; kind: "Crescendo" | "Diminuendo" }
   | { action: "PressDynamic"; key: "Piano" | "Forte" | "MezzoPiano" | "MezzoForte" }
   | { action: "SetDynamic"; marking: DynamicMarking }
+  | { action: "SetText"; staff: number; index: number; text: string; below: boolean }
   | { action: "ToggleFermata" }
   | { action: "ToggleLineBreak" }
   | { action: "ToggleStem" }
@@ -267,14 +268,22 @@ export interface LayoutScene {
   cursor: { x: number; y: number; height: number };
   /** The blinking line between two notes: its center and its top. */
   caret: { x: number; y: number; height: number } | null;
-  /** The title and the staff names, which can be changed where they are. */
+  /** The title, the staff names and the texts, which can be changed where they are. */
   names: NameLabel[];
+  /** The text above and the one below the staff at the cursor, empty where there is none yet. */
+  text_at_cursor: NameLabel[];
 }
 
-/** The score's title, or the name of a staff; see `layout.rs`. */
+/** What a `NameLabel` names. Staves are counted from the top, from 0. */
+export type Labeled =
+  | { kind: "Title" }
+  | { kind: "Staff"; staff: number }
+  /** With its baseline on either side of the staff. */
+  | { kind: "Text"; staff: number; index: number; below: boolean; above_y: number; below_y: number };
+
+/** The score's title, the name of a staff or a text on it; see `layout.rs`. */
 export interface NameLabel {
-  /** Number of the staff from the top, from 0. `null` for the title. */
-  staff: number | null;
+  what: Labeled;
   text: string;
   /** The text as it looks on the page. */
   drawn: string;

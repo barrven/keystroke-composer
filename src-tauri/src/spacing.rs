@@ -197,7 +197,7 @@ fn is_barline(item: &StaffItem) -> bool {
     matches!(item, StaffItem::Barline(_))
 }
 
-fn item_advance(item: &StaffItem) -> f32 {
+pub(crate) fn item_advance(item: &StaffItem) -> f32 {
     match item {
         _ if item.is_grace() => grace_head_offset(item) + 20.0,
         StaffItem::Clef(_) => 48.0,
@@ -217,9 +217,12 @@ fn item_advance(item: &StaffItem) -> f32 {
             .unwrap_or(42.0),
         StaffItem::Rest(d) | StaffItem::Space(d) => note_spacing(*d),
         StaffItem::Tempo(_) => 14.0,
-        StaffItem::Ending(_) | StaffItem::Dynamic(_) | StaffItem::Fermata | StaffItem::LineBreak => 0.0,
+        StaffItem::Ending(_)
+        | StaffItem::Dynamic(_)
+        | StaffItem::Text(_)
+        | StaffItem::Fermata
+        | StaffItem::LineBreak => 0.0,
         StaffItem::Flow(_) => 14.0,
-        StaffItem::Text(t) => (t.len() as f32 * 6.5).max(22.0),
     }
 }
 
@@ -348,7 +351,7 @@ mod tests {
     #[test]
     fn grace_notes_stand_right_before_their_note() {
         let grace = StaffItem::Note(NoteEvent { grace: true, ..Default::default() });
-        let wide = vec![StaffItem::Text("a wide marking".to_string())];
+        let wide = vec![StaffItem::Clef(ClefType::Alto)];
         let staves = [
             staff(&[rests(1, Whole), vec![BAR, grace.clone(), grace], rests(1, Whole)]),
             staff(&[rests(1, Whole), vec![BAR], wide, rests(1, Whole)]),

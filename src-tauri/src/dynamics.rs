@@ -13,7 +13,7 @@ use crate::hairpins::{
 };
 use crate::layout::{head_center, DrawPrimitive, SMUF_EM};
 use crate::model::{DynamicMarking, StaffItem};
-use crate::selection::opening_end;
+use crate::texts::{is_text, owner_at};
 
 /// The dynamics behind one key. Pressing it again goes on to the next one, and after the last
 /// one takes the dynamic away.
@@ -59,8 +59,7 @@ fn change(
     next: impl Fn(DynamicMarking) -> Option<DynamicMarking>,
     first: DynamicMarking,
 ) -> Option<String> {
-    let from = (*cursor).max(opening_end(items)).min(items.len());
-    let owner = (from..items.len()).find(|&i| is_played(&items[i])).unwrap_or(items.len());
+    let owner = owner_at(items, *cursor);
     let Some(index) = levels_of(items, owner).next() else {
         items.insert(owner, StaffItem::Dynamic(first));
         if *cursor >= owner {
@@ -86,13 +85,19 @@ fn change(
 
 /// The dynamics under the note or rest at `owner`, or under the trailing slot, last one first.
 fn levels_of(items: &[StaffItem], owner: usize) -> impl Iterator<Item = usize> + '_ {
-    let stops = |i: &usize| is_played(&items[*i]) || is_barline(&items[*i]);
-    (0..owner).rev().take_while(move |i| !stops(i)).filter(|&i| is_level(&items[i]))
+    marks_of(items, owner).filter(|&i| is_level(&items[i]))
 }
 
-/// The note, rest or trailing slot that the dynamic at `index` is under. `None` when it stands
-/// before a barline, as imported ones can.
-fn owner(items: &[StaffItem], index: usize) -> Option<usize> {
+/// The dynamics and texts of the note or rest at `owner`, last one first.
+fn marks_of(items: &[StaffItem], owner: usize) -> impl Iterator<Item = usize> + '_ {
+    let stops = |i: &usize| is_played(&items[*i]) || is_barline(&items[*i]);
+    let marks = |i: &usize| is_level(&items[*i]) || is_text(&items[*i]);
+    (0..owner).rev().take_while(move |i| !stops(i)).filter(marks)
+}
+
+/// The note, rest or trailing slot that the dynamic or text at `index` belongs to. `None` when it
+/// stands before a barline, as imported ones can.
+pub(crate) fn owner(items: &[StaffItem], index: usize) -> Option<usize> {
     let next = (index + 1..items.len()).find(|&i| is_played(&items[i]) || is_barline(&items[i]));
     match next {
         Some(i) if is_barline(&items[i]) => None,
@@ -104,27 +109,27 @@ fn is_barline(item: &StaffItem) -> bool {
     matches!(item, StaffItem::Barline(_))
 }
 
-/// Takes away the dynamics under the note or rest at `index`, which is about to be deleted.
+/// Takes away the dynamics and texts of the note or rest at `index`, which is about to be deleted.
 /// Returns its new index.
-pub(crate) fn remove_levels_of(items: &mut Vec<StaffItem>, index: usize) -> usize {
+pub(crate) fn remove_marks_of(items: &mut Vec<StaffItem>, index: usize) -> usize {
     if !items.get(index).is_some_and(is_played) {
         return index;
     }
-    let levels: Vec<usize> = levels_of(items, index).collect();
-    for &level in &levels {
-        items.remove(level);
+    let marks: Vec<usize> = marks_of(items, index).collect();
+    for &mark in &marks {
+        items.remove(mark);
     }
-    index - levels.len()
+    index - marks.len()
 }
 
 /// Moves a place where something is about to be inserted from right before a note to before its
-/// dynamic, which stays with that note.
-pub(crate) fn before_level(items: &[StaffItem], at: usize) -> usize {
+/// dynamic and texts, which stay with that note.
+pub(crate) fn before_marks(items: &[StaffItem], at: usize) -> usize {
     if at >= items.len() {
         return at;
     }
     let run = before_starts(items, at);
-    (run..at).find(|&i| is_level(&items[i])).unwrap_or(at)
+    (run..at).find(|&i| is_level(&items[i]) || is_text(&items[i])).unwrap_or(at)
 }
 
 /// The room that the dynamics under a note need.

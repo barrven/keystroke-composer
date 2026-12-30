@@ -1,4 +1,4 @@
-import type { EditorFrame, InputContext, StatusSnapshot } from "./types";
+import type { EditorFrame, InputContext, Labeled, StatusSnapshot } from "./types";
 
 /**
  * The shortcuts at the bottom of the window: on the left those for what the keys act on right now,
@@ -18,8 +18,8 @@ interface Hints {
 
 export interface HintState {
   frame: EditorFrame;
-  /** Whether the title or a staff's name is being typed. */
-  naming: boolean;
+  /** What is being typed, if it is the title, a staff's name or a text. */
+  naming: Labeled["kind"] | null;
   playing: boolean;
   /** Whether tapping Alt enters a note. */
   altEnters: boolean;
@@ -40,6 +40,7 @@ const SLUR: Hint = ["/", "Slur"];
 const STEM: Hint = ["S", "Stem"];
 const DYNAMICS: Hint = ["P F", "Dynamics"];
 const SIGNATURES: Hint = ["C K M", "Clef, key, time"];
+const TEXT: Hint = ["X", "Text"];
 const JUMPS: Hint = ["D", "D.C., coda"];
 
 /** For a highlighted sign that a key changes. */
@@ -64,7 +65,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
   const beam: Hint[] = status.can_beam ? [["B", status.beamed ? "Unbeam" : "Beam"]] : [];
   switch (context) {
     case "Entry":
-      return entering(status, altEnters, [SIGNATURES, DYNAMICS]);
+      return entering(status, altEnters, [SIGNATURES, DYNAMICS, TEXT]);
     case "AfterNote":
       return entering(status, altEnters, [
         ["Ctrl+Enter", "Add to chord"],
@@ -102,6 +103,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
           STEM,
           SLUR,
           DYNAMICS,
+          TEXT,
         ],
       };
     case "PickedNote":
@@ -142,6 +144,12 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
 
 function choose({ frame, naming, altEnters }: HintState): Hints {
   const lyrics = frame.scene.lyric_field;
+  if (naming === "Text") {
+    return {
+      title: "Text",
+      hints: [["↑ ↓", "Above or below the staff"], ["Enter", "Keep"], ["Esc", "Leave as it was"]],
+    };
+  }
   if (naming) return { title: "Renaming", hints: [["Enter", "Keep"], ["Esc", "Leave as it was"]] };
   if (lyrics) {
     return {
@@ -223,7 +231,7 @@ export function createHintBar(): { show(state: HintState): void } {
     if (title.textContent !== name) title.textContent = name;
     bar.classList.toggle("special", !usual);
     // While playing, the first Esc stops that. In a text field it closes the field.
-    const typing = state.naming || state.frame.scene.lyric_field !== null;
+    const typing = state.naming !== null || state.frame.scene.lyric_field !== null;
     const stops = state.playing && !typing;
     showHere(stops ? hints.filter(([keys]) => keys !== "Esc") : hints);
     showAlways(always(stops));

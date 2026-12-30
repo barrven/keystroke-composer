@@ -46,6 +46,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
   - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in the title bar and **View > Theme**
   - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
+  - Free text above or below a staff (`texts.rs`, typed in the field of `src/names.ts`): `X` / `Shift+X`, the menus, or double-clicking a text
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
@@ -137,6 +138,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-30 | **`B` on a selection unbeams if anything is beamed, and otherwise beams everything possible** (`selected_beams.rs`) | At the user's request. Beaming starts from `Auto`, so pressing twice gives normal beams back; notes left over join their neighbor in the bar. Rests and barlines are only crossed when there would be no beam at all. |
 | 2026-12-30 | **A right click selects the note under it**, unless it is in the selection | The menu then says what it acts on. Pasting from that menu goes after the note instead of replacing it. |
 | 2026-12-30 | **A chord shows each articulation once, opposite the stem** | One per note overlapped. The notes still hold their own marks, so files keep them. With several voices on a staff the marks go beyond the stem, because the other voice is on the notehead side. |
+| 2026-12-30 | **A text belongs to the note after it and takes no place, like a dynamic** | Long texts don't push the notes apart; those that would overlap go on lines of their own, and `texts::room` makes the staves leave space. Imported texts keep the side they were on; before, all were drawn below. |
 
 ## Learnings / Gotchas
 
@@ -145,7 +147,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **A fermata is an item right after its note, rest or barline.** Find it with `fermata_on`, and the start of a bar with `signatures::bar_start`, or new items end up between a barline and its fermata.
 - **`score.staves` has an entry per voice, not per staff.** Use `voices::groups` for staves as drawn, and send marks meant for the whole staff to the first voice, or `voices::sync` takes them out again.
 - **`cursor.item_index` is the item after the cursor:** use `current_item` for the one before it (just entered), `next_note` for the one after it. Only with `EditorState::on_sign` is the cursor on the item. Tests that set `item_index` on a sign must set `on_sign`, too.
-- **Dynamics, hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
+- **Dynamics, texts, hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **A color theme is in two places:** `[data-theme]` in `src/design-system.css` and `PALETTES` in `src/canvas.ts`. Keep the paper, ink and accent the same in both.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
@@ -157,6 +159,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **Tauri commands need `connect-src ipc: http://ipc.localhost`** in the CSP of `tauri.conf.json`; without it every first call fails and falls back to a slower path.
 - **NoteWorthy text export** is checked by importing it again, not in NoteWorthy itself. NoteWorthy stores beams and stems per note, wants endings on every staff, holds two sets of marks per chord (`Dur`/`Pos` and `Dur2`/`Pos2`, with a fixed stem direction), and sends a repeat without an opening sign back to the last opening sign, section bar or the beginning. `write_exports` in `nwc/export.rs` writes samples to try there.
 - **Beam bits in binary `.nwc`:** 1 begins, 2 goes on, 3 ends (some descriptions swap 2 and 3; the order in 121 files settles it). In a chord with two rhythms, the header has the stem of the part that is beamed.
+- **Texts from binary `.nwc` go above the staff** (`cresc.` and the like below), because where the format keeps their position isn't checked. `.nwctxt` has it as `Pos`.
 - **In NoteWorthy**, a chord with two rhythms advances by the shorter one.
 - **Testing a second copy of the app:** `tauri dev` restarts the app on any Rust edit; unsaved work is offered back as of the last autosave. To drive a separate debug build, give it its own `WEBVIEW2_USER_DATA_FOLDER`, and set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` for DevTools access.
 - **Hearing the app without a sound card:** an ALSA `file` device over `null` in `~/.asoundrc` records what it plays. `null` takes samples as fast as it can, so to play in real time, record into a pipe (`file "|…"`) that reads at the sample rate. WebKitGTK stretches the drop-down panels to the bottom of the window; Chromium doesn't. `KC_SAMPLE_DIR=/tmp/out cargo test write_sound_samples -- --ignored` writes instrument samples as WAV.

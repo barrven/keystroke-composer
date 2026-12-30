@@ -22,6 +22,7 @@ use crate::score_setup::{self, SetupChange};
 use crate::selection::{music_start, opening_end, staff_above, staff_below, Clip, Extent, Selection};
 use crate::settings::NewScore;
 use crate::signatures::{self, SignatureChange};
+use crate::texts;
 use crate::voices;
 
 const MAX_UNDO_DEPTH: usize = 200;
@@ -180,6 +181,9 @@ pub enum EditorCommand {
     PressDynamic { key: DynamicKey },
     /// Writes this dynamic at the cursor, in place of the one there.
     SetDynamic { marking: DynamicMarking },
+    /// Changes the text at `index` of a staff, or removes it when `text` is empty. Where there is
+    /// none, adds it to the note or rest there; see `LayoutScene::text_at_cursor`.
+    SetText { staff: usize, index: usize, text: String, below: bool },
     /// Puts a fermata on the note or rest at the cursor, or takes it away.
     ToggleFermata,
     /// Starts the bar at the cursor on a new line in print, or no longer does.
@@ -233,6 +237,7 @@ impl EditorCommand {
                 | EditorCommand::ToggleHairpin { .. }
                 | EditorCommand::PressDynamic { .. }
                 | EditorCommand::SetDynamic { .. }
+                | EditorCommand::SetText { .. }
                 | EditorCommand::ToggleFermata
                 | EditorCommand::ToggleFlowMark { .. }
                 | EditorCommand::Undo
@@ -622,7 +627,7 @@ impl EditorState {
                 };
                 self.push_undo();
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
-                let idx = dynamics::remove_levels_of(items, idx);
+                let idx = dynamics::remove_marks_of(items, idx);
                 self.cursor.item_index = idx;
                 fermatas::remove_with_fermata(items, idx);
                 hairpins::remove_empty(items, &mut self.cursor.item_index);
@@ -639,7 +644,7 @@ impl EditorState {
                 }
                 self.push_undo();
                 let items = &mut self.score.staves[self.cursor.staff_index].items;
-                let idx = dynamics::remove_levels_of(items, idx);
+                let idx = dynamics::remove_marks_of(items, idx);
                 self.cursor.item_index = idx;
                 fermatas::remove_with_fermata(items, idx);
                 hairpins::remove_empty(items, &mut self.cursor.item_index);
@@ -768,6 +773,15 @@ impl EditorState {
                     self.cursor.item_index = first;
                 }
                 dynamics::set(items, &mut self.cursor.item_index, marking);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::SetText { staff, index, text, below } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let Some(on) = self.score.staves.get_mut(staff) else { return };
+                let mut elsewhere = 0;
+                let at_cursor = staff == cursor.staff_index;
+                let at = if at_cursor { &mut self.cursor.item_index } else { &mut elsewhere };
+                self.notice = texts::set(&mut on.items, at, index, &text, below);
                 self.edited_from(score, cursor);
             }
             EditorCommand::ToggleFermata => {
@@ -911,6 +925,12 @@ impl EditorState {
         range.into_iter().find(|&i| hairpins::is_played(&items[i]))
     }
 
+    /// The note or rest that a new text stands at: the first selected one, or the next one.
+    pub(crate) fn text_owner(&self) -> usize {
+        let items = &self.score.staves[self.cursor.staff_index].items;
+        self.first_selected_note().unwrap_or_else(|| texts::owner_at(items, self.cursor.item_index))
+    }
+
     fn first_selected_or_cursor(&self) -> Cursor {
         let item_index = self.first_selected_note().unwrap_or(self.cursor.item_index);
         Cursor { item_index, ..self.cursor }
@@ -923,7 +943,7 @@ impl EditorState {
         let at = self.cursor.item_index.min(items.len());
         let place = match selected.or(self.on_sign.then_some(at)) {
             Some(on) => fermatas::marks_end(items, on),
-            None => dynamics::before_level(items, at),
+            None => dynamics::before_marks(items, at),
         };
         place.max(opening_end(items))
     }
@@ -949,7 +969,7 @@ impl EditorState {
         let mut at = self.entry_index(selected);
         let items = &self.score.staves[self.cursor.staff_index].items;
         if selected.is_some_and(|i| caret::is_sign(&items[i])) {
-            at = dynamics::before_level(items, signatures::markings_end(items, at));
+            at = dynamics::before_marks(items, signatures::markings_end(items, at));
         }
         self.cursor.item_index = at;
         self.make_room();
@@ -964,7 +984,7 @@ impl EditorState {
         let items = &self.score.staves[staff_index].items;
         let starts = kind == BarlineType::RepeatStart;
         let on = first_selected.unwrap_or(self.cursor.item_index);
-        let place = if starts { dynamics::before_level(items, on) } else { self.entry_index(selected) };
+        let place = if starts { dynamics::before_marks(items, on) } else { self.entry_index(selected) };
         let index = match endings::barline_place(items, self.cursor.item_index, place, kind) {
             BarlinePlace::Opening => {
                 self.notice = Some("The music repeats from the beginning without a sign".into());

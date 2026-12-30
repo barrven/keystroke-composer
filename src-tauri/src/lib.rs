@@ -38,6 +38,7 @@ pub mod slurs;
 pub mod soundfont;
 pub mod spacing;
 pub mod staff_groups;
+pub mod texts;
 pub mod voices;
 
 use std::path::PathBuf;

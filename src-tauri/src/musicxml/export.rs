@@ -5,7 +5,7 @@ use super::{
     AccidentalState, AppExtras, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
     AFTER_VOICES_INSTRUCTION, COMMENTS_FIELD, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
     LINE_BREAK_INSTRUCTION, REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, SPACE_INSTRUCTION,
-    STEM_INSTRUCTIONS, VOICE_INSTRUCTIONS,
+    STEM_INSTRUCTIONS, TEXT_INSTRUCTION, VOICE_INSTRUCTIONS,
 };
 use crate::beaming::beamed_items;
 use crate::endings::{ending_spans, EndingSpan};
@@ -16,6 +16,7 @@ use crate::model::{
     Staff, StaffItem, StaffJoin, TempoMark,
 };
 use crate::staff_groups;
+use crate::texts::StaffText;
 use crate::voices::{groups, placements, Placement};
 
 /// Divisions per quarter note. 192 represents every `Duration` exactly, down to a
@@ -491,8 +492,12 @@ impl PartWriter<'_> {
                 x.empty(&format!("sound tempo=\"{bpm}\""));
                 x.close("direction");
             }
-            StaffItem::Text(text) => {
-                x.open("direction placement=\"above\"");
+            StaffItem::Text(StaffText { text, below }) => {
+                let placement = if *below { "below" } else { "above" };
+                x.open(&format!("direction placement=\"{placement}\""));
+                if FlowMark::from_words(text).is_some() {
+                    x.app_instruction(TEXT_INSTRUCTION);
+                }
                 x.open("direction-type");
                 x.leaf("words xml:space=\"preserve\"", text);
                 x.close("direction-type");

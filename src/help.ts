@@ -49,6 +49,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
       ["S", "Turn the stem around, or back", "flip direction up down"],
       ["N", "Print this bar on a new line", "line break system"],
       ["L", "Lyrics. Double-click a word to edit it", "words text verse"],
+      ["X / Shift+X", "Text above, below the staff. Double-click a text to edit it", "words box free expression comment"],
       ["E", "1st, 2nd, ... ending", "first second volta repeat"],
       ["D", "D.C., D.S., Fine and coda", "da capo dal segno jump repeat"],
     ],

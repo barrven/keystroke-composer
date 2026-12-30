@@ -144,6 +144,7 @@ keystroke-composer/
         ├── bar_rests.rs         # Whole rests that stand for an entire bar
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
+        ├── texts.rs             # Free text above or below a staff
         ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
         ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
         ├── jumps.rs             # D.C., D.S., Fine, segno and coda: where they lead, entry, drawing
@@ -213,6 +214,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `T` | Triplet toggle |
 | `G` | Grace notes on / off, with a duration of their own |
 | `L` | Type lyrics, from the note after the cursor on |
+| `X` / `Shift+X` | Text above / below the staff, at the note after the cursor |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
 | `D` | D.C., D.S., Fine, To Coda, and the segno and coda signs, in the bar with the cursor |
 | `U` | Fermata on or off, on the note after the cursor, or on the last one at the end of a bar |
@@ -323,6 +325,15 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 - Paste a whole verse with hyphens between the syllables to spread it over the notes.
 - `Tab` / `Shift+Tab` or the left and right arrow keys step through every note, also the ones that are passed over. `Up` and `Down` change the verse.
 - `Esc` or `Enter` goes back to the notes.
+
+## Text
+
+`X` opens a text field above the staff, at the note after the cursor or the first selected one, and `Shift+X` opens one below it. Type anything and press `Enter`; `Esc` leaves things as they were. **Insert** and the right-click menu have both, too.
+
+- `Up` and `Down` move the text above or below the staff while you type.
+- Double-click a text to edit it. Clear it to remove it.
+- A text belongs to its note: it is copied, cut and deleted with it. Texts that would overlap go on separate lines, and the notes keep their spacing.
+- Text is only printed. It doesn't change playback, also when it says "Fine" or "rit."
 
 ## Repeats and Endings
 

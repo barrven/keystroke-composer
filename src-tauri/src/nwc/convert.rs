@@ -8,6 +8,7 @@ use crate::fermatas::{extra_sixteenths, fermata_on};
 use crate::jumps::remove_known;
 use crate::line_breaks;
 use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
+use crate::texts::StaffText;
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem, StaffJoin, StemMode, Voice, TempoMark,
@@ -446,7 +447,7 @@ impl StaffBuilder {
             "Tempo" => self.tempo(record, losses),
             "Dynamic" => self.dynamic(record, losses),
             "Text" => self.text_object(record, losses),
-            "PerformanceStyle" => record.get("Style").map(|style| self.text(style)),
+            "PerformanceStyle" => record.get("Style").map(|style| self.text(style, record, false)),
             "TempoVariance" => self.tempo_variance(record, losses),
             "DynamicVariance" => self.dynamic_variance(record),
             "Flow" => self.flow(record),
@@ -462,10 +463,12 @@ impl StaffBuilder {
         self.staff.items.push(item);
     }
 
-    fn text(&mut self, text: &str) {
+    /// Words above or below the staff, as `record` says, or else as `below` does.
+    fn text(&mut self, text: &str, record: &Record, below: bool) {
         let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if !line.is_empty() {
-            self.push(StaffItem::Text(line));
+            let below = record.number::<f32>("Pos").map_or(below, |pos| pos < 0.0);
+            self.push(StaffItem::Text(StaffText { text: line, below }));
         }
     }
 
@@ -827,7 +830,7 @@ impl StaffBuilder {
         if record.get("Font") == Some("StaffSymbols") {
             losses.add(Loss::SymbolText);
         } else {
-            self.text(record.get("Text")?);
+            self.text(record.get("Text")?, record, false);
         }
         Some(())
     }
@@ -836,27 +839,28 @@ impl StaffBuilder {
         match record.get("Style")? {
             "Fermata" => self.fermata = Some(record.number("Pause")),
             "Breath Mark" => losses.add(Loss::Breaths),
-            "Accelerando" => self.text("accel."),
-            "Allargando" => self.text("allarg."),
-            "Rallentando" => self.text("rall."),
-            "Ritardando" => self.text("rit."),
-            "Ritenuto" => self.text("riten."),
-            "Rubato" => self.text("rubato"),
-            "Stringendo" => self.text("string."),
+            "Accelerando" => self.text("accel.", record, false),
+            "Allargando" => self.text("allarg.", record, false),
+            "Rallentando" => self.text("rall.", record, false),
+            "Ritardando" => self.text("rit.", record, false),
+            "Ritenuto" => self.text("riten.", record, false),
+            "Rubato" => self.text("rubato", record, false),
+            "Stringendo" => self.text("string.", record, false),
             _ => return None,
         }
         Some(())
     }
 
     fn dynamic_variance(&mut self, record: &Record) -> Option<()> {
-        self.text(match record.get("Style")? {
+        let text = match record.get("Style")? {
             "Crescendo" => "cresc.",
             "Decrescendo" => "decresc.",
             "Diminuendo" => "dim.",
             "Rinforzando" => "rfz",
             "Sforzando" => "sfz",
             _ => return None,
-        });
+        };
+        self.text(text, record, true);
         Some(())
     }
 

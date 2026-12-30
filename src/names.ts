@@ -2,9 +2,12 @@ import { applyCommand } from "./bridge";
 import { resolveFont } from "./canvas";
 import { TEXT_SHORTCUTS } from "./lyrics";
 import type { ScorePage } from "./page";
-import type { EditorFrame, NameLabel, SetupChange } from "./types";
+import type { EditorCommand, EditorFrame, Labeled, NameLabel } from "./types";
 
-/** Changing the title and the staff names where they are, by double-clicking them. */
+/**
+ * Changing the title, the staff names and the texts where they are, by double-clicking them, and
+ * typing new texts above or below a staff.
+ */
 
 interface NameHost {
   canvas: HTMLCanvasElement;
@@ -22,6 +25,10 @@ interface NameHost {
 export interface NameField {
   /** Whether a name is being typed. */
   active(): boolean;
+  /** What is being typed. */
+  typing(): Labeled["kind"] | null;
+  /** Opens the field for a text at the cursor, or for the one that is there. */
+  addText(below: boolean): void;
   /** Keeps the text and closes the field. */
   finish(): Promise<void>;
   show(frame: EditorFrame): void;
@@ -41,12 +48,31 @@ const FIELD_INSET = 6;
 /** Ctrl shortcuts that stay in the field, besides those of the lyrics. */
 const FIELD_SHORTCUTS = [...TEXT_SHORTCUTS, "z", "y", "home", "end", "arrowup", "arrowdown", "control", "meta"];
 
+/** Whether two labels are the same one, whatever its text is. */
+function same(a: Labeled, b: Labeled): boolean {
+  if (a.kind === "Text" && b.kind === "Text") return a.staff === b.staff && a.index === b.index;
+  if (a.kind === "Staff" && b.kind === "Staff") return a.staff === b.staff;
+  return a.kind === b.kind;
+}
+
+function describe(what: Labeled): string {
+  if (what.kind === "Title") return "Title";
+  if (what.kind === "Staff") return `Name of staff ${what.staff + 1}`;
+  return `Text ${what.below ? "below" : "above"} staff ${what.staff + 1}`;
+}
+
 export function createNameField(host: NameHost): NameField {
   const { canvas, page } = host;
   const input = document.getElementById("name-input") as HTMLInputElement;
   const measure = document.createElement("canvas").getContext("2d")!;
   let labels: NameLabel[] = [];
+  /** The texts above and below the staff at the cursor. */
+  let atCursor: NameLabel[] = [];
   let editing: NameLabel | null = null;
+  /** The side that a text being typed is on. */
+  let below = false;
+  /** The side it was on before. */
+  let wasBelow = false;
   let queue: Promise<void> = Promise.resolve();
 
   function metrics(label: NameLabel, size = label.size): TextMetrics {
@@ -88,11 +114,31 @@ export function createNameField(host: NameHost): NameField {
     editing = label;
     place(label);
     input.value = label.text;
-    input.setAttribute("aria-label", label.staff === null ? "Title" : `Name of staff ${label.staff + 1}`);
+    below = label.what.kind === "Text" && label.what.below;
+    wasBelow = below;
+    input.setAttribute("aria-label", describe(label.what));
     input.classList.remove("hidden");
     input.focus({ preventScroll: true });
     input.select();
+    if (label.what.kind === "Text") input.scrollIntoView({ block: "nearest", inline: "nearest" });
     host.toggled();
+  }
+
+  /** Moves a text being typed to the other side of the staff. */
+  function moveText(to: "above" | "below"): void {
+    if (editing?.what.kind !== "Text") return;
+    below = to === "below";
+    editing = onSide(editing);
+    place(editing);
+    input.setAttribute("aria-label", describe(editing.what));
+    input.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  /** The label with a text on the side chosen while typing. */
+  function onSide(label: NameLabel): NameLabel {
+    const { what } = label;
+    if (what.kind !== "Text") return label;
+    return { ...label, y: below ? what.below_y : what.above_y, what: { ...what, below } };
   }
 
   function close(): void {
@@ -103,18 +149,26 @@ export function createNameField(host: NameHost): NameField {
     host.toggled();
   }
 
+  function command(what: Labeled, typed: string): EditorCommand {
+    switch (what.kind) {
+      case "Title":
+        return { action: "EditSetup", change: { kind: "Title", value: typed } };
+      case "Staff":
+        return { action: "EditSetup", change: { kind: "RenameStaff", value: { staff: what.staff, name: typed } } };
+      case "Text":
+        return { action: "SetText", staff: what.staff, index: what.index, text: typed, below: what.below };
+    }
+  }
+
   function finish(): Promise<void> {
     if (!editing) return queue;
-    const { staff, text } = editing;
+    const { what, text } = editing;
     const typed = input.value.trim();
     close();
-    if (typed === text.trim()) return queue;
-    const change: SetupChange =
-      staff === null
-        ? { kind: "Title", value: typed }
-        : { kind: "RenameStaff", value: { staff, name: typed } };
+    if (typed === text.trim() && (typed === "" || below === wasBelow)) return queue;
+    const cmd = command(what, typed);
     queue = queue
-      .then(async () => host.update(await applyCommand({ action: "EditSetup", change })))
+      .then(async () => host.update(await applyCommand(cmd)))
       .catch((err) => host.toast(String(err)));
     return queue;
   }
@@ -139,6 +193,12 @@ export function createNameField(host: NameHost): NameField {
       else if (key !== "alt") void finish();
       return;
     }
+    if (editing?.what.kind === "Text" && (key === "arrowup" || key === "arrowdown")) {
+      e.preventDefault();
+      e.stopPropagation();
+      moveText(key === "arrowup" ? "above" : "below");
+      return;
+    }
     // Other shortcuts of the app end typing. AltGr also reports Ctrl, and types a character.
     const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey && !FIELD_SHORTCUTS.includes(key);
     if (!shortcut && !/^f\d/.test(key)) e.stopPropagation();
@@ -151,15 +211,21 @@ export function createNameField(host: NameHost): NameField {
 
   return {
     active: () => editing !== null,
+    typing: () => editing?.what.kind ?? null,
+    addText: (side) => {
+      const label = atCursor[side ? 1 : 0];
+      if (label) open(label);
+    },
     finish,
     show: (frame) => {
       labels = frame.scene.names;
+      atCursor = frame.scene.text_at_cursor;
       if (!editing) return;
-      const { staff } = editing;
-      const label = labels.find((l) => l.staff === staff);
+      const { what } = editing;
+      const label = [...labels, ...atCursor].find((l) => same(l.what, what));
       if (!label) return close();
-      editing = label;
-      place(label);
+      editing = onSide(label);
+      place(editing);
     },
     at: (clientX, clientY) => find(clientX, clientY) !== undefined,
   };
