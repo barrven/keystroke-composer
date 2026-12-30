@@ -161,6 +161,7 @@ function fallbackNoticeFrame(): EditorFrame {
       cursor: { x: 0, y: 0, height: 0 },
       caret: null,
       names: [],
+      text_at_cursor: [],
       primitives: [
         {
           type: "Text",

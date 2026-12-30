@@ -246,7 +246,7 @@ function showHints(): void {
   if (!currentFrame) return;
   hintBar.show({
     frame: currentFrame,
-    naming: names.active(),
+    naming: names.typing(),
     playing: playback !== null,
     altEnters: settings.current().alt_enters_note,
   });
@@ -424,9 +424,9 @@ const printPanel = createPrintPanel({
   focusScore: () => canvas.focus(),
 });
 
-/** For menus, which close after their choice may already have opened the lyrics field. */
+/** For menus, which close after their choice may already have opened a text field. */
 function focusUnlessTyping(): void {
-  if (!lyrics.active()) canvas.focus();
+  if (!lyrics.active() && !names.active()) canvas.focus();
 }
 
 const menuBar = createMenuBar({
@@ -739,6 +739,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "playbackTempo") {
     if (!repeat) playbackTempo.toggle();
+    return;
+  }
+  if (action.kind === "text") {
+    if (!repeat) names.addText(action.below);
     return;
   }
   if (action.kind === "ending") {

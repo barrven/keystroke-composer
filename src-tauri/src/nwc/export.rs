@@ -13,6 +13,7 @@ use crate::jumps::{marks_missing, FlowMark};
 use crate::line_breaks;
 use crate::lyrics::{continues, Lyric};
 use crate::mixer::{plays_drums, DRUM_CHANNEL};
+use crate::texts::StaffText;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, MidiPatch,
     NoteEvent, Score, Staff, StaffItem, StaffJoin,
@@ -29,7 +30,8 @@ const TEMPO_POS: i32 = 10;
 const FLOW_POS: i32 = 8;
 const FERMATA_POS: i32 = 8;
 const DYNAMIC_POS: i32 = -8;
-const TEXT_POS: i32 = -11;
+const TEXT_ABOVE_POS: i32 = 9;
+const TEXT_BELOW_POS: i32 = -11;
 /// Least room above and below the center line, NoteWorthy's own default.
 const BOUNDARY: i32 = 12;
 const ROOM_PER_VERSE: i32 = 4;
@@ -358,13 +360,14 @@ impl Writer {
                 }
             }
             StaffItem::Tempo(bpm) => self.tempo(*bpm),
-            StaffItem::Text(text) => match FlowMark::from_words(text).filter(|m| m.label() == text) {
+            StaffItem::Text(StaffText { text, below }) => match FlowMark::from_words(text).filter(|m| m.label() == text) {
                 // Earlier imports kept them as plain text
                 Some(mark) => self.flow(mark),
                 None if text.trim().is_empty() => {}
                 None => self.line(&format!(
-                    "|Text|Text:{}|Font:StaffItalic|Pos:{TEXT_POS}",
-                    quote(text)
+                    "|Text|Text:{}|Font:StaffItalic|Pos:{}",
+                    quote(text),
+                    if *below { TEXT_BELOW_POS } else { TEXT_ABOVE_POS }
                 )),
             },
             StaffItem::Ending(_) => {} // written from the endings the staff follows
@@ -668,7 +671,7 @@ fn fermata_ends(items: &[StaffItem]) -> Vec<(usize, u64)> {
 /// The barline that ends a staff. Not one that ends an empty bar, where NoteWorthy adds none.
 fn closing_barline(items: &[StaffItem]) -> Option<BarlineType> {
     let before = items.iter().rev().skip(1).find(|item| match item {
-        StaffItem::Text(text) => !text.trim().is_empty(),
+        StaffItem::Text(text) => !text.text.trim().is_empty(),
         StaffItem::Ending(passes) => !passes.is_empty(),
         _ => !takes_no_place(item),
     });
@@ -757,7 +760,7 @@ mod tests {
                         }
                     }
                 }
-                StaffItem::Text(text) => {
+                StaffItem::Text(StaffText { text, .. }) => {
                     *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
                     if text.is_empty() {
                         continue;
@@ -1051,11 +1054,12 @@ mod tests {
 
     #[test]
     fn text_that_looks_like_markup_is_escaped() {
-        let mut score = single(vec![StaffItem::Text("a|b \"c\" \\ é".to_string())]);
+        let texts = [StaffText::above("a|b \"c\" \\ é"), StaffText::below("dolce")].map(StaffItem::Text);
+        let mut score = single(texts.to_vec());
         score.metadata.title = "Zoë | \"Two\"".to_string();
         let back = reopen(&score);
         assert_eq!(back.metadata.title, score.metadata.title);
-        assert!(back.staves[0].items.contains(&StaffItem::Text("a|b \"c\" \\ é".to_string())));
+        assert!(texts.iter().all(|text| back.staves[0].items.contains(text)));
     }
 
     /// Writes random scores as `.nwctxt` and `.mid` to try in other programs:

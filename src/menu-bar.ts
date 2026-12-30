@@ -105,6 +105,8 @@ const ACTIONS: Record<string, KeyAction> = {
   crescendo: editor({ action: "ToggleHairpin", kind: "Crescendo" }),
   diminuendo: editor({ action: "ToggleHairpin", kind: "Diminuendo" }),
   lyrics: editor({ action: "StartLyrics" }),
+  textAbove: { kind: "text", below: false },
+  textBelow: { kind: "text", below: true },
   ending: { kind: "ending" },
   jumps: { kind: "jumps" },
   shortcuts: { kind: "shortcuts" },

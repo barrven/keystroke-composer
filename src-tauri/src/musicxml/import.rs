@@ -7,7 +7,7 @@ use super::{
     AccidentalState, AppExtras, MusicXmlImport, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
     AFTER_VOICES_INSTRUCTION, COMMENTS_FIELD, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
     LINE_BREAK_INSTRUCTION, REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, SPACE_INSTRUCTION,
-    STEM_INSTRUCTIONS, VOICE_INSTRUCTIONS,
+    STEM_INSTRUCTIONS, TEXT_INSTRUCTION, VOICE_INSTRUCTIONS,
 };
 use crate::bar_rests::bar_rest;
 use crate::beaming::{match_beams, FileBeam};
@@ -15,6 +15,7 @@ use crate::editor::Cursor;
 use crate::endings::EndingPasses;
 use crate::jumps::FlowMark;
 use crate::lyrics::{Lyric, MAX_VERSES};
+use crate::texts::StaffText;
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
     MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode, Voice,
@@ -845,7 +846,9 @@ impl<'a, 'l> PartReader<'a, 'l> {
             .filter_map(|n| n.text())
             .collect();
         let words = words.join(" ");
-        let written = FlowMark::from_words(&words).filter(|m| !self.own || m.label() == words);
+        let written = FlowMark::from_words(&words)
+            .filter(|m| !self.own || m.label() == words)
+            .filter(|_| !self.has_instruction(node, TEXT_INSTRUCTION));
         let signs = ["segno", "coda"].map(|name| node.descendants().any(|n| n.has_tag_name(name)));
         let flow = sound.and_then(|s| flow_of_sound(s, &words)).or(written).or(match signs {
             [true, _] => Some(FlowMark::Segno),
@@ -862,10 +865,10 @@ impl<'a, 'l> PartReader<'a, 'l> {
             let item = match part.tag_name().name() {
                 "words" if written.is_some() => None,
                 "segno" | "coda" => None,
-                "words" => text_item(part, self.own),
+                "words" => text_item(part, self.own, is_below(node, part)),
                 "rehearsal" => {
                     self.lost.add("rehearsal mark boxes (kept as text)");
-                    text_item(part, self.own)
+                    text_item(part, self.own, is_below(node, part))
                 }
                 "dynamics" => {
                     self.read_dynamics(part, onset, staff, data);
@@ -1705,9 +1708,19 @@ fn is_instruction(node: Node, what: &str) -> bool {
         .is_some_and(|pi| pi.target == APP_TAG && pi.value.map(str::trim) == Some(what))
 }
 
-fn text_item(node: Node, own: bool) -> Option<StaffItem> {
+fn text_item(node: Node, own: bool, below: bool) -> Option<StaffItem> {
     let text = clean(node, own);
-    (own || !text.is_empty()).then_some(StaffItem::Text(text))
+    (own || !text.is_empty()).then_some(StaffItem::Text(StaffText { text, below }))
+}
+
+/// Whether words in a direction are below the staff. Without a placement, their height tells,
+/// which is counted from the top line in tenths of a staff space.
+fn is_below(direction: Node, words: Node) -> bool {
+    let height = || words.attribute("default-y")?.trim().parse::<f64>().ok();
+    match direction.attribute("placement") {
+        Some(placement) => placement == "below",
+        None => height().is_some_and(|y| y < -40.0),
+    }
 }
 
 fn children<'a, 'i>(

@@ -14,6 +14,7 @@ use crate::fermatas::arc_extent;
 use crate::layout::{DrawPrimitive, STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{DynamicMarking, StaffItem};
 use crate::playback::{duration_ticks, dynamic_velocity};
+use crate::texts::is_text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HairpinKind {
@@ -87,7 +88,7 @@ fn has_music(items: &[StaffItem]) -> bool {
 
 /// Marks that take no place of their own on the staff, which the cursor passes over.
 pub(crate) fn takes_no_place(item: &StaffItem) -> bool {
-    matches!(item, StaffItem::Dynamic(_) | StaffItem::Fermata | StaffItem::LineBreak)
+    matches!(item, StaffItem::Dynamic(_) | StaffItem::Text(_) | StaffItem::Fermata | StaffItem::LineBreak)
 }
 
 /// Index of the nearest item before `index` that has a place of its own.
@@ -141,12 +142,12 @@ pub(crate) fn close_last(items: &mut Vec<StaffItem>) {
 }
 
 /// Moves a place where a selection starts or ends to before the wedges starting there and the
-/// dynamic of the note after it, so that they go with their notes.
+/// dynamic and texts of the note after it, so that they go with their notes.
 pub(crate) fn before_starts(items: &[StaffItem], index: usize) -> usize {
     let starts = items[..index]
         .iter()
         .rev()
-        .take_while(|i| HairpinKind::started_by(i).is_some() || is_level(i));
+        .take_while(|i| HairpinKind::started_by(i).is_some() || is_level(i) || is_text(i));
     index - starts.count()
 }
 

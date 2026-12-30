@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::endings::EndingPasses;
 use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
+use crate::texts::StaffText;
 
 /// Canonical score document (stream-based NoteWorthy-style AST).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -198,7 +199,8 @@ pub enum StaffItem {
     Space(Duration),
     Dynamic(DynamicMarking),
     Tempo(u16),
-    Text(String),
+    /// Free text above or below the staff; see `texts.rs`.
+    Text(StaffText),
     /// Start of a 1st, 2nd, ... ending; see `endings.rs` for where it stops.
     Ending(EndingPasses),
     /// On the note, rest or barline before it; see `fermatas.rs`.

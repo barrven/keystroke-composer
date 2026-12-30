@@ -25,6 +25,8 @@ const ACTIONS: Record<string, KeyAction> = {
   copy: { kind: "editor", cmd: { action: "Copy" } },
   paste: { kind: "editor", cmd: { action: "Paste" } },
   transpose: { kind: "transpose" },
+  textAbove: { kind: "text", below: false },
+  textBelow: { kind: "text", below: true },
   beam: { kind: "editor", cmd: { action: "CycleBeamMode" } },
   beamJoin: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Join" } },
   beamBreak: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Break" } },
@@ -63,7 +65,7 @@ export function createContextMenu(host: ContextMenuHost): ContextMenu {
     for (const item of items) {
       const does = item.dataset.score!;
       if (does.startsWith("beam")) item.disabled = !status?.has_selection || !status.can_beam;
-      else item.disabled = !["paste", "lyrics"].includes(does) && !status?.has_selection;
+      else item.disabled = !["paste", "lyrics", "textAbove", "textBelow"].includes(does) && !status?.has_selection;
     }
     document.getElementById("score-beam")!.textContent = status?.beamed ? "Unbeam" : "Beam";
     menu.showPopover();

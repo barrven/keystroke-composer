@@ -28,6 +28,7 @@ export type KeyAction =
   | { kind: "mute" }
   | { kind: "solo" }
   | { kind: "signature"; which: SignatureKind }
+  | { kind: "text"; below: boolean }
   | { kind: "ending" }
   | { kind: "jumps" }
   | { kind: "transpose" }
@@ -184,6 +185,9 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "l":
     case "L":
       return { kind: "editor", cmd: { action: "StartLyrics" } };
+    case "x":
+    case "X":
+      return { kind: "text", below: e.shiftKey };
     case "h":
     case "H": {
       const kind = e.shiftKey ? "Diminuendo" : "Crescendo";
