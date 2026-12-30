@@ -80,6 +80,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
     keys: [
       ["F5 / Shift+F5", "Play from the cursor, from the start", "playback listen"],
       ["Esc", "Stop", "playback cancel"],
+      ["Ctrl+Shift+T", "Tempo for playback only", "speed bpm slow down practice"],
       ["F6 / Shift+F6", "Mute, solo the staff", "silence"],
       ["Ctrl+M", "Instruments, mute and solo", "mixer sound volume"],
     ],

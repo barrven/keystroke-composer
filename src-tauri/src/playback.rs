@@ -23,6 +23,16 @@ const DEFAULT_VELOCITY: u8 = 79;
 const ACCENT_BOOST: u8 = 20;
 /// Longest a grace note sounds (a 32nd). Several, or ones next to a short note, get less.
 const GRACE_TICKS: u64 = TICKS_PER_QUARTER / 8;
+/// How slow and how fast the user can have a score played, as parts of the written tempo.
+const SPEEDS: std::ops::RangeInclusive<f64> = 0.25..=2.0;
+
+/// The nearest speed the app can play at.
+pub fn playable_speed(speed: f64) -> f64 {
+    if speed.is_nan() {
+        return 1.0;
+    }
+    speed.clamp(*SPEEDS.start(), *SPEEDS.end())
+}
 
 /// A note-on, or a note-off when `velocity` is zero.
 #[derive(Debug, Clone, Copy, PartialEq)]

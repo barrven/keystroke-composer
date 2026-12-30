@@ -20,6 +20,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Beat alignment across staves (`spacing.rs`): notes on the same beat share an x, and barlines line up when the staves have the same number of beats before them
   - Wavy warning at the start of bars whose beats don't match the time signature, per staff; toggle in the View menu
   - Audio playback: `playback.rs` (score -> timeline), `soundfont.rs` (built-in sound), `audio.rs` (engine); `F5` / `Shift+F5` / `Esc`, toolbar play button, per-staff playhead with auto-scroll
+  - Playback tempo next to the play button (`Ctrl+Shift+T`, `src/playback-tempo.ts`), for listening only
   - Built-in General MIDI instruments (`soundfont.rs`), and instrument, mute (`F6`) and solo (`Shift+F6`) per staff (`mixer.rs`), in the score setup window (`Ctrl+M`)
   - NoteWorthy import (`nwc/`): `.nwctxt` and `.nwc` through Open, with a list of what was not kept
   - System Open/Save/Save As pickers (`src/files.ts`), unsaved-changes prompts on New, Open and close, and MusicXML (`.musicxml`, `.mxl`) as the default format (`document.rs`, `musicxml/`)
@@ -114,6 +115,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-28 | **Plain eighths beam across two beats; everything else by beat** | Groups of four in 4/4, 2/4 and 2/2, all six in 3/4, and still threes in 6/8. A 16th, triplet or dotted eighth in the same two beats makes both follow the beat, so the beats stay readable. |
 | 2026-12-28 | **Feedback is posted by the web view, with a key set at build time** | The barrven.com API allows calls from any origin, so no HTTP library is needed in Rust. The key (`KEYSTROKE_COMPOSER_FEEDBACK_KEY`) only identifies the app, but stays out of the public repo. |
 | 2026-12-28 | **`F5` plays from the cursor, `Shift+F5` and the toolbar button from the beginning** | Swapped from the spec at the user's request: hearing the passage being worked on is the common case. |
+| 2026-12-30 | **The playback tempo is a part of the written tempo (`EditorState::playback_speed`), applied in the audio callback** | Tempo changes in the score keep their proportions, it can change while playing, and the `Timeline`, playhead times and MIDI export stay in written time. Not saved; reset with another score. |
 | 2026-12-28 | **The staves always fill the window; the notes keep their spacing** | The client sends the room it has (`set_view_width`) and Rust lays the page out at least that wide. Longer music still makes the page wider and scrolls. Print is not affected. |
 | 2026-12-29 | **A click on the title or a staff's name leaves the cursor where it is** | Renaming something shouldn't lose the place in the music. Dragging from there still selects. |
 | 2026-12-29 | **Zoom is in the client; Rust only gets a wider or narrower page to fill** | Scene coordinates stay the same at every size. What the mouse points at stays in place, or the cursor when zooming by keyboard. |

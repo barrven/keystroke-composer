@@ -357,6 +357,8 @@ export interface StatusSnapshot {
   time_numerator: number;
   time_denominator: number;
   tempo_bpm: number;
+  /** How fast the score is played, as a part of its written tempo. */
+  playback_speed: number;
   /** Numbers of the ending that starts in this bar, such as "1, 2". */
   ending: string | null;
   next_ending: number;

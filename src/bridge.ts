@@ -121,7 +121,12 @@ export async function stopPlayback(): Promise<void> {
   await invoke("stop_playback");
 }
 
-/** Seconds from the start of the score, or `null` when nothing is playing. */
+/** Sets how fast the score is played, as a part of its written tempo. Returns the speed set. */
+export async function setPlaybackSpeed(speed: number): Promise<number> {
+  return isTauriRuntime() ? invoke<number>("set_playback_speed", { speed }) : speed;
+}
+
+/** Seconds from the start of the score at its written tempo, or `null` when nothing is playing. */
 export async function playbackPosition(): Promise<number | null> {
   return invoke<number | null>("playback_position");
 }
@@ -209,6 +214,7 @@ function fallbackNoticeFrame(): EditorFrame {
       time_numerator: 4,
       time_denominator: 4,
       tempo_bpm: 120,
+      playback_speed: 1,
       ending: null,
       next_ending: 1,
       flow_marks: [],

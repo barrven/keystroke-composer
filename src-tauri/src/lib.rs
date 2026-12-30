@@ -94,6 +94,7 @@ impl AppState {
         self.audio.stop();
         self.mixer.lock().map_err(|_| "Mixer state mutex poisoned")?.reset();
         self.audio.set_silent(Vec::new());
+        self.audio.set_speed(editor.playback_speed);
         self.audio.prepare(channel_setups(&editor.score));
         Ok(())
     }
@@ -449,7 +450,17 @@ fn stop_playback(state: State<'_, AppState>) {
     state.audio.stop();
 }
 
-/// Seconds from the start of the score, or `null` when nothing is playing.
+/// Sets how fast the score is played, as a part of its written tempo, also while it plays. The
+/// score doesn't change. Returns the speed set.
+#[tauri::command]
+fn set_playback_speed(state: State<'_, AppState>, speed: f64) -> Result<f64, String> {
+    let mut editor = state.editor.lock().map_err(|_| "Editor state mutex poisoned")?;
+    editor.playback_speed = playback::playable_speed(speed);
+    state.audio.set_speed(editor.playback_speed);
+    Ok(editor.playback_speed)
+}
+
+/// Seconds from the start of the score at its written tempo, or `null` when nothing is playing.
 #[tauri::command]
 fn playback_position(state: State<'_, AppState>) -> Option<f64> {
     state.audio.position()
@@ -564,6 +575,7 @@ pub fn run() {
             export_score,
             play,
             stop_playback,
+            set_playback_speed,
             playback_position,
             get_instruments,
             get_score_setup,
