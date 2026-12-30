@@ -49,7 +49,7 @@ pub struct EntryState {
 }
 
 /// Compact UI status snapshot returned to the frontend toolbar.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StatusSnapshot {
     pub staff_index: usize,
     pub staff_name: String,
@@ -84,6 +84,8 @@ pub struct StatusSnapshot {
     pub time_numerator: u8,
     pub time_denominator: u8,
     pub tempo_bpm: u16,
+    /// See `EditorState::playback_speed`.
+    pub playback_speed: f64,
     /// Numbers of the ending that starts in this bar, as `1, 2`.
     pub ending: Option<String>,
     /// The number a new ending here would most likely have.
@@ -257,6 +259,9 @@ pub struct EditorState {
     pub(crate) clipboard: Option<Clip>,
     /// Room for the page in the window. Kept when another score is opened.
     pub view_width: f32,
+    /// How fast the score is played, as a part of its written tempo. Not saved, and back to 1 when
+    /// another score is opened.
+    pub playback_speed: f64,
     /// Verse whose words are being typed under the note at the cursor.
     pub lyric_verse: Option<u8>,
     /// The cursor is on its item, a barline, clef or the like, and not before it. See `caret.rs`.
@@ -298,6 +303,7 @@ impl EditorState {
             selection: None,
             clipboard: None,
             view_width: 960.0,
+            playback_speed: 1.0,
             lyric_verse: None,
             on_sign: false,
             other_duration: Duration { base: DurationBase::Eighth, ..Duration::default() },
@@ -333,6 +339,7 @@ impl EditorState {
         self.file_path = file_path;
         self.unsupported.clear();
         self.notice = None;
+        self.playback_speed = 1.0;
     }
 
     pub fn load_document(&mut self, document: LoadedDocument) {
@@ -421,6 +428,7 @@ impl EditorState {
             time_numerator: in_effect.time.0,
             time_denominator: in_effect.time.1,
             tempo_bpm: in_effect.bpm,
+            playback_speed: self.playback_speed,
             ending: endings::ending_at(&self.score, &self.cursor).map(|e| e.list()),
             next_ending: endings::next_ending(&self.score, &self.cursor),
             flow_marks: jumps::marks_at(&self.score, &self.cursor),
@@ -1197,6 +1205,19 @@ impl EditorState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_playback_speed_is_not_part_of_the_score() {
+        let mut ed = EditorState::new();
+        ed.playback_speed = 0.5;
+        assert_eq!(ed.status().tempo_bpm, 120);
+        assert_eq!(ed.score, Score::new_starter());
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(ed.status().playback_speed, 0.5);
+        ed.apply(EditorCommand::NewScore);
+        assert_eq!(ed.status().playback_speed, 1.0);
+    }
 
     #[test]
     fn insert_note_chord_rest_barline_and_undo_redo() {

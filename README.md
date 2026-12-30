@@ -123,6 +123,7 @@ keystroke-composer/
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
 │   ├── score-setup.ts           # Score setup window: title, composer, staves and their sounds
+│   ├── playback-tempo.ts        # Tempo for listening only, next to the play button
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── context-menu.ts          # Right-click menu of the score
 │   ├── transpose.ts             # Transpose dialog
@@ -231,6 +232,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `'` / `>` / `_` | Toggle staccato / accent / tenuto, for the next note, or on the selected ones |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the cursor / from the beginning |
+| `Ctrl+Shift+T` | Tempo for playback only; the score doesn't change |
 | `Ctrl+I` | Score setup: title, composer, lyricist, comments, and every staff with its name, group, instrument, transposition, mute and solo |
 | `Ctrl+M` | The same window, on the instrument of the staff with the cursor |
 | `F6` / `Shift+F6` | Mute / solo the staff with the cursor |
@@ -355,6 +357,12 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 ## Sound
 
 Notes sound as you enter them (unless turned off in the settings), and `F5` plays the score from the cursor (`Shift+F5` from the beginning). All 128 General MIDI instruments and a drum kit are built in. `Ctrl+M` opens the score setup window, where each staff has an instrument, a mute and a solo button; changes are heard while the score plays. The instrument is saved with the score, mute and solo are not. **File** is lit while a staff is on mute or solo.
+
+**Play at**, next to the play button (`Ctrl+Shift+T`), sets the tempo for listening only, such as to practice slowly. Nothing is written in the score, and printing, saving and MIDI export are not affected.
+
+- Type a tempo, or drag the slider, from a quarter to twice the written tempo. It can be changed while the score plays.
+- The number is for the place of the cursor. If the score changes tempo, the whole score is slowed down or sped up by the same percentage, so the changes are still heard.
+- The button is lit while the tempo isn't the written one. **As written** goes back to it, and so does opening another score.
 
 To use your own sounds, save any `.sf2` SoundFont as `%APPDATA%\com.keystrokecomposer.app\soundfont.sf2` and restart the app.
 

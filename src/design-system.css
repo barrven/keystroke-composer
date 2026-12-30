@@ -933,6 +933,26 @@ button.kc-readout:focus-visible {
   width: 50px;
   flex: 0 0 50px;
 }
+/* Not playing at the written tempo */
+#btn-playback-tempo.changed {
+  background: var(--kc-accent-soft);
+  border-color: var(--kc-accent-border);
+}
+#btn-playback-tempo .kc-readout-label {
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+#panel-playback-tempo {
+  width: 330px;
+}
+#playback-speed {
+  width: 150px;
+  accent-color: var(--kc-accent);
+}
+#playback-speed-value {
+  width: 40px;
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 1239px) {
   .kc-readout-pitch,
   .kc-readout-bar,
@@ -988,6 +1008,11 @@ button.kc-readout:focus-visible {
 
   #beam-control .kc-seg-item {
     padding: 0 1px;
+  }
+
+  #btn-playback-tempo .kc-readout-label {
+    font-size: 8px;
+    letter-spacing: 0;
   }
 }
 
