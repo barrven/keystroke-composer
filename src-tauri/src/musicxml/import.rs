@@ -18,7 +18,7 @@ use crate::lyrics::{Lyric, MAX_VERSES};
 use crate::texts::StaffText;
 use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
-    MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode, Voice,
+    MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode, Voice, TempoMark,
 };
 use crate::signatures::last_time;
 use crate::staff_groups;
@@ -846,9 +846,12 @@ impl<'a, 'l> PartReader<'a, 'l> {
             .filter_map(|n| n.text())
             .collect();
         let words = words.join(" ");
+        // Words next to a metronome mark describe the tempo.
+        let metronome = node.descendants().find(|n| n.has_tag_name("metronome")).and_then(metronome_bpm);
         let written = FlowMark::from_words(&words)
-            .filter(|m| !self.own || m.label() == words)
+            .filter(|m| if self.own { m.label() == words && metronome.is_none() } else { true })
             .filter(|_| !self.has_instruction(node, TEXT_INSTRUCTION));
+        let of_tempo = metronome.is_some() && written.is_none();
         let signs = ["segno", "coda"].map(|name| node.descendants().any(|n| n.has_tag_name(name)));
         let flow = sound.and_then(|s| flow_of_sound(s, &words)).or(written).or(match signs {
             [true, _] => Some(FlowMark::Segno),
@@ -863,7 +866,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 continue;
             }
             let item = match part.tag_name().name() {
-                "words" if written.is_some() => None,
+                "words" if written.is_some() || of_tempo => None,
                 "segno" | "coda" => None,
                 "words" => text_item(part, self.own, is_below(node, part)),
                 "rehearsal" => {
@@ -892,7 +895,13 @@ impl<'a, 'l> PartReader<'a, 'l> {
                         }
                         None => self.lost.add("tempo relationships"),
                     }
-                    bpm.map(StaffItem::Tempo)
+                    let words = match (of_tempo, self.own) {
+                        (false, _) => "",
+                        (true, true) => words.as_str(),
+                        // Often written as "Andante (♩ = 76)", with the signs around it in the words
+                        (true, false) => words.trim_matches(|c: char| c.is_whitespace() || "()[]".contains(c)),
+                    };
+                    bpm.map(|bpm| StaffItem::Tempo(TempoMark { bpm, words: words.to_string() }))
                 }
                 _ => {
                     // Lines report once, not for both their start and stop.
@@ -930,7 +939,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 data.events.push(Event {
                     onset,
                     staff,
-                    kind: EventKind::Item(StaffItem::Tempo(bpm)),
+                    kind: EventKind::Item(StaffItem::tempo(bpm)),
                 });
             }
         }

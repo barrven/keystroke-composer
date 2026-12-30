@@ -11,7 +11,7 @@ use crate::lyrics::{continues, split_verse, Lyric, MAX_VERSES};
 use crate::texts::StaffText;
 use crate::model::{
     Accidental, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
-    Staff, StaffItem, StaffJoin, StemMode, Voice,
+    Staff, StaffItem, StaffJoin, StemMode, Voice, TempoMark,
 };
 use crate::playback::{duration_ticks, length};
 use crate::staff_groups;
@@ -338,7 +338,7 @@ fn opening_tempo(staves: &[Staff]) -> Option<u16> {
             .iter()
             .take_while(|item| !is_timed(item))
             .find_map(|item| match item {
-                StaffItem::Tempo(bpm) => Some(*bpm),
+                StaffItem::Tempo(mark) => Some(mark.bpm),
                 _ => None,
             })
     })
@@ -802,9 +802,9 @@ impl StaffBuilder {
         };
         let tempo: f32 = record.number("Tempo")?;
         losses.add_if(quarters_per_beat != 1.0, Loss::TempoUnits);
-        self.text(record.get("Text").unwrap_or(""), record, false);
+        let words = record.get("Text").unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
         let bpm = (tempo * quarters_per_beat).round().clamp(1.0, 999.0);
-        self.push(StaffItem::Tempo(bpm as u16));
+        self.push(StaffItem::Tempo(TempoMark { bpm: bpm as u16, words }));
         Some(())
     }
 

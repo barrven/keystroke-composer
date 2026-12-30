@@ -8,7 +8,7 @@ use crate::beaming::item_ticks;
 use crate::endings::endings_to_follow;
 use crate::hairpins::is_played;
 use crate::jumps::marks_missing;
-use crate::model::{Score, Staff, StaffItem, StaffJoin};
+use crate::model::{Score, Staff, StaffItem, StaffJoin, TempoMark};
 use crate::voices::shares_staff;
 
 /// The staves one player reads from.
@@ -109,9 +109,9 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
                 tempos.remove(&tick);
             }
         }
-        for (tick, bpm) in tempos {
+        for (tick, mark) in tempos {
             if let Some(at) = place_for_mark(&first.items, tick) {
-                first.items.insert(at, StaffItem::Tempo(bpm));
+                first.items.insert(at, StaffItem::Tempo(mark));
             }
         }
     }
@@ -132,12 +132,12 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
 }
 
 /// Every tempo mark with the time it stands at.
-fn tempo_marks(staff: &Staff) -> Vec<(u32, u16)> {
+fn tempo_marks(staff: &Staff) -> Vec<(u32, TempoMark)> {
     let mut tick = 0;
     let mut marks = Vec::new();
     for item in &staff.items {
-        if let StaffItem::Tempo(bpm) = item {
-            marks.push((tick, *bpm));
+        if let StaffItem::Tempo(mark) = item {
+            marks.push((tick, mark.clone()));
         }
         tick += item_ticks(item);
     }
@@ -259,19 +259,19 @@ mod tests {
         let repeat = StaffItem::Barline(BarlineType::RepeatEnd);
         let grace = StaffItem::Note(NoteEvent { grace: true, ..Default::default() });
         let top = vec![
-            StaffItem::Tempo(120),
+            StaffItem::tempo(120),
             note(Whole),
             BAR,
             first.clone(),
             note(Half),
-            StaffItem::Tempo(60),
+            StaffItem::tempo(60),
             note(Half),
             repeat.clone(),
             second.clone(),
-            StaffItem::Tempo(90),
+            StaffItem::tempo(90),
             note(Whole),
             BAR,
-            StaffItem::Tempo(40),
+            StaffItem::tempo(40),
         ];
         let key = StaffItem::KeySignature(2);
         let low = vec![
@@ -292,15 +292,15 @@ mod tests {
             part.staves[0].items,
             [
                 key,
-                StaffItem::Tempo(120),
+                StaffItem::tempo(120),
                 note(Whole),
                 BAR,
                 first,
-                StaffItem::Tempo(60),
+                StaffItem::tempo(60),
                 note(Whole),
                 repeat,
                 second,
-                StaffItem::Tempo(90),
+                StaffItem::tempo(90),
                 grace,
                 note(Whole),
                 BAR,

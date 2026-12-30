@@ -224,7 +224,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `C` | Clef, from the cursor on |
 | `K` | Key signature, from the start of the bar |
 | `M` | Time signature, from the start of the bar |
-| `Shift+T` | Tempo, from the cursor on |
+| `Shift+T` | Tempo, from the cursor on, with a description such as *Andante* if you like |
 | `B` | Cycle beam of the note before the cursor: Auto / Join / Break / Flag. With notes selected, take their beams away, or beam them when none has one |
 | `S` | Turn the stem of the note before the cursor, or of the selected notes, around; press again to let it follow the pitch |
 | `N` | Start the bar with the cursor on a new line in print, or no longer |
@@ -313,7 +313,8 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 - Key and time signatures change on every staff unless you turn off **All staves**. A staff that doesn't reach that bar yet is left alone, and the app says so.
 - Changing a clef keeps the pitch of the notes after it. Changing the key does not add accidentals, so notes follow the new key.
-- Choosing what was already in effect before the cursor removes the change there.
+- A tempo can have a description. Type one, or pick a common one, which also suggests a tempo when the number is outside its usual range. With notes highlighted, the mark goes before the first of them.
+- Choosing a clef, key or time signature that was already in effect before the cursor removes the change there. A tempo is always written; to remove one, highlight it and press `Delete`.
 
 ## Lyrics
 

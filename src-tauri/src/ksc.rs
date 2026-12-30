@@ -88,6 +88,18 @@ mod tests {
     }
 
     #[test]
+    fn a_tempo_without_words_is_saved_as_a_number() {
+        use crate::model::{StaffItem, TempoMark};
+        let plain = StaffItem::tempo(90);
+        let described = StaffItem::Tempo(TempoMark { bpm: 90, words: "Andante".into() });
+        let json = |item: &StaffItem| serde_json::to_string(item).unwrap();
+        assert_eq!(json(&plain), r#"{"kind":"Tempo","data":90}"#);
+        for item in [plain, described] {
+            assert_eq!(serde_json::from_str::<StaffItem>(&json(&item)).unwrap(), item);
+        }
+    }
+
+    #[test]
     fn rejects_newer_format_version() {
         let bad = r#"{"format_version": 999, "score": {}}"#;
         assert!(deserialize_ksc(bad).is_err());

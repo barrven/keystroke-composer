@@ -54,6 +54,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - [ ] **Swells within a held note** — hairpins set the velocity of each note, so one long note doesn't change
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
+  - [ ] **NoteWorthy export can swap voices** — rarely, two voices of one staff come back in the other order (seed 4627 of `random_scores_come_back_the_same`, beyond those it runs)
   - [ ] **More MusicXML notation** — slashes on grace notes and tuplets other than triplets are dropped on import
 
 ## Decisions
@@ -108,6 +109,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-24 | **Transposing respells the whole staff** | Accidentals last until the barline, so moving a note can change its neighbours. `selected_notes.rs` notes how everything sounds first and then writes only the signs that are needed. Key signatures stay. |
 | 2026-12-24 | **With a selection, the duration and articulation keys change it, not the next note** | No second set of keys to learn. |
 | 2026-12-24 | **Neighboring staves with the same name print as one part** | Keeps both hands of a piano together without having to mark them. ` (staff 2)` and ` (voice 2)`, which imports add, don't count. |
+| 2026-12-30 | **A tempo is always written, also when it equals the one in effect** | Leaving it out looked like the panel did nothing. Its description is part of the mark (`TempoMark`); without one, files hold just the number, as before. |
 | 2026-12-24 | **A printed part gets tempo marks and endings from the other staves** | They are written once, on the top staff. Text stays with its staff, because it can't be told whether it is meant for everyone. |
 | 2026-12-24 | **Tempo marks and endings move to another staff when theirs is removed or leaves the top** | They hold for the whole score but are written on one staff. |
 | 2026-12-24 | **D.C., D.S., Fine and coda marks on any staff hold for all staves** | Staves that jump at different times would come apart. Bars and beats are compared, as for endings. The NoteWorthy export writes them on every staff, because it needs that. |

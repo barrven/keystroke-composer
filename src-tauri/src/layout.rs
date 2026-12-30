@@ -15,7 +15,7 @@ use crate::lyric_entry::shown_text;
 use crate::lyrics::{draw_lyrics, extra_room_on_top, StaffRows, VERSE_GAP};
 use crate::model::{
     Accidental, Articulations, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
-    StaffItem, StaffJoin,
+    StaffItem, StaffJoin, TempoMark,
 };
 use crate::playback::{Timeline, TrackStep};
 use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
@@ -30,6 +30,9 @@ pub const STEP_Y: f32 = STAFF_LINE_SPACING / 2.0; // One diatonic step (line or 
 pub const STAFF_GAP: f32 = 112.0; // Least vertical distance between staff top lines
 pub(crate) const NOTEHEAD_HALF_WIDTH: f32 = 7.5;
 pub const SMUF_EM: f32 = STAFF_LINE_SPACING * 4.0; // SMuFL standard: 1em = 4 staff spaces (48px)
+
+/// Rough width of a character in a tempo mark.
+const TEMPO_CHAR_WIDTH: f32 = 7.0;
 
 // Canonical SMuFL codepoints (Bravura / Leland / Petaluma compatible)
 const G_CLEF: &str = "\u{E050}";
@@ -898,11 +901,15 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                     }
                 }
                 StaffItem::Dynamic(_) => {} // drawn once the notes are
-                StaffItem::Tempo(bpm) => {
+                StaffItem::Tempo(TempoMark { bpm, words }) => {
+                    let space = if words.is_empty() { "" } else { "  " };
+                    let text = format!("{words}{space}♩ = {bpm}");
+                    // Near the end of the line it moves left as far as it needs to fit.
+                    let width = text.chars().count() as f32 * TEMPO_CHAR_WIDTH;
                     primitives.push(DrawPrimitive::Text {
-                        x,
+                        x: x.min(right - width).max(left),
                         y: staff_top - 26.0,
-                        text: format!("♩ = {bpm}"),
+                        text,
                         size: 12.0,
                         color: "ink".to_string(),
                         font: "ui".to_string(),

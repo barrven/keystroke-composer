@@ -108,7 +108,11 @@ impl Rng {
                 Ppp, Pp, P, Mp, Mf, F, Ff, Fff, CrescendoStart, CrescendoEnd, DiminuendoStart,
                 DiminuendoEnd,
             ])),
-            18 => StaffItem::Tempo(1 + self.below(400) as u16),
+            18 => {
+                let bpm = 1 + self.below(400) as u16;
+                let words = ["", "", "Andante", "Fine", " a < b  & \"c\" "][usize::from(bpm % 5)];
+                StaffItem::Tempo(TempoMark { bpm, words: words.to_string() })
+            },
             19 => StaffItem::Ending(EndingPasses {
                 numbers: self.below(256) as u8,
                 after_jump: self.chance(20),
@@ -643,4 +647,20 @@ fn groups_of_parts_are_joined() {
     assert_eq!(import.unsupported, ["staff groups within other groups"]);
     let back = reopen(&import.score);
     assert_eq!(crate::staff_groups::joins(&back.score.staves), joins);
+}
+
+#[test]
+fn words_next_to_a_metronome_mark_describe_the_tempo() {
+    let metronome = "<metronome><beat-unit>quarter</beat-unit><per-minute>76</per-minute></metronome>";
+    let import = foreign(&format!(
+        "<measure>{START}{}<direction><direction-type><words>Andante (</words></direction-type>\
+         <direction-type>{metronome}</direction-type><direction-type><words>)</words></direction-type>\
+         </direction>{}</measure>",
+        note("B4", ""),
+        note("B4", ""),
+    ));
+    let items = &import.score.staves[0].items;
+    let mark = StaffItem::Tempo(TempoMark { bpm: 76, words: "Andante".into() });
+    assert!(items.contains(&mark), "{items:?}");
+    assert!(!items.iter().any(|i| matches!(i, StaffItem::Text(_))));
 }
