@@ -42,7 +42,7 @@ const STAFF_NAME_SIZE: f32 = 26.0;
 const BAR_NUMBER_SIZE: f32 = 20.0;
 /// Tempo marks, triplet numbers and the like are sized for the screen and need this on paper.
 const SMALL_TEXT: f32 = 14.0;
-const SMALL_TEXT_SCALE: f32 = 1.4;
+pub(crate) const SMALL_TEXT_SCALE: f32 = 1.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PaperSize {
@@ -298,8 +298,8 @@ fn draw_heading(
 }
 
 /// One line of music, drawn with its first staff's top line at y = 0.
-struct System {
-    primitives: Vec<DrawPrimitive>,
+pub(crate) struct System {
+    pub primitives: Vec<DrawPrimitive>,
     /// Space left of the staff lines, for the staff names.
     indent: f32,
     /// Below 1 only when a single bar is wider than the page.
@@ -650,7 +650,7 @@ fn name_indent(staves: &[Staff], width: f32) -> f32 {
 
 /// Breaks the score into lines of `width` layout units, choosing the breaks that need the least
 /// stretching overall.
-fn layout_systems(score: &Score, width: f32) -> Vec<System> {
+pub(crate) fn layout_systems(score: &Score, width: f32) -> Vec<System> {
     let staves = &score.staves;
     if staves.is_empty() {
         return Vec::new();

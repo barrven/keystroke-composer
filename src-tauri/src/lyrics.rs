@@ -8,8 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::beaming::{stem_directions, STEM_LENGTH};
 use crate::hairpins::ROOM_UNDER_NOTES;
-use crate::layout::{head_center, DrawPrimitive, STAFF_GAP, STAFF_LINE_SPACING, STEP_Y};
+use crate::layout::{
+    head_center, tempo_width, DrawPrimitive, STAFF_GAP, STAFF_LINE_SPACING, STEP_Y, TEMPO_GAP, TEMPO_ROW,
+};
 use crate::model::{Staff, StaffItem};
+use crate::pagination::SMALL_TEXT_SCALE;
 use crate::slurs::{self, is_slurred};
 use crate::texts;
 use crate::voices::{groups, placements, Placement};
@@ -38,6 +41,11 @@ const HYPHEN_GAP: f32 = 11.0;
 const HYPHEN_DISTANCE: f32 = 70.0;
 /// Least room between the lyrics of a staff and the next staff, for its name and tempo marks.
 const ROOM_ABOVE: f32 = 40.0;
+
+/// Clear space between the notes of two staves, with room for a triplet number.
+const NOTES_GAP: f32 = 20.0;
+/// What tempo marks leave free over a staff, less the gap under them.
+const TEMPO_LEAST: f32 = 26.0 - TEMPO_GAP;
 
 /// Estimated width, on the generous side: the fonts are only known to the frontend.
 pub(crate) fn text_width(text: &str) -> f32 {
@@ -126,10 +134,17 @@ impl StaffRows {
                 verses += staff.items.iter().flat_map(|i| i.lyrics()).map(|l| l.verse + 1).max().unwrap_or(0);
             }
             let next_texts = groups.peek().map_or(0.0, |next| texts_above(next.0));
+            let words = |item: &StaffItem| matches!(item, StaffItem::Tempo(_) | StaffItem::Ending(_) | StaffItem::Flow(_));
+            let next_words = groups.peek().is_some_and(|next| next.0.iter().any(|s| s.items.iter().any(words)));
             let above_next = groups.peek().map_or(ROOM_ABOVE, |next| all_above(next.0, next.1));
             let needed = match verses {
-                0 if texts_below + next_texts > 0.0 => baseline - ASCENT + above_next,
-                0 => 0.0,
+                0 if texts_below + next_texts > 0.0 || next_words => baseline - ASCENT + above_next,
+                0 => {
+                    // Just enough for the notes, which seldom reach out this far
+                    let low = voices.iter().map(lowest_note).chain(stems.iter().map(|s| s.below)).fold(0.0, f32::max);
+                    let high = groups.peek().map_or(0.0, |next| highest_ink(next.0, next.1));
+                    low + high + NOTES_GAP
+                }
                 n => baseline + f32::from(n - 1) * VERSE_GAP + 5.0 + above_next,
             };
             rows.end = top + needed.max(STAFF_GAP);
@@ -142,25 +157,30 @@ fn texts_above(voices: &[Staff]) -> f32 {
     voices.iter().map(|s| texts::room(&s.items, false)).sum()
 }
 
-/// Height of what is drawn over a staff with these voices.
-fn all_above(voices: &[Staff], stems: &[StemRoom]) -> f32 {
-    let texts = texts_above(voices);
-    let notes = voices.iter().map(room_above).chain(stems.iter().map(|s| s.above)).fold(0.0, f32::max);
-    let marks = voices.iter().map(marks_above).fold(0.0, f32::max);
-    let stems = stems.iter().map(|s| s.above).fold(0.0, f32::max);
-    // Tempo marks are always at the same height, with the texts above them.
-    let has_tempo = voices.iter().any(|s| s.items.iter().any(|i| matches!(i, StaffItem::Tempo(_))));
-    let tempo = if has_tempo { 36.0 } else { 0.0 };
-    notes.max(marks.max(stems).max(tempo) + texts)
+/// Lines of tempo marks over a staff.
+fn tempo_rows(voices: &[Staff]) -> usize {
+    let width = |item: &StaffItem| match item {
+        StaffItem::Tempo(mark) => Some(tempo_width(mark) * SMALL_TEXT_SCALE),
+        _ => None,
+    };
+    voices.iter().map(|s| texts::rows(&s.items, width)).sum()
 }
 
-/// Room that the texts over the first staff need on top of what is always there.
+/// Height of what is drawn over a staff with these voices: the notes, the marks over them, tempo
+/// marks and texts, from the staff up.
+fn all_above(voices: &[Staff], stems: &[StemRoom]) -> f32 {
+    let marks = highest_ink(voices, stems) + voices.iter().map(marks_above).fold(0.0, f32::max);
+    let tempo = match tempo_rows(voices) {
+        0 => marks,
+        rows => marks.max(TEMPO_LEAST) + rows as f32 * TEMPO_ROW,
+    };
+    ROOM_ABOVE.max(tempo + texts_above(voices))
+}
+
+/// Room that high notes, marks and texts over the first staff need on top of what is always there.
 pub(crate) fn extra_room_on_top(staves: &[Staff]) -> f32 {
     let Some(first) = groups(staves).into_iter().next() else { return 0.0 };
     let voices = &staves[..first.end];
-    if texts_above(voices) == 0.0 {
-        return 0.0;
-    }
     let stems: Vec<StemRoom> =
         staves.iter().zip(placements(staves)).take(first.end).map(|(s, p)| StemRoom::of(s, &p)).collect();
     (all_above(voices, &stems) - ROOM_ABOVE).max(0.0)
@@ -194,15 +214,19 @@ impl StemRoom {
     }
 }
 
-/// Least height to leave over a staff.
-fn room_above(staff: &Staff) -> f32 {
-    ROOM_ABOVE.max(marks_above(staff))
+/// How far the notes of these voices reach out of their staff, from its top line.
+fn highest_ink(voices: &[Staff], stems: &[StemRoom]) -> f32 {
+    voices.iter().map(notes_above).chain(stems.iter().map(|s| s.above)).fold(0.0, f32::max)
 }
 
-/// Height of the notes and marks over a staff, without its texts.
-fn marks_above(staff: &Staff) -> f32 {
+/// How far the noteheads reach out of a staff, from its top line.
+fn notes_above(staff: &Staff) -> f32 {
     let highest = staff.items.iter().flat_map(|i| i.notes()).map(|n| n.pos).max().unwrap_or(0);
-    let notes = (highest - 4) as f32 * STEP_Y;
+    (highest - 4) as f32 * STEP_Y + 14.0
+}
+
+/// Height of the marks over the notes of a staff, without its tempo marks and texts.
+fn marks_above(staff: &Staff) -> f32 {
     let any = |test: fn(&StaffItem) -> bool| staff.items.iter().any(test);
     let marks = [
         (any(|i| matches!(i, StaffItem::Ending(_))), 30.0),
@@ -210,18 +234,19 @@ fn marks_above(staff: &Staff) -> f32 {
         (any(|i| matches!(i, StaffItem::Flow(_))), 34.0),
         (any(is_slurred), slurs::ROOM),
     ];
-    let marks: f32 = marks.iter().filter(|(there, _)| *there).map(|(_, height)| height).sum();
-    notes + 14.0 + marks
+    marks.iter().filter(|(there, _)| *there).map(|(_, height)| height).sum()
+}
+
+/// Distance from the top line to the center of the lowest notehead.
+fn lowest_note(staff: &Staff) -> f32 {
+    let lowest = staff.items.iter().flat_map(|i| i.notes()).map(|n| n.pos).min();
+    lowest.map_or(0.0, |pos| 2.0 * STAFF_LINE_SPACING - pos as f32 * STEP_Y)
 }
 
 /// Distance from the top line to a baseline that clears everything drawn under the staff but texts.
 fn first_baseline(staff: &Staff) -> f32 {
     let bottom = 4.0 * STAFF_LINE_SPACING;
-    let lowest = |item: &StaffItem| {
-        let pos = item.notes().iter().map(|n| n.pos).min()?;
-        Some(2.0 * STAFF_LINE_SPACING - pos as f32 * STEP_Y)
-    };
-    let notes = staff.items.iter().filter_map(lowest).fold(0.0, f32::max);
+    let notes = lowest_note(staff);
     let dynamic = |item: &StaffItem| matches!(item, StaffItem::Dynamic(_));
     let under_staff = if staff.items.iter().any(dynamic) { 50.0 } else { 34.0 };
     let under_notes = if staff.items.iter().any(dynamic) { ROOM_UNDER_NOTES } else { 0.0 };

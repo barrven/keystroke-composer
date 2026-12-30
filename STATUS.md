@@ -139,6 +139,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-30 | **A right click selects the note under it**, unless it is in the selection | The menu then says what it acts on. Pasting from that menu goes after the note instead of replacing it. |
 | 2026-12-30 | **A chord shows each articulation once, opposite the stem** | One per note overlapped. The notes still hold their own marks, so files keep them. With several voices on a staff the marks go beyond the stem, because the other voice is on the notehead side. |
 | 2026-12-30 | **A text belongs to the note after it and takes no place, like a dynamic** | Long texts don't push the notes apart; those that would overlap go on lines of their own, and `texts::room` makes the staves leave space. Imported texts keep the side they were on; before, all were drawn below. |
+| 2026-12-30 | **Marks above a staff are stacked in a fixed order, each clear of the ink before it** | Notes, slurs, triplet numbers, ending brackets, fermatas, D.C. and the like, tempo marks, texts. Each is only as high as what is under it needs (`ink_top`, `ink_bottom`). `StaffRows` leaves the room, estimated from the whole score. |
 
 ## Learnings / Gotchas
 
@@ -148,6 +149,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **`score.staves` has an entry per voice, not per staff.** Use `voices::groups` for staves as drawn, and send marks meant for the whole staff to the first voice, or `voices::sync` takes them out again.
 - **`cursor.item_index` is the item after the cursor:** use `current_item` for the one before it (just entered), `next_note` for the one after it. Only with `EditorState::on_sign` is the cursor on the item. Tests that set `item_index` on a sign must set `on_sign`, too.
 - **Dynamics, texts, hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
+- **Overlaps are tested on random scores** (`layout::overlaps`), on screen and in print. A new kind of mark goes in its dice and in `ink`. Not covered: a triplet number can still meet a note of another voice on the same staff.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **A color theme is in two places:** `[data-theme]` in `src/design-system.css` and `PALETTES` in `src/canvas.ts`. Keep the paper, ink and accent the same in both.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
