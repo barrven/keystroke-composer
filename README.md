@@ -313,7 +313,7 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Lyrics
 
-`L`, or the **Lyrics** button in the toolbar, opens a text field under the note after the cursor. From the end of the staff it goes to the first note that has no words yet.
+`L`, or **Insert > Lyrics**, opens a text field under the note after the cursor. From the end of the staff it goes to the first note that has no words yet.
 
 - Double-click a word to edit it, in any verse, or the place under a note where a word is missing. Right-clicking a note also offers it.
 - `Space` ends a word and `-` ends a syllable; both move to the next note. Notes tied or slurred to the one before, grace notes and rests are passed over. Type `_` for a space inside a syllable.
