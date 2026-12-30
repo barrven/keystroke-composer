@@ -26,7 +26,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Clef, key, time signature and tempo controls (`signatures.rs`, `src/signatures.ts`): `C`, `K`, `M`, `Shift+T` or the toolbar; the music font switcher moved to the View menu
   - Printing (`Ctrl+P`) and PDF export (`Ctrl+Shift+P`): `pagination.rs` breaks the score into systems and pages (Letter or A4), `print.ts` shows them as SVG, `pdf.rs` saves the PDF
   - Lyrics (`lyrics.rs`), grace notes, 64ths and 1st/2nd endings (`endings.rs`): imported from NoteWorthy and MusicXML, drawn, played, printed and saved
-  - Hand entry of lyrics (`L`, the toolbar, double-clicking a word or right-clicking a note; `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
+  - Hand entry of lyrics (`L`, the Insert menu, double-clicking a word or right-clicking a note; `lyric_entry.rs`, `src/lyrics.ts`), grace notes (`G`), 64ths (`6` twice), endings (`E`, `src/endings.ts`) and repeat signs (`Shift+Tab`)
   - Crescendo and diminuendo wedges (`hairpins.rs`): `H` / `Shift+H`, drawn, printed, played, imported and saved
   - Dynamics by hand (`dynamics.rs`): `P`, `F`, `Shift+P`, `Shift+F` for `ppp` to `fff`, kept below low notes and level with the wedges next to them
   - Selecting with the mouse or `Shift`, copy, cut and paste on one or more staves (`selection.rs`, `src/pointer.ts`); the stage follows the edit cursor (`src/viewport.ts`)

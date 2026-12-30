@@ -79,7 +79,6 @@ const barBadge = document.getElementById("bar-badge")!;
 const elUndo = document.getElementById("btn-undo") as HTMLButtonElement;
 const elRedo = document.getElementById("btn-redo") as HTMLButtonElement;
 const elPlay = document.getElementById("btn-play") as HTMLButtonElement;
-const elLyrics = document.getElementById("btn-lyrics") as HTMLButtonElement;
 const elPlayIcon = document.getElementById("icon-play")!;
 const elStopIcon = document.getElementById("icon-stop")!;
 const stage = document.getElementById("canvas-wrap")!;
@@ -559,14 +558,6 @@ elPlay.addEventListener("click", () => {
   if (playback) handleStop();
   else void handlePlay(false);
   canvas.focus();
-});
-
-// The click must not take the keyboard from the field, or it would close before it is toggled.
-elLyrics.addEventListener("pointerdown", (e) => e.preventDefault());
-elLyrics.addEventListener("mousedown", (e) => e.preventDefault());
-elLyrics.addEventListener("click", () => {
-  if (lyrics.active()) void lyrics.finish();
-  else void finishTyping().then(() => runAction({ kind: "editor", cmd: { action: "StartLyrics" } }, false));
 });
 
 for (const btn of beamButtons) {
