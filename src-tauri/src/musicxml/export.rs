@@ -13,7 +13,7 @@ use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
-    Staff, StaffItem, StaffJoin,
+    Staff, StaffItem, StaffJoin, TempoMark,
 };
 use crate::staff_groups;
 use crate::voices::{groups, placements, Placement};
@@ -474,8 +474,13 @@ impl PartWriter<'_> {
                 self.accidentals.finish_event(false);
             }
             StaffItem::Dynamic(mark) => self.write_dynamic(x, *mark),
-            StaffItem::Tempo(bpm) => {
+            StaffItem::Tempo(TempoMark { bpm, words }) => {
                 x.open("direction placement=\"above\"");
+                if !words.is_empty() {
+                    x.open("direction-type");
+                    x.leaf("words xml:space=\"preserve\"", words);
+                    x.close("direction-type");
+                }
                 x.open("direction-type");
                 x.open("metronome");
                 x.leaf("beat-unit", "quarter");

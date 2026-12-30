@@ -1080,6 +1080,9 @@ button.kc-readout:focus-visible {
   align-items: center;
   justify-items: start;
 }
+.kc-input.kc-input-words {
+  width: 150px;
+}
 .kc-choice:hover {
   background: var(--kc-bg-surface-hover);
 }

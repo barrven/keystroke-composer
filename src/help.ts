@@ -59,7 +59,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
       ["C", "Clef", "treble bass alto tenor"],
       ["K", "Key signature", "sharps flats"],
       ["M", "Time signature", "meter"],
-      ["Shift+T", "Tempo", "speed bpm"],
+      ["Shift+T", "Tempo and its description", "speed bpm andante allegro presto"],
     ],
   },
   {

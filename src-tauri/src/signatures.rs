@@ -2,13 +2,14 @@
 //!
 //! Setting a value replaces the marking already standing at that place, and a marking that would
 //! only repeat what is already in effect is left out, so changing one's mind never piles up items.
+//! Tempo marks are always written: "Tempo I" and the like repeat a tempo on purpose.
 
 use serde::{Deserialize, Serialize};
 
 use crate::beaming::item_ticks;
 use crate::editor::Cursor;
 use crate::fermatas::marks_end;
-use crate::model::{active_clef_at, Accidental, ClefType, Score, Staff, StaffItem};
+use crate::model::{active_clef_at, Accidental, ClefType, Score, Staff, StaffItem, TempoMark};
 use crate::voices::shares_staff;
 
 const DEFAULT_KEY: i8 = 0;
@@ -17,15 +18,14 @@ const MIN_BPM: u16 = 10;
 const MAX_BPM: u16 = 400;
 const MAX_NUMERATOR: u8 = 32;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value")]
 pub enum SignatureChange {
     Clef(ClefType),
     /// -7 (Cb) to +7 (C#)
     Key(i8),
     Time { numerator: u8, denominator: u8 },
-    /// Quarter notes per minute
-    Tempo(u16),
+    Tempo(TempoMark),
 }
 
 /// Where a change goes. Key and time signatures always go to the start of the bar.
@@ -46,8 +46,8 @@ pub struct InEffect {
 }
 
 impl SignatureChange {
-    fn is_valid(self) -> bool {
-        match self {
+    fn is_valid(&self) -> bool {
+        match *self {
             SignatureChange::Clef(_) => true,
             SignatureChange::Key(fifths) => (-7..=7).contains(&fifths),
             SignatureChange::Time {
@@ -57,7 +57,7 @@ impl SignatureChange {
                 (1..=MAX_NUMERATOR).contains(&numerator)
                     && matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32)
             }
-            SignatureChange::Tempo(bpm) => (MIN_BPM..=MAX_BPM).contains(&bpm),
+            SignatureChange::Tempo(ref mark) => (MIN_BPM..=MAX_BPM).contains(&mark.bpm),
         }
     }
 }
@@ -79,8 +79,8 @@ pub fn apply(
             set_clef(score, cursor, at, clef);
             Vec::new()
         }
-        SignatureChange::Tempo(bpm) => {
-            set_tempo(score, cursor, target.at_start, bpm);
+        SignatureChange::Tempo(mark) => {
+            set_tempo(score, cursor, target.at_start, mark);
             Vec::new()
         }
         SignatureChange::Key(_) | SignatureChange::Time { .. } => {
@@ -364,9 +364,9 @@ fn tempo_where(score: &Score, include: impl Fn(u32) -> bool) -> u16 {
     for staff in &score.staves {
         let mut tick = 0;
         for item in &staff.items {
-            if let StaffItem::Tempo(bpm) = item {
+            if let StaffItem::Tempo(mark) = item {
                 if include(tick) && tick >= found.0 {
-                    found = (tick, *bpm);
+                    found = (tick, mark.bpm);
                 }
             }
             tick += item_ticks(item);
@@ -377,23 +377,39 @@ fn tempo_where(score: &Score, include: impl Fn(u32) -> bool) -> u16 {
 
 /// Sets the tempo of the whole score from the cursor's moment on. The mark goes on the highest
 /// staff that has something starting there.
-fn set_tempo(score: &mut Score, cursor: &mut Cursor, at_start: bool, bpm: u16) {
+fn set_tempo(score: &mut Score, cursor: &mut Cursor, at_start: bool, mark: TempoMark) {
     let tick = if at_start {
         0
     } else {
         let items = &score.staves[cursor.staff_index].items;
         tick_at(items, cursor.item_index.min(items.len()))
     };
-    let redundant = tick > 0 && tempo_where(score, |t| t < tick) == bpm;
     if tick == 0 {
-        score.tempo_map.base_bpm = bpm;
+        score.tempo_map.base_bpm = mark.bpm;
     }
+    let words = mark.words.split_whitespace().collect::<Vec<_>>().join(" ");
+    mark_tempo(score, cursor, tick, &TempoMark { words, ..mark });
+}
 
-    mark_tempo(score, cursor, tick, bpm, redundant);
+/// The words of the tempo mark at the cursor's moment, on whichever staff it is.
+pub(crate) fn tempo_words_at(score: &Score, cursor: &Cursor) -> String {
+    let items = &score.staves[cursor.staff_index].items;
+    let now = tick_at(items, cursor.item_index.min(items.len()));
+    let mut found = "";
+    for staff in &score.staves {
+        let mut tick = 0;
+        for item in &staff.items {
+            match item {
+                StaffItem::Tempo(mark) if tick == now => found = &mark.words,
+                _ => tick += item_ticks(item),
+            }
+        }
+    }
+    found.to_string()
 }
 
 /// Writes the tempo at a moment where something starts, in place of any marks there.
-fn mark_tempo(score: &mut Score, cursor: &mut Cursor, tick: u32, bpm: u16, redundant: bool) {
+fn mark_tempo(score: &mut Score, cursor: &mut Cursor, tick: u32, mark: &TempoMark) {
     let mut placed = false;
     for index in 0..score.staves.len() {
         let mut lane = Lane::new(score, cursor, index);
@@ -414,7 +430,7 @@ fn mark_tempo(score: &mut Score, cursor: &mut Cursor, tick: u32, bpm: u16, redun
         }
         // The mark stands with the markings next to the note, after any barline.
         let start = markings_start(lane.items, last).max(first);
-        lane.set(start, last, StaffItem::Tempo(bpm), redundant || placed);
+        lane.set(start, last, StaffItem::Tempo(mark.clone()), placed);
         for i in (first..start).rev() {
             if matches!(lane.items[i], StaffItem::Tempo(_)) {
                 lane.remove(i);
@@ -424,20 +440,22 @@ fn mark_tempo(score: &mut Score, cursor: &mut Cursor, tick: u32, bpm: u16, redun
     }
 }
 
-/// The tempo that holds from each tempo mark of a staff, as musical time and bpm.
-pub(crate) fn tempo_marks(score: &Score, staff_index: usize) -> Vec<(u32, u16)> {
+/// The tempo that holds from each tempo mark of a staff, with its musical time and the words there.
+pub(crate) fn tempo_marks(score: &Score, staff_index: usize) -> Vec<(u32, TempoMark)> {
     let items = &score.staves[staff_index].items;
-    let marks = (0..items.len()).filter(|&i| matches!(items[i], StaffItem::Tempo(_)));
+    let marks = items.iter().enumerate().filter_map(|(i, item)| match item {
+        StaffItem::Tempo(mark) => Some((tick_at(items, i), mark)),
+        _ => None,
+    });
     marks
-        .map(|i| tick_at(items, i))
-        .map(|tick| (tick, tempo_where(score, |t| t <= tick)))
+        .map(|(tick, mark)| (tick, TempoMark { bpm: tempo_where(score, |t| t <= tick), ..mark.clone() }))
         .collect()
 }
 
 /// Writes tempo marks on the highest staff that has something starting there. They come from a
 /// staff that was taken out or is no longer the top one.
-pub(crate) fn adopt_tempos(score: &mut Score, cursor: &mut Cursor, marks: &[(u32, u16)]) {
-    for &(tick, bpm) in marks {
+pub(crate) fn adopt_tempos(score: &mut Score, cursor: &mut Cursor, marks: &[(u32, TempoMark)]) {
+    for &(tick, ref mark) in marks {
         // Where every staff holds a note, the mark waits for the next one.
         let next_start = |staff: &Staff| {
             let starts = (0..=staff.items.len()).map(|i| tick_at(&staff.items, i));
@@ -449,7 +467,7 @@ pub(crate) fn adopt_tempos(score: &mut Score, cursor: &mut Cursor, marks: &[(u32
         if at > tick && tempo_where(score, |t| t <= at) != tempo_where(score, |t| t <= tick) {
             continue; // another change comes first
         }
-        mark_tempo(score, cursor, at, bpm, false);
+        mark_tempo(score, cursor, at, mark);
     }
 }
 
@@ -459,7 +477,7 @@ mod tests {
     use crate::editor::{EditorCommand, EditorState};
     use crate::model::{pitch_name, BarlineType, DurationBase};
     use crate::playback::build_timeline;
-    use SignatureChange::{Clef, Key, Tempo, Time};
+    use SignatureChange::{Clef, Key, Time};
 
     const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
     const THREE_FOUR: SignatureChange = Time {
@@ -470,6 +488,10 @@ mod tests {
         numerator: 4,
         denominator: 4,
     };
+
+    fn tempo(bpm: u16) -> SignatureChange {
+        SignatureChange::Tempo(TempoMark { bpm, words: String::new() })
+    }
 
     fn set(ed: &mut EditorState, change: SignatureChange, at_start: bool) {
         ed.apply(EditorCommand::SetSignature {
@@ -518,7 +540,7 @@ mod tests {
         set(&mut ed, Clef(ClefType::Alto), false);
         set(&mut ed, Key(-3), false);
         set(&mut ed, THREE_FOUR, false);
-        set(&mut ed, Tempo(90), false);
+        set(&mut ed, tempo(90), false);
         let time = StaffItem::TimeSignature {
             numerator: 3,
             denominator: 4,
@@ -529,7 +551,7 @@ mod tests {
                 StaffItem::Clef(ClefType::Alto),
                 StaffItem::KeySignature(-3),
                 time.clone(),
-                StaffItem::Tempo(90),
+                StaffItem::tempo(90),
             ]
         );
         assert_eq!(
@@ -571,9 +593,9 @@ mod tests {
         let mut ed = two_bars();
         let len = ed.score.staves[0].items.len();
         set(&mut ed, Key(1), true);
-        set(&mut ed, Tempo(72), true);
+        set(&mut ed, tempo(72), true);
         assert_eq!(ed.score.staves[0].items[1], StaffItem::KeySignature(1));
-        assert_eq!(ed.score.staves[0].items[3], StaffItem::Tempo(72));
+        assert_eq!(ed.score.staves[0].items[3], StaffItem::tempo(72));
         assert_eq!(ed.cursor.item_index, len + 1); // still at the end
         assert_eq!(ed.score.tempo_map.base_bpm, 72);
     }
@@ -642,20 +664,50 @@ mod tests {
             item_index: 7, // on the barline that ends bar 1
             pos: 0,
         };
-        set(&mut ed, Tempo(60), false);
-        assert_eq!(ed.score.staves[0].items[8], StaffItem::Tempo(60)); // after the barline
-        assert!(!ed.score.staves[1].items.contains(&StaffItem::Tempo(60)));
+        set(&mut ed, tempo(60), false);
+        assert_eq!(ed.score.staves[0].items[8], StaffItem::tempo(60)); // after the barline
+        assert!(!ed.score.staves[1].items.contains(&StaffItem::tempo(60)));
         assert_eq!(build_timeline(&ed.score).duration, 4.0 * 0.5 + 4.0);
         assert_eq!(ed.status().tempo_bpm, 60);
         (0..2).for_each(|_| ed.apply(EditorCommand::MoveLeft));
         assert_eq!(ed.status().tempo_bpm, 120);
         (0..2).for_each(|_| ed.apply(EditorCommand::MoveRight));
 
-        set(&mut ed, Tempo(240), false);
+        set(&mut ed, tempo(240), false);
         assert_eq!(build_timeline(&ed.score).duration, 4.0 * 0.5 + 1.0);
-        let before = two_bars().score;
-        set(&mut ed, Tempo(120), false);
-        assert_eq!(ed.score, before);
+        // A tempo that is in effect already is written too, in place of the other mark.
+        set(&mut ed, tempo(120), false);
+        let marks = ed.score.staves.iter().flat_map(|s| &s.items).filter(|i| matches!(i, StaffItem::Tempo(_)));
+        assert_eq!(marks.collect::<Vec<_>>(), [&StaffItem::tempo(120)]);
+    }
+
+    #[test]
+    fn a_tempo_equal_to_the_current_one_is_written_at_the_cursor() {
+        let mut ed = two_bars();
+        ed.cursor.item_index = 5; // the third note
+        let andante = TempoMark { bpm: 120, words: "  Andante  con moto ".into() };
+        set(&mut ed, SignatureChange::Tempo(andante), false);
+        let written = TempoMark { bpm: 120, words: "Andante con moto".into() };
+        assert_eq!(ed.score.staves[0].items[5], StaffItem::Tempo(written));
+        assert_eq!(ed.cursor.item_index, 6); // still on that note
+        assert_eq!(ed.status().tempo_words, "Andante con moto");
+        ed.apply(EditorCommand::MoveRight);
+        assert_eq!(ed.status().tempo_words, "");
+
+        let len = ed.score.staves[0].items.len();
+        ed.cursor.item_index = 5;
+        ed.on_sign = true;
+        ed.apply(EditorCommand::DeleteAt);
+        assert_eq!(ed.score.staves[0].items.len(), len - 1);
+    }
+
+    #[test]
+    fn a_tempo_goes_before_the_highlighted_notes() {
+        let mut ed = two_bars();
+        ed.cursor.item_index = 4;
+        (0..2).for_each(|_| ed.apply(EditorCommand::Extend { to: crate::selection::Extent::Right }));
+        set(&mut ed, tempo(60), false);
+        assert_eq!(ed.score.staves[0].items[4], StaffItem::tempo(60));
     }
 
     #[test]
@@ -670,10 +722,10 @@ mod tests {
             base: DurationBase::Quarter,
         });
         ed.apply(EditorCommand::InsertNote);
-        set(&mut ed, Tempo(60), false);
-        assert_eq!(ed.score.staves[1].items[4], StaffItem::Tempo(60));
+        set(&mut ed, tempo(60), false);
+        assert_eq!(ed.score.staves[1].items[4], StaffItem::tempo(60));
         assert_eq!(ed.cursor.item_index, 5);
-        assert!(!ed.score.staves[0].items.contains(&StaffItem::Tempo(60)));
+        assert!(!ed.score.staves[0].items.contains(&StaffItem::tempo(60)));
     }
 
     #[test]
@@ -681,7 +733,7 @@ mod tests {
         let mut ed = EditorState::new();
         set(&mut ed, Key(0), false);
         set(&mut ed, Key(9), false);
-        set(&mut ed, Tempo(0), false);
+        set(&mut ed, tempo(0), false);
         set(&mut ed, Time { numerator: 4, denominator: 3 }, false);
         assert!(!ed.dirty && !ed.status().can_undo);
         set(&mut ed, Key(5), false);

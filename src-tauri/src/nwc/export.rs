@@ -258,7 +258,7 @@ impl Writer {
 
         for i in 0..=end {
             if opening == Some(i) {
-                self.tempo(score.tempo_map.base_bpm);
+                self.tempo(score.tempo_map.base_bpm, "");
             }
             // Borrowed endings are written too: NoteWorthy needs them on every staff.
             if let Some(&passes) = endings.get(&i) {
@@ -272,7 +272,7 @@ impl Writer {
             }
             for change in &score.tempo_map.changes {
                 if i < end && (change.staff_index, change.item_index) == (index, i) {
-                    self.tempo(change.bpm);
+                    self.tempo(change.bpm, "");
                 }
             }
             let Some(item) = staff.items[..end].get(i) else {
@@ -285,8 +285,12 @@ impl Writer {
         }
     }
 
-    fn tempo(&mut self, bpm: u16) {
-        self.line(&format!("|Tempo|Tempo:{bpm}|Pos:{TEMPO_POS}"));
+    fn tempo(&mut self, bpm: u16, words: &str) {
+        let text = match words.trim() {
+            "" => String::new(),
+            words => format!("|Text:{}", quote(words)),
+        };
+        self.line(&format!("|Tempo|Tempo:{bpm}{text}|Pos:{TEMPO_POS}"));
     }
 
     fn flow(&mut self, mark: FlowMark) {
@@ -357,7 +361,7 @@ impl Writer {
                     self.line(&format!("|Dynamic|Style:{}|Pos:{DYNAMIC_POS}", STYLES[i]));
                 }
             }
-            StaffItem::Tempo(bpm) => self.tempo(*bpm),
+            StaffItem::Tempo(mark) => self.tempo(mark.bpm, &mark.words),
             StaffItem::Text(text) => match FlowMark::from_words(text).filter(|m| m.label() == text) {
                 // Earlier imports kept them as plain text
                 Some(mark) => self.flow(mark),
@@ -703,7 +707,7 @@ mod tests {
     use crate::endings::routes;
     use crate::hairpins::is_hairpin_mark;
     use super::*;
-    use crate::model::{Articulations, BeamMode, DynamicMarking, StemMode};
+    use crate::model::{Articulations, BeamMode, DynamicMarking, StemMode, TempoMark};
     use crate::musicxml::tests::Rng;
     use crate::nwc::import_nwc;
     use crate::playback::build_timeline;
@@ -763,6 +767,7 @@ mod tests {
                         continue;
                     }
                 }
+                StaffItem::Tempo(mark) => mark.words = mark.words.split_whitespace().collect::<Vec<_>>().join(" "),
                 StaffItem::Ending(passes) if passes.is_empty() => continue,
                 StaffItem::LineBreak => continue,
                 _ => {}
@@ -813,7 +818,7 @@ mod tests {
             score.tempo_map.changes.clear();
             // Given as a mark here, because NoteWorthy has no other place for the first tempo. It is
             // then set again when a repeat goes back to the beginning.
-            let opening = StaffItem::Tempo(score.tempo_map.base_bpm);
+            let opening = StaffItem::tempo(score.tempo_map.base_bpm);
             score.staves[0].items.insert(0, opening);
             for staff in &mut score.staves {
                 // NoteWorthy reads a staff as treble until its first clef, as the app does, but the
@@ -1070,5 +1075,12 @@ mod tests {
             let midi = crate::midi::export_midi(&score).unwrap();
             std::fs::write(format!("{dir}/{seed}.mid"), midi).unwrap();
         }
+    }
+
+    #[test]
+    fn the_words_of_a_tempo_come_back() {
+        let mark = StaffItem::Tempo(TempoMark { bpm: 76, words: "Andante \"con moto\"".to_string() });
+        let score = single(vec![StaffItem::Rest(Duration::default()), mark.clone()]);
+        assert!(reopen(&score).staves[0].items.contains(&mark));
     }
 }

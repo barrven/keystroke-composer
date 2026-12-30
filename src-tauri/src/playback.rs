@@ -349,8 +349,8 @@ fn perform_staff(
                 graces.place_before(&mut out, tick, previous.take());
                 continue;
             }
-            StaffItem::Tempo(bpm) => {
-                out.tempos.push((tick, *bpm));
+            StaffItem::Tempo(mark) => {
+                out.tempos.push((tick, mark.bpm));
                 continue;
             }
             StaffItem::Rest(d) | StaffItem::Space(d) => {
@@ -533,8 +533,8 @@ fn tempos_after_jumps(score: &Score, staves: &[StaffPerformance]) -> Vec<(u64, u
     for (staff, Staff { items, .. }) in score.staves.iter().enumerate() {
         let mut tick = 0;
         for item in items {
-            if let StaffItem::Tempo(bpm) = item {
-                written.push((tick, *bpm));
+            if let StaffItem::Tempo(mark) = item {
+                written.push((tick, mark.bpm));
             }
             tick += length(item);
         }
@@ -726,7 +726,7 @@ mod tests {
         score.staves[1].items.extend([
             rest(),
             bar(),
-            StaffItem::Tempo(60),
+            StaffItem::tempo(60),
             rest(),
             StaffItem::Flow(FlowMark::DaCapo),
             bar(),
@@ -920,7 +920,7 @@ mod tests {
     fn tempo_changes_apply_to_every_staff() {
         let mut score = treble(vec![
             StaffItem::Note(note(0)),
-            StaffItem::Tempo(60),
+            StaffItem::tempo(60),
             StaffItem::Note(note(0)),
             StaffItem::Note(note(0)),
         ]);

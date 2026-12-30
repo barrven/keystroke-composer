@@ -29,7 +29,7 @@ export type SignatureChange =
   | { kind: "Clef"; value: ClefType }
   | { kind: "Key"; value: number }
   | { kind: "Time"; value: { numerator: number; denominator: number } }
-  | { kind: "Tempo"; value: number };
+  | { kind: "Tempo"; value: { bpm: number; words: string } };
 
 /** Where to go from a syllable; see `lyric_entry.rs`. */
 export type LyricMove =
@@ -357,6 +357,8 @@ export interface StatusSnapshot {
   time_numerator: number;
   time_denominator: number;
   tempo_bpm: number;
+  /** Words of the tempo mark at the cursor, if one is there. */
+  tempo_words: string;
   /** How fast the score is played, as a part of its written tempo. */
   playback_speed: number;
   /** Numbers of the ending that starts in this bar, such as "1, 2". */

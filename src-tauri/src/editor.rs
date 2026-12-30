@@ -84,6 +84,8 @@ pub struct StatusSnapshot {
     pub time_numerator: u8,
     pub time_denominator: u8,
     pub tempo_bpm: u16,
+    /// Words of the tempo mark at the cursor, if one is there.
+    pub tempo_words: String,
     /// See `EditorState::playback_speed`.
     pub playback_speed: f64,
     /// Numbers of the ending that starts in this bar, as `1, 2`.
@@ -428,6 +430,7 @@ impl EditorState {
             time_numerator: in_effect.time.0,
             time_denominator: in_effect.time.1,
             tempo_bpm: in_effect.bpm,
+            tempo_words: signatures::tempo_words_at(&self.score, &self.first_selected_or_cursor()),
             playback_speed: self.playback_speed,
             ending: endings::ending_at(&self.score, &self.cursor).map(|e| e.list()),
             next_ending: endings::next_ending(&self.score, &self.cursor),
@@ -814,7 +817,13 @@ impl EditorState {
                 change,
                 at_start,
                 all_staves,
-            } => self.set_signature(change, signatures::Target { at_start, all_staves }),
+            } => {
+                let selected = first_selected.filter(|_| matches!(change, SignatureChange::Tempo(_)));
+                if let Some(first) = selected {
+                    self.cursor.item_index = first;
+                }
+                self.set_signature(change, signatures::Target { at_start, all_staves });
+            }
             EditorCommand::EditSetup { change } => self.edit_setup(change),
             EditorCommand::Undo => {
                 if let Some(prev) = self.undo_stack.pop() {
@@ -900,6 +909,11 @@ impl EditorState {
         let range = self.selection.as_ref()?.on_staff(self.cursor.staff_index)?;
         let items = &self.score.staves[self.cursor.staff_index].items;
         range.into_iter().find(|&i| hairpins::is_played(&items[i]))
+    }
+
+    fn first_selected_or_cursor(&self) -> Cursor {
+        let item_index = self.first_selected_note().unwrap_or(self.cursor.item_index);
+        Cursor { item_index, ..self.cursor }
     }
 
     /// Where the next item goes: after the last selected one, or else at the cursor. After a sign

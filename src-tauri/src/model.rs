@@ -112,6 +112,42 @@ pub struct TempoChange {
     pub bpm: u16,
 }
 
+/// A tempo written in the score.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedTempo", into = "SavedTempo")]
+pub struct TempoMark {
+    /// Quarter notes per minute
+    pub bpm: u16,
+    /// A description such as "Andante", or empty.
+    pub words: String,
+}
+
+/// Without words, a tempo is saved as just its number, as it was before there were any.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum SavedTempo {
+    Bpm(u16),
+    Described { bpm: u16, words: String },
+}
+
+impl From<SavedTempo> for TempoMark {
+    fn from(saved: SavedTempo) -> Self {
+        match saved {
+            SavedTempo::Bpm(bpm) => Self { bpm, words: String::new() },
+            SavedTempo::Described { bpm, words } => Self { bpm, words },
+        }
+    }
+}
+
+impl From<TempoMark> for SavedTempo {
+    fn from(mark: TempoMark) -> Self {
+        match mark {
+            TempoMark { bpm, words } if words.is_empty() => SavedTempo::Bpm(bpm),
+            TempoMark { bpm, words } => SavedTempo::Described { bpm, words },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MidiPatch {
     pub bank: u16,
@@ -197,7 +233,7 @@ pub enum StaffItem {
     /// Time that a voice leaves to the others, without a printed rest.
     Space(Duration),
     Dynamic(DynamicMarking),
-    Tempo(u16),
+    Tempo(TempoMark),
     Text(String),
     /// Start of a 1st, 2nd, ... ending; see `endings.rs` for where it stops.
     Ending(EndingPasses),
@@ -210,6 +246,11 @@ pub enum StaffItem {
 }
 
 impl StaffItem {
+    /// A tempo mark without words.
+    pub fn tempo(bpm: u16) -> Self {
+        StaffItem::Tempo(TempoMark { bpm, words: String::new() })
+    }
+
     /// Noteheads of a note or chord; empty for every other item.
     pub fn notes(&self) -> &[NoteEvent] {
         match self {
