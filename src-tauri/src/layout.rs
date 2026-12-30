@@ -14,8 +14,8 @@ use crate::jumps::draw_marks;
 use crate::lyric_entry::shown_text;
 use crate::lyrics::{draw_lyrics, StaffRows, VERSE_GAP};
 use crate::model::{
-    Accidental, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score, StaffJoin,
-    StaffItem,
+    Accidental, Articulations, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
+    StaffItem, StaffJoin,
 };
 use crate::playback::{Timeline, TrackStep};
 use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
@@ -1232,64 +1232,34 @@ fn draw_note_stack(
                 width: 1.5,
             });
         }
+    }
 
-        // Articulations (real SMuFL glyphs)
-        let art_dir = if marks_below { 1.0 } else { -1.0 };
-        let mut ay = if placement.shared && has_stem {
-            stem_end + art_dir * 9.0 * scale
-        } else {
-            cy + art_dir * 16.0 * scale
-        };
-        if note.articulations.staccato {
-            out.push(DrawPrimitive::Text {
-                x: cx,
-                y: ay,
-                text: if marks_below {
-                    ART_STACCATO_BELOW
-                } else {
-                    ART_STACCATO_ABOVE
-                }
-                .to_string(),
-                size: em,
-                color: "ink".to_string(),
-                font: "smufl".to_string(),
-                align: "center".to_string(),
-            });
-            ay += art_dir * 9.0 * scale;
+    // Articulations, once for the whole chord, beyond its outermost note on that side
+    let has = |mark: fn(&Articulations) -> bool| notes.iter().any(|n| mark(&n.articulations));
+    let (outer_pos, art_dir) = if marks_below { (min_pos, 1.0) } else { (max_pos, -1.0) };
+    let mut ay = if placement.shared && has_stem {
+        stem_end + art_dir * 9.0 * scale
+    } else {
+        center_y - outer_pos as f32 * STEP_Y + art_dir * 16.0 * scale
+    };
+    for (present, below, above) in [
+        (has(|a| a.staccato), ART_STACCATO_BELOW, ART_STACCATO_ABOVE),
+        (has(|a| a.tenuto), ART_TENUTO_BELOW, ART_TENUTO_ABOVE),
+        (has(|a| a.accent), ART_ACCENT_BELOW, ART_ACCENT_ABOVE),
+    ] {
+        if !present {
+            continue;
         }
-        if note.articulations.tenuto {
-            out.push(DrawPrimitive::Text {
-                x: cx,
-                y: ay,
-                text: if marks_below {
-                    ART_TENUTO_BELOW
-                } else {
-                    ART_TENUTO_ABOVE
-                }
-                .to_string(),
-                size: em,
-                color: "ink".to_string(),
-                font: "smufl".to_string(),
-                align: "center".to_string(),
-            });
-            ay += art_dir * 9.0 * scale;
-        }
-        if note.articulations.accent {
-            out.push(DrawPrimitive::Text {
-                x: cx,
-                y: ay,
-                text: if marks_below {
-                    ART_ACCENT_BELOW
-                } else {
-                    ART_ACCENT_ABOVE
-                }
-                .to_string(),
-                size: em,
-                color: "ink".to_string(),
-                font: "smufl".to_string(),
-                align: "center".to_string(),
-            });
-        }
+        out.push(DrawPrimitive::Text {
+            x: cx,
+            y: ay,
+            text: if marks_below { below } else { above }.to_string(),
+            size: em,
+            color: "ink".to_string(),
+            font: "smufl".to_string(),
+            align: "center".to_string(),
+        });
+        ay += art_dir * 9.0 * scale;
     }
 
     // Stem + SMuFL flags (renderer snaps x to active font's exact stem anchor!)
@@ -1562,5 +1532,54 @@ mod tests {
             (ed.cursor.item_index, ed.on_sign) = (i, true);
             assert_eq!(ghost(&ed), None);
         }
+    }
+
+    /// Draws a black note or chord and returns the glyph and height of its articulations.
+    fn marks_of(notes: &[(i32, Articulations)], placement: Placement) -> Vec<(String, f32)> {
+        let note = |&(pos, articulations): &(i32, Articulations)| NoteEvent {
+            pos,
+            articulations,
+            ..NoteEvent::default()
+        };
+        let notes: Vec<NoteEvent> = notes.iter().map(note).collect();
+        let mut out = Vec::new();
+        draw_note_stack(&mut out, 100.0, 0.0, &notes, None, placement);
+        let mark = |p: DrawPrimitive| match p {
+            DrawPrimitive::Text { text, y, .. } if ("\u{E4A0}"..="\u{E4A5}").contains(&text.as_str()) => {
+                Some((text, y))
+            }
+            _ => None,
+        };
+        out.into_iter().filter_map(mark).collect()
+    }
+
+    #[test]
+    fn a_chord_has_each_articulation_once_opposite_the_stem() {
+        let none = Articulations::default();
+        let dot = Articulations { staccato: true, ..none };
+        let accent = Articulations { accent: true, ..none };
+        let glyphs = |marks: &[(String, f32)]| marks.iter().map(|m| m.0.clone()).collect::<Vec<_>>();
+        let free = Placement::default();
+
+        // Stem up: below the lowest note, whichever notes hold the marks
+        for notes in [[(-6, dot), (-4, dot), (-2, accent)], [(-2, dot), (-4, accent), (-6, none)]] {
+            let marks = marks_of(&notes, free);
+            assert_eq!(glyphs(&marks), [ART_STACCATO_BELOW, ART_ACCENT_BELOW]);
+            assert!(marks[0].1 > 6.0 * STEP_Y && marks[1].1 > marks[0].1);
+        }
+        // Stem down: above the highest note
+        let marks = marks_of(&[(1, dot), (3, dot), (5, accent)], free);
+        assert_eq!(glyphs(&marks), [ART_STACCATO_ABOVE, ART_ACCENT_ABOVE]);
+        assert!(marks[0].1 < -5.0 * STEP_Y && marks[1].1 < marks[0].1);
+
+        // A stem turned by hand takes the marks to the other side
+        let turned = Placement { stem_up: Some(true), ..free };
+        assert_eq!(glyphs(&marks_of(&[(1, dot), (3, dot)], turned)), [ART_STACCATO_BELOW]);
+
+        // Next to another voice the notehead side is taken, so they go beyond the stem
+        let shared = Placement { shared: true, ..turned };
+        let marks = marks_of(&[(1, dot), (3, dot)], shared);
+        assert_eq!(glyphs(&marks), [ART_STACCATO_ABOVE]);
+        assert!(marks[0].1 < -3.0 * STEP_Y - 3.5 * STAFF_LINE_SPACING);
     }
 }
