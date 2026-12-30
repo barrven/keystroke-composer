@@ -125,24 +125,31 @@ pub(crate) fn width(text: &str) -> f32 {
     lyrics::text_width(text) * TEXT_SIZE / lyrics::TEXT_SIZE
 }
 
-/// Height that the texts on one side of a staff take. Those that would run into each other are on
-/// top of each other; how many is estimated from the least distance between their notes.
+/// Height that the texts on one side of a staff take.
 pub(crate) fn room(items: &[StaffItem], below: bool) -> f32 {
+    let rows = rows(items, |item| match item {
+        StaffItem::Text(text) if text.below == below && !text.text.trim().is_empty() => Some(width(&text.text)),
+        _ => None,
+    });
+    rows as f32 * if below { ROW_BELOW } else { ROW_ABOVE }
+}
+
+/// Most lines that marks of these widths take on top of each other, because they would run into
+/// each other side by side. Estimated from the least distance between their notes.
+pub(crate) fn rows(items: &[StaffItem], width: impl Fn(&StaffItem) -> Option<f32>) -> usize {
     let mut x = 0.0;
     let mut placed: Vec<(f32, usize)> = Vec::new(); // right end and row
     let mut rows = 0;
     for item in items {
-        x += item_advance(item);
-        let StaffItem::Text(text) = item else { continue };
-        if text.below != below || text.text.trim().is_empty() {
-            continue;
+        if let Some(width) = width(item) {
+            placed.retain(|(end, _)| *end >= x);
+            let row = placed.iter().map(|(_, row)| *row).max().unwrap_or(0) + 1;
+            placed.push((x + width, row));
+            rows = rows.max(row);
         }
-        placed.retain(|(end, _)| *end >= x);
-        let row = placed.iter().map(|(_, row)| *row).max().unwrap_or(0) + 1;
-        placed.push((x + width(&text.text), row));
-        rows = rows.max(row);
+        x += item_advance(item);
     }
-    rows as f32 * if below { ROW_BELOW } else { ROW_ABOVE }
+    rows
 }
 
 /// Left edge of the text at `index`, or of one to be put before the note there: the left edge of
@@ -181,7 +188,13 @@ fn ink_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option<f32> {
         {
             over(x - HALF_DYNAMIC, x + HALF_DYNAMIC).then_some(y + 6.0)
         }
-        DrawPrimitive::Text { x, y, text, size, font, .. } if font == "italic" => {
+        // G clefs reach below the staff.
+        DrawPrimitive::Text { x, y, text, size, font, .. }
+            if font == "smufl" && matches!(text.chars().next(), Some('\u{E050}'..='\u{E05B}')) =>
+        {
+            over(*x, x + size * 0.7).then_some(y + size * 0.67)
+        }
+        DrawPrimitive::Text { x, y, text, size, font, align, .. } if font == "italic" && align == "left" => {
             over(*x, x + width(text)).then_some(y + size * 0.25)
         }
         // Wedges. The lines after words that are held are level.

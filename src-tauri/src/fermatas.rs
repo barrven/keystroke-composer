@@ -8,6 +8,7 @@ use std::ops::Range;
 use crate::beaming::item_ticks;
 use crate::hairpins::{is_hairpin_mark, is_played};
 use crate::layout::{head_center, DrawPrimitive, SMUF_EM, STAFF_LINE_SPACING, STEP_Y};
+use crate::lyrics;
 use crate::model::StaffItem;
 use crate::playback::TICKS_PER_QUARTER;
 
@@ -151,8 +152,9 @@ pub(crate) fn ink_top(drawn: &[DrawPrimitive], x1: f32, x2: f32) -> Option<f32> 
         DrawPrimitive::Line { x1: a, x2: b, y1, y2, color, .. } if color != "staff" => {
             over(*a, *b).then_some(y1.min(*y2))
         }
-        DrawPrimitive::NoteStem { notehead_x, y_start, y_end, .. } => {
-            over(*notehead_x, notehead_x + 15.0).then_some(y_start.min(*y_end))
+        DrawPrimitive::NoteStem { notehead_x, y_start, y_end, up, flag_count, .. } => {
+            let flag = if *up && *flag_count > 0 { 13.0 } else { 0.0 };
+            over(*notehead_x, notehead_x + 15.0 + flag).then_some(y_start.min(*y_end))
         }
         DrawPrimitive::Beam { x1: a, x2: b, y1, y2, .. } => {
             over(*a, b + 15.0).then_some(y1.min(*y2))
@@ -164,11 +166,14 @@ pub(crate) fn ink_top(drawn: &[DrawPrimitive], x1: f32, x2: f32) -> Option<f32> 
             let (width, height) = match (font.as_str(), text.chars().next()) {
                 // Clefs, the segno and the coda, noteheads and signs next to them, then the rest
                 ("smufl", Some('\u{E047}' | '\u{E048}')) => (size * 0.7, size * 0.9),
+                ("smufl", Some('\u{E05C}'..='\u{E061}')) => (size * 0.7, size * 0.52),
+                ("smufl", Some('\u{E062}'..='\u{E068}')) => (size * 0.7, size * 0.27),
                 ("smufl", Some('\u{E050}'..='\u{E07F}')) => (size * 0.7, size * 1.1),
                 ("smufl", Some('\u{E4C0}')) => (size * 0.6, size * 0.45),
                 ("smufl", Some('\u{E0A0}'..='\u{E0FF}' | '\u{E4A0}'..='\u{E4BF}')) => (size * 0.3, STEP_Y),
                 ("smufl", _) => (size * 0.3, STAFF_LINE_SPACING * 1.5),
-                _ => (text.chars().count() as f32 * size * 0.55, size * 0.75),
+                ("italic" | "lyric", _) => (lyrics::text_width(text) * size / lyrics::TEXT_SIZE, size * 0.75),
+                _ => (text.chars().count() as f32 * size * 0.58, size * 0.75),
             };
             let left = match align.as_str() {
                 "center" => x - width * 0.5,
@@ -270,7 +275,8 @@ mod tests {
                 DrawPrimitive::Text { text, y, .. } if text == FERMATA => Some(*y),
                 _ => None,
             });
-            found.unwrap()
+            // Over the staff, which goes down to make room for high notes
+            found.unwrap() - crate::layout::first_staff_top(&ed.score)
         };
         let low = height(&mut ed, note(0));
         assert!(height(&mut ed, note(9)) < low - 20.0);

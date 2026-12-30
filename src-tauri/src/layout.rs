@@ -7,7 +7,7 @@ use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
 use crate::dynamics::draw_dynamics;
-use crate::fermatas::draw_fermatas;
+use crate::fermatas::{arc_extent, draw_fermatas, ink_top};
 use crate::caret;
 use crate::hairpins;
 use crate::jumps::draw_marks;
@@ -17,6 +17,7 @@ use crate::model::{
     Accidental, Articulations, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
     StaffItem, StaffJoin, TempoMark,
 };
+use crate::pagination::SMALL_TEXT_SCALE;
 use crate::playback::{Timeline, TrackStep};
 use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
@@ -33,6 +34,11 @@ pub const SMUF_EM: f32 = STAFF_LINE_SPACING * 4.0; // SMuFL standard: 1em = 4 st
 
 /// Rough width of a character in a tempo mark.
 const TEMPO_CHAR_WIDTH: f32 = 7.0;
+const TEMPO_SIZE: f32 = 12.0;
+/// Clear space between a tempo mark and what is under it.
+pub(crate) const TEMPO_GAP: f32 = 7.0;
+/// What each line of tempo marks takes.
+pub(crate) const TEMPO_ROW: f32 = TEMPO_SIZE * SMALL_TEXT_SCALE + TEMPO_GAP;
 
 // Canonical SMuFL codepoints (Bravura / Leland / Petaluma compatible)
 const G_CLEF: &str = "\u{E050}";
@@ -529,6 +535,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
         let x = texts::left_edge(items, &staff_xs[staff], owner);
         existing.unwrap_or_else(|| label(staff, owner, x, below))
     });
+    let music_start = primitives.len();
     primitives.extend(music.primitives);
 
     // The picked note of a chord, drawn over itself in another color
@@ -559,13 +566,24 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             let below = score.staves.get(group(&score.staves, staff_idx).end).map(|s| s.joined);
             let under_bracket_tip = staff.joined == StaffJoin::Apart
                 && matches!(below, Some(StaffJoin::Bracket | StaffJoin::Choir));
-            let mut y = staff_top - if under_bracket_tip { 24.0 } else { 16.0 };
-            // Above the texts at the start of the staff
+            let y = staff_top - if under_bracket_tip { 24.0 } else { 16.0 };
+            // Above the clef, and the words over the start of the staff
             let end = margin_left + staff.name.chars().count() as f32 * 8.5;
-            let voices = group(&score.staves, staff_idx);
-            for text in music.texts.iter().filter(|t| voices.contains(&t.staff) && t.x < end) {
-                if (text.y - texts::TEXT_SIZE..text.y + 12.0).contains(&y) {
-                    y = text.y - texts::TEXT_SIZE;
+            let drawn = &primitives[music_start..][music.staves[staff_idx].clone()];
+            let clef = drawn.iter().find(|p| matches!(p, DrawPrimitive::Text { font, .. } if font == "smufl"));
+            let clef_top = clef.and_then(|clef| ink_top(std::slice::from_ref(clef), margin_left, end));
+            let mut y = clef_top.map_or(y, |top| y.min(top - 4.0));
+            let words = drawn.iter().filter_map(|p| match p {
+                DrawPrimitive::Text { x, y, size, font, .. } if font != "smufl" && *x < end && *y < staff_top => {
+                    Some((*y, *size))
+                }
+                _ => None,
+            });
+            let mut words: Vec<(f32, f32)> = words.collect();
+            words.sort_by(|a, b| b.0.total_cmp(&a.0));
+            for (baseline, size) in words {
+                if (baseline - size..baseline + 12.0).contains(&y) {
+                    y = baseline - size;
                 }
             }
             let name = NameLabel {
@@ -900,22 +918,7 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                         draw_rest(&mut primitives, x + 16.0 + head_dx, center_y, *dur, rest_steps, color);
                     }
                 }
-                StaffItem::Dynamic(_) => {} // drawn once the notes are
-                StaffItem::Tempo(TempoMark { bpm, words }) => {
-                    let space = if words.is_empty() { "" } else { "  " };
-                    let text = format!("{words}{space}♩ = {bpm}");
-                    // Near the end of the line it moves left as far as it needs to fit.
-                    let width = text.chars().count() as f32 * TEMPO_CHAR_WIDTH;
-                    primitives.push(DrawPrimitive::Text {
-                        x: x.min(right - width).max(left),
-                        y: staff_top - 26.0,
-                        text,
-                        size: 12.0,
-                        color: "ink".to_string(),
-                        font: "ui".to_string(),
-                        align: "left".to_string(),
-                    });
-                }
+                StaffItem::Dynamic(_) | StaffItem::Tempo(_) => {} // drawn once the notes are
                 StaffItem::Ending(_) => {} // drawn as a bracket below
                 StaffItem::LineBreak => {} // only the editor shows it
                 StaffItem::Fermata | StaffItem::Flow(_) | StaffItem::Text(_) => {} // drawn around everything else
@@ -930,26 +933,6 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
             top_y + rows.lyrics[staff_idx],
             right,
         );
-        for span in ending_spans(&staff.items) {
-            let (start, end) = (span.start.max(range.start), span.end.min(range.end));
-            if start < end || (range.contains(&span.start) && range.contains(&span.end)) {
-                // From the barline in front, or from the edge when it began on an earlier system
-                let x1 = match staff.items[..span.start].last() {
-                    _ if span.start < range.start => left,
-                    Some(StaffItem::Barline(_)) if span.start > range.start => xs[span.start - 1] + 8.0,
-                    _ => xs[span.start],
-                };
-                let x2 = if span.end < range.end { xs[span.end] + 8.0 } else { xs[range.end].min(right) };
-                // Over all voices: the others may have other indices, so look at the whole system
-                let voices = group(&score.staves, staff_idx);
-                let own = &staff.items[start..end];
-                let others = voices.filter(|&v| v != staff_idx).map(|v| &score.staves[v].items[item_ranges[v].clone()]);
-                let items = std::iter::once(own).chain(others).flatten();
-                let highest = items.flat_map(|i| i.notes()).map(|n| n.pos).max();
-                let y = (staff_top - 30.0).min(center_y - highest.unwrap_or(0) as f32 * STEP_Y - 34.0);
-                draw_ending(&mut primitives, &span, x1, x2, y, &range);
-            }
-        }
 
         for beam in &beams.segments {
             primitives.push(DrawPrimitive::Beam {
@@ -963,23 +946,46 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                 color: "ink".to_string(),
             });
         }
-        for label in &beams.triplets {
-            // Center over the stems, which sit on opposite sides of the notehead.
-            let stem_dx = if label.up { NOTEHEAD_HALF_WIDTH * 2.0 } else { 0.0 };
-            let y = label.y + if label.up { -5.0 } else { 13.0 };
-            draw_triplet_numeral(&mut primitives, label.x + stem_dx, y);
-        }
+        let slurs_from = primitives.len();
         let edges = (left, xs[range.end].min(right));
         draw_slurs(&mut primitives, &staff.items, range.clone(), &note_inks, placed, edges);
+        let slurs = slurs_from..primitives.len();
+        for label in &beams.triplets {
+            // Center over the stems, which sit on opposite sides of the notehead.
+            let x = label.x + if label.up { NOTEHEAD_HALF_WIDTH * 2.0 } else { 0.0 };
+            let y = label.y + if label.up { -5.0 } else { 13.0 };
+            // Outside a slur that would run through it
+            let slurs = primitives[slurs.clone()].iter().filter_map(|slur| match slur {
+                DrawPrimitive::ArcCurve { x1, y1, cy, x2, y2, .. } => {
+                    arc_extent((*x1, *y1), *cy, (*x2, *y2), x - 6.0, x + 6.0)
+                }
+                _ => None,
+            });
+            let y = slurs.fold(y, |y, (top, bottom)| match label.up {
+                _ if bottom < y - 13.0 || top > y + 5.0 => y,
+                true => top - 5.0,
+                false => bottom + 13.0,
+            });
+            draw_triplet_numeral(&mut primitives, x, y);
+        }
         // Clear of the notes of every voice, so not before all are drawn
         if !shares_staff(&score.staves, staff_idx + 1) {
+            let notes = drawn..primitives.len();
+            // On paper, where nothing is filled in, small text is larger.
+            let tempo_scale = if fillers_of.is_none() { SMALL_TEXT_SCALE } else { 1.0 };
+            for voice in group(&score.staves, staff_idx) {
+                let items = &score.staves[voice].items;
+                let range = &item_ranges[voice];
+                draw_endings(&mut primitives, notes.clone(), items, range, &item_xs[voice], (left, right), staff_top);
+            }
             for voice in group(&score.staves, staff_idx) {
                 let range = item_ranges[voice].clone();
                 let items = &score.staves[voice].items;
                 let xs = &item_xs[voice];
                 draw_dynamics(&mut primitives, drawn, items, range.clone(), xs, staff_bottom);
                 draw_fermatas(&mut primitives, drawn, items, range.clone(), xs, staff_top);
-                draw_marks(&mut primitives, drawn, items, range, xs, staff_top);
+                draw_marks(&mut primitives, drawn, items, range.clone(), xs, staff_top);
+                draw_tempos(&mut primitives, drawn, items, range, xs, (left, right), staff_top, tempo_scale);
             }
             let voices = group(&score.staves, staff_idx);
             for voice in voices.clone() {
@@ -1090,6 +1096,77 @@ fn draw_bar_warning(out: &mut Vec<DrawPrimitive>, x: f32, top: f32) {
             width: 1.8,
         });
     }
+}
+
+/// Draws the brackets of the endings in `range`, clear of `out[notes]`, which are the notes of all
+/// voices on the staff.
+fn draw_endings(
+    out: &mut Vec<DrawPrimitive>,
+    notes: Range<usize>,
+    items: &[StaffItem],
+    range: &Range<usize>,
+    xs: &[f32],
+    (left, right): (f32, f32),
+    staff_top: f32,
+) {
+    /// From the line of a bracket to the notes, with room for its hooks and number.
+    const GAP: f32 = 19.0;
+    for span in ending_spans(items) {
+        let (start, end) = (span.start.max(range.start), span.end.min(range.end));
+        if start >= end && !(range.contains(&span.start) && range.contains(&span.end)) {
+            continue;
+        }
+        // From the barline in front, or from the edge when it began on an earlier system
+        let x1 = match items[..span.start].last() {
+            _ if span.start < range.start => left,
+            Some(StaffItem::Barline(_)) if span.start > range.start => xs[span.start - 1] + 8.0,
+            _ => xs[span.start],
+        };
+        let x2 = if span.end < range.end { xs[span.end] + 8.0 } else { xs[range.end].min(right) };
+        let top = ink_top(&out[notes.clone()], x1, x2).unwrap_or(staff_top);
+        draw_ending(out, &span, x1, x2, (staff_top - 30.0).min(top - GAP), range);
+    }
+}
+
+/// Draws the tempo marks in `range` above the staff, clear of `out[drawn..]`, which is what has
+/// been drawn of this staff so far.
+#[allow(clippy::too_many_arguments)]
+fn draw_tempos(
+    out: &mut Vec<DrawPrimitive>,
+    drawn: usize,
+    items: &[StaffItem],
+    range: Range<usize>,
+    xs: &[f32],
+    (left, right): (f32, f32),
+    staff_top: f32,
+    scale: f32,
+) {
+    for i in range {
+        let StaffItem::Tempo(mark) = &items[i] else { continue };
+        let text = tempo_text(mark);
+        // Near the end of the line it moves left as far as it needs to fit.
+        let width = tempo_width(mark) * scale;
+        let x = xs[i].min(right - width).max(left);
+        let top = ink_top(&out[drawn..], x, x + width).unwrap_or(staff_top);
+        out.push(DrawPrimitive::Text {
+            x,
+            y: (staff_top - 26.0).min(top - TEMPO_GAP),
+            text,
+            size: TEMPO_SIZE * scale,
+            color: "ink".to_string(),
+            font: "ui".to_string(),
+            align: "left".to_string(),
+        });
+    }
+}
+
+fn tempo_text(TempoMark { bpm, words }: &TempoMark) -> String {
+    let space = if words.is_empty() { "" } else { "  " };
+    format!("{words}{space}♩ = {bpm}")
+}
+
+pub(crate) fn tempo_width(mark: &TempoMark) -> f32 {
+    tempo_text(mark).chars().count() as f32 * TEMPO_CHAR_WIDTH
 }
 
 fn draw_ending(
@@ -1681,5 +1758,187 @@ mod tests {
         let marks = marks_of(&[(1, dot), (3, dot)], shared);
         assert_eq!(glyphs(&marks), [ART_STACCATO_ABOVE]);
         assert!(marks[0].1 < -3.0 * STEP_Y - 3.5 * STAFF_LINE_SPACING);
+    }
+}
+
+/// Nothing may be drawn over a text, whatever is around it.
+#[cfg(test)]
+mod overlaps {
+    use super::*;
+    use crate::endings::EndingPasses;
+    use crate::jumps::FlowMark;
+    use crate::model::DynamicMarking;
+
+    /// Left, top, right and bottom.
+    type Ink = (f32, f32, f32, f32);
+
+    /// Measured apart from what the layout goes by, and a little on the small side.
+    fn ink(p: &DrawPrimitive) -> Vec<Ink> {
+        match p {
+            DrawPrimitive::Line { color, .. } if color == "staff" => vec![],
+            DrawPrimitive::Line { x1, y1, x2, y2, .. } => {
+                // In pieces, so that a wedge isn't a box
+                let at = |t: f32| (x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+                let piece = |i| {
+                    let (a, b) = (at(i as f32 / 8.0), at((i + 1) as f32 / 8.0));
+                    (a.0, a.1.min(b.1), b.0, a.1.max(b.1))
+                };
+                (0..8).map(piece).collect()
+            }
+            DrawPrimitive::ArcCurve { x1, y1, cy, x2, y2, .. } => {
+                let piece = |i| {
+                    let (a, b) = (x1 + (x2 - x1) * i as f32 / 64.0, x1 + (x2 - x1) * (i + 1) as f32 / 64.0);
+                    let (top, bottom) = arc_extent((*x1, *y1), *cy, (*x2, *y2), a + 0.01, b - 0.01)?;
+                    Some((a, top, b, bottom))
+                };
+                (0..64).filter_map(piece).collect()
+            }
+            DrawPrimitive::NoteStem { notehead_x, y_start, y_end, up, flag_count, scale, .. } => {
+                let x = if *up { notehead_x + 14.0 * scale } else { *notehead_x };
+                let mut inks = vec![(x, y_start.min(*y_end), x + 1.0, y_start.max(*y_end))];
+                if *flag_count > 0 {
+                    let tip = if *up { *y_end } else { y_end - 30.0 * scale };
+                    inks.push((x, tip, x + 11.0 * scale, tip + 30.0 * scale));
+                }
+                inks
+            }
+            DrawPrimitive::Beam { x1, y1, x2, y2, up, .. } => {
+                let dx = if *up { 14.0 } else { 0.0 };
+                let at = |i: i32| (x1 + dx + (x2 - x1) * i as f32 / 8.0, y1 + (y2 - y1) * i as f32 / 8.0);
+                (0..8).map(|i| (at(i).0, at(i).1.min(at(i + 1).1), at(i + 1).0, at(i).1.max(at(i + 1).1))).collect()
+            }
+            DrawPrimitive::Text { x, y, text, size, font, align, .. } => {
+                let (w, up, down) = match (font.as_str(), text.chars().next()) {
+                    ("smufl", Some('\u{E050}'..='\u{E05B}')) => (30.0, 50.0, 30.0),
+                    ("smufl", Some('\u{E0A0}'..='\u{E0FF}')) => (size * 0.28, 5.0, 5.0),
+                    ("smufl", Some('\u{E260}'..='\u{E26F}')) => (10.0, 14.0, 8.0),
+                    ("smufl", Some('\u{E047}' | '\u{E048}')) => (22.0, 26.0, 0.0),
+                    ("smufl", Some('\u{E4C0}')) => (26.0, 18.0, 0.0),
+                    ("smufl", Some('\u{E520}'..='\u{E54F}')) => (24.0, 12.0, 5.0),
+                    ("smufl", _) => (6.0, 3.0, 3.0),
+                    ("ui", _) => (text.chars().count() as f32 * size * 0.52, size * 0.72, 0.0),
+                    _ => (texts::width(text) * size / texts::TEXT_SIZE * 0.9, size * 0.68, size * 0.2),
+                };
+                let left = match align.as_str() {
+                    "center" => x - w * 0.5,
+                    "right" => x - w,
+                    _ => *x,
+                };
+                vec![(left, y - up, left + w, y + down)]
+            }
+            _ => vec![],
+        }
+    }
+
+    fn is_text(p: &DrawPrimitive) -> bool {
+        matches!(p, DrawPrimitive::Text { font, .. } if font != "smufl")
+    }
+
+    fn overlaps(primitives: &[DrawPrimitive], voices: bool) -> Vec<String> {
+        let mut out = Vec::new();
+        for (i, text) in primitives.iter().enumerate().filter(|(_, p)| is_text(p)) {
+            if voices && matches!(text, DrawPrimitive::Text { text, .. } if text == "3") {
+                continue; // triplet numbers don't look at the other voices yet
+            }
+            let a = ink(text)[0];
+            for (j, other) in primitives.iter().enumerate() {
+                if i == j || (is_text(other) && j < i) || other == text {
+                    continue;
+                }
+                if ink(other).iter().any(|b| a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3) {
+                    out.push(format!("{text:?}\n   {other:?}"));
+                }
+            }
+        }
+        out
+    }
+
+    /// Always the same numbers for a seed.
+    struct Dice(u64);
+
+    impl Dice {
+        fn roll(&mut self, sides: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) % sides
+        }
+
+        fn one_in(&mut self, sides: u64) -> bool {
+            self.roll(sides) == 0
+        }
+
+        fn words(&mut self) -> String {
+            ["dolce", "a tempo", "pizzicato sempre", "rit.", "with a warm tone"][self.roll(5) as usize].into()
+        }
+
+        fn staff(&mut self) -> Vec<StaffItem> {
+            use DurationBase::*;
+            // Some staves keep to the middle and others go far out of it.
+            let reach = 3 + self.roll(8) as i32;
+            let mut items = Vec::new();
+            let mut slurred = false;
+            for bar in 0..4 {
+                if bar == 2 && self.one_in(2) {
+                    items.push(StaffItem::Ending(EndingPasses::from_numbers([1])));
+                }
+                for beat in 0..4 {
+                    if self.one_in(9) {
+                        items.push(StaffItem::Text(StaffText { text: self.words(), below: self.one_in(2) }));
+                    }
+                    if self.one_in(12) {
+                        items.push(StaffItem::Tempo(TempoMark { bpm: 96, words: self.words() }));
+                    }
+                    if self.one_in(8) {
+                        items.push(StaffItem::Dynamic(DynamicMarking::Mf));
+                    }
+                    let (base, count, triplet) = [
+                        (Quarter, 1, false), (Eighth, 2, false), (Eighth, 3, true), (Sixteenth, 4, false),
+                    ][self.roll(4) as usize];
+                    for _ in 0..count {
+                        slurred = if slurred { !self.one_in(3) } else { self.one_in(6) };
+                        let accidental = self.one_in(6).then_some(Accidental::Sharp);
+                        items.push(StaffItem::Note(NoteEvent {
+                            pos: self.roll(2 * reach as u64 + 1) as i32 - reach,
+                            duration: Duration { base, triplet, ..Default::default() },
+                            slur: slurred,
+                            accidental,
+                            ..Default::default()
+                        }));
+                    }
+                    if self.one_in(12) {
+                        items.push(StaffItem::Fermata);
+                    }
+                    if beat == 3 && self.one_in(6) {
+                        items.push(StaffItem::Flow(FlowMark::DaCapo));
+                    }
+                }
+                items.push(StaffItem::Barline(if bar == 2 { BarlineType::RepeatEnd } else { BarlineType::Single }));
+            }
+            items
+        }
+    }
+
+    #[test]
+    fn no_text_runs_into_anything_else() {
+        let mut found = Vec::new();
+        for seed in 1..=200 {
+            let mut dice = Dice(seed);
+            let mut ed = EditorState::new();
+            for staff in &mut ed.score.staves {
+                staff.items.extend(dice.staff());
+            }
+            let voices = seed % 3 == 0;
+            if voices {
+                let mut voice = ed.score.staves[0].clone();
+                voice.voice = crate::model::Voice::Middle;
+                voice.items.truncate(3);
+                voice.items.extend(dice.staff());
+                ed.score.staves.insert(1, voice);
+            }
+            let screen = build_layout(&ed).primitives;
+            found.extend(overlaps(&screen, voices).into_iter().map(|o| format!("{seed}: {o}")));
+            let lines = crate::pagination::layout_systems(&ed.score, 900.0);
+            found.extend(lines.iter().flat_map(|l| overlaps(&l.primitives, voices)).map(|o| format!("{seed}: {o}")));
+        }
+        assert!(found.is_empty(), "{} overlaps\n{}", found.len(), found[..found.len().min(12)].join("\n"));
     }
 }
