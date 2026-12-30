@@ -44,6 +44,8 @@ export interface ScorePointer {
   active(): boolean;
   /** Starts typing the lyrics of the word or note at this place in the window. */
   editLyrics(clientX: number, clientY: number): void;
+  /** Selects the note at this place in the window, unless it is selected already. */
+  highlight(clientX: number, clientY: number): Promise<void>;
 }
 
 export function createScorePointer(host: PointerHost): ScorePointer {
@@ -155,6 +157,14 @@ export function createScorePointer(host: PointerHost): ScorePointer {
     active: () => press !== null,
     editLyrics: (clientX, clientY) => {
       void send({ action: "EditLyricAt", ...scenePoint(clientX, clientY), or_note: true });
+    },
+    highlight: async (clientX, clientY) => {
+      try {
+        await host.ready();
+        host.update(await applyCommand({ action: "HighlightAt", ...scenePoint(clientX, clientY) }));
+      } catch (err) {
+        host.toast(String(err));
+      }
     },
   };
 }

@@ -152,7 +152,9 @@ keystroke-composer/
         ├── score_setup.rs       # Title, composer, lyricist, comments, and adding, moving, grouping and transposing staves
         ├── staff_groups.rs      # Staves joined by a brace or bracket
         ├── selection.rs         # Selecting, copying, cutting and pasting
-        ├── selected_notes.rs    # Transposing selected notes, and their durations, slurs and articulations
+        ├── accidentals.rs      # Accidentals on selected notes
+        ├── selected_beams.rs    # Beaming selected notes
+        ├── selected_notes.rs    # Transposing selected notes, and their durations, ties, slurs and articulations
         ├── slurs.rs             # Which notes a slur covers, and drawing it
         ├── line_breaks.rs       # Bars that start a new line in print
         ├── voices.rs            # Up to three voices on one staff: adding them, what they share, stems
@@ -199,13 +201,8 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Alt+Up` / `Alt+Down` | Move the selected notes a half step |
 | `Ctrl+T` | Transpose the selection by any amount |
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, at the blinking cursor. Does nothing on a highlighted barline, clef or signature |
-<<<<<<< HEAD
-| `Ctrl+Enter` | Add notehead at cursor pitch to the note before the cursor (build chord) |
-| `Space` | Insert rest of selected duration, in the same place. A whole rest alone in its bar fills the bar in any time signature |
-=======
 | `Ctrl+Enter` | Add notehead at cursor pitch to the note before the cursor, or to the selected note or chord |
-| `Space` | Insert rest of selected duration, in the same place |
->>>>>>> origin/main
+| `Space` | Insert rest of selected duration, in the same place. A whole rest alone in its bar fills the bar in any time signature |
 | `Tab` | Insert barline at the cursor; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
 | `Backspace` / `Delete` | Delete the item before / after the cursor, or the selection or highlighted sign |
@@ -225,13 +222,13 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `K` | Key signature, from the start of the bar |
 | `M` | Time signature, from the start of the bar |
 | `Shift+T` | Tempo, from the cursor on |
-| `B` | Cycle beam of the note before the cursor: Auto / Join / Break / Flag |
+| `B` | Cycle beam of the note before the cursor: Auto / Join / Break / Flag. With notes selected, take their beams away, or beam them when none has one |
 | `S` | Turn the stem of the note before the cursor, or of the selected notes, around; press again to let it follow the pitch |
 | `N` | Start the bar with the cursor on a new line in print, or no longer |
-| `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle |
-| `;` | Toggle tie on next note |
+| `7` / `8` / `9` / `0` | Sharp / Flat / Natural / Double-accidental cycle, for the next note, or on the selected ones |
+| `;` | Tie, for the next note you enter, or on the selected ones |
 | `/` | Slur from the note after the cursor to the next one, or from the next note you enter when there is none |
-| `'` / `>` / `_` | Toggle staccato / accent / tenuto |
+| `'` / `>` / `_` | Toggle staccato / accent / tenuto, for the next note, or on the selected ones |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `F5` / `Shift+F5` | Play from the cursor / from the beginning |
 | `Ctrl+I` | Score setup: title, composer, lyricist, comments, and every staff with its name, group, instrument, transposition, mute and solo |
@@ -285,9 +282,13 @@ To change one note of a chord, select the chord with `Shift+Left` or `Shift+Righ
 
 ## Changing Selected Notes
 
-With notes selected, `1`–`6`, `.`, `Ctrl+.`, `T`, `/`, `'`, `>` and `_` change those notes instead of the next one you enter. The dot, triplet and articulation keys add theirs to every note, or remove it when all of them have it. A new duration drops the dots. Grace notes keep their duration unless only grace notes are selected.
+With notes selected, `1`–`6`, `.`, `Ctrl+.`, `T`, `7`–`0`, `;`, `/`, `'`, `>`, `_` and `B` change those notes instead of the next one you enter. The dot, triplet and articulation keys add theirs to every note, or remove it when all of them have it. A new duration drops the dots. Grace notes keep their duration unless only grace notes are selected.
 
 `/` puts one slur over the selected notes of each staff, or removes it when it is there. Slurs that share a note become one.
+
+`7`, `8`, `9` and `0` write their accidental on every selected note, or remove it when all of them have it. With one note of a chord picked, only that note changes. Notes outside the selection keep their sound, so a later note in the bar may get a natural; notes tied to a selected one change with it.
+
+`B` takes the beams of all selected notes away if any has one. Pressed again, it beams all that can be: by the time signature, with single notes left over joined to their neighbor in the bar. The same is in the right-click menu, next to **Join Under One Beam** (one beam per bar), **Start New Beam Here** and **Automatic Beams**. Right-clicking a note that isn't selected selects it.
 
 To transpose, right-click the selection and choose **Transpose…**, or press `Ctrl+T`, and pick how far and which way. `Ctrl+Up/Down` and `Alt+Up/Down` do it without the dialog.
 

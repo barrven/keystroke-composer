@@ -11,7 +11,7 @@ use crate::beaming::item_ticks;
 use crate::editor::{Cursor, EditorCommand, EditorState, MAX_CURSOR_POS, MIN_CURSOR_POS};
 use crate::dynamics::before_level;
 use crate::caret;
-use crate::hairpins::{self, before_starts, is_hairpin_mark, item_before, skip_marks, takes_no_place};
+use crate::hairpins::{self, before_starts, is_hairpin_mark, is_played, item_before, skip_marks, takes_no_place};
 use crate::layout::{first_item_x, first_staff_top, item_span, STAFF_LINE_SPACING, STEP_Y};
 use crate::lyrics::StaffRows;
 use crate::model::{active_clef_at, ClefType, Duration, DurationBase, Score, Staff, StaffItem, Voice};
@@ -127,6 +127,10 @@ impl EditorState {
                     self.pick_at(&xs, x);
                 }
             }
+            EditorCommand::HighlightAt { x, y } => {
+                self.selection = selection;
+                self.highlight_at(x as f32, y as f32);
+            }
             EditorCommand::SelectArea { x1, y1, x2, y2 } => {
                 self.select_area((x1 as f32, y1 as f32), (x2 as f32, y2 as f32));
             }
@@ -172,6 +176,26 @@ impl EditorState {
         if let Some(item) = caret::item_at(&self.score.staves[staff].items, &xs[staff], x) {
             self.cursor.item_index = item;
         }
+    }
+
+    /// Selects the note or rest at a point on the page. What is selected stays when it includes
+    /// that one, or when there is none.
+    fn highlight_at(&mut self, x: f32, y: f32) {
+        let xs = item_xs(&self.score);
+        let (at, _) = cursor_at(&self.score, &xs, x, y, self.cursor.staff_index);
+        let staff = at.staff_index;
+        let items = &self.score.staves[staff].items;
+        let Some(item) = caret::item_at(items, &xs[staff], x).filter(|&i| is_played(&items[i])) else {
+            return;
+        };
+        let selected = self.selection.as_ref().and_then(|s| s.on_staff(staff));
+        if selected.is_some_and(|range| range.contains(&item)) {
+            return;
+        }
+        let pos = self.cursor.pos;
+        self.cursor = Cursor { staff_index: staff, item_index: skip_marks(items, item + 1), pos };
+        self.on_sign = false;
+        self.select_from(Cursor { item_index: item, ..self.cursor });
     }
 
     pub(crate) fn select_from(&mut self, anchor: Cursor) {
@@ -956,6 +980,34 @@ mod tests {
         assert_eq!(picked(&ed, 0), Some(4..6));
         run(&mut ed, &[EditorCommand::PointAt { x: 9999, y: 9999, extend: false }]);
         assert_eq!((ed.cursor.staff_index, ed.cursor.item_index), (1, ed.score.staves[1].items.len()));
+    }
+
+    #[test]
+    fn a_right_click_selects_the_note_there() {
+        let mut ed = two_bars();
+        let xs = item_xs(&ed.score);
+        let y = first_staff_top(&ed.score) as i32;
+        let middle = |ed: &EditorState, item: usize| {
+            let (left, right) = item_span(ed.score.staves[0].items.get(item), xs[0][item]);
+            ((left + right) * 0.5) as i32
+        };
+        let (second, third, barline) = (middle(&ed, 4), middle(&ed, 5), middle(&ed, 7));
+        let picked = |ed: &EditorState| ed.selection.as_ref().and_then(|s| s.on_staff(0));
+        let click = |ed: &mut EditorState, x: i32| {
+            ed.apply(EditorCommand::HighlightAt { x, y });
+            picked(ed)
+        };
+        assert_eq!(click(&mut ed, second), Some(4..5));
+        assert_eq!(click(&mut ed, third), Some(5..6));
+        grow(&mut ed, &[Extent::Right]);
+        // What is selected stays with a click on it, or where no note is.
+        for x in [third, barline] {
+            assert_eq!(click(&mut ed, x), Some(5..7));
+        }
+        // So does a highlighted sign.
+        ed.apply(EditorCommand::PointAt { x: barline, y, extend: false });
+        assert_eq!((click(&mut ed, barline), ed.on_sign), (None, true));
+        assert_eq!((click(&mut ed, second), ed.on_sign), (Some(4..5), false));
     }
 
     #[test]

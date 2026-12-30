@@ -123,6 +123,7 @@ export type EditorCommand =
   | { action: "SelectAll" }
   | { action: "ClearSelection" }
   | { action: "PointAt"; x: number; y: number; extend: boolean }
+  | { action: "HighlightAt"; x: number; y: number }
   | { action: "SelectArea"; x1: number; y1: number; x2: number; y2: number }
   | { action: "Copy" }
   | { action: "Cut" }
@@ -346,7 +347,11 @@ export interface StatusSnapshot {
   staccato: boolean;
   accent: boolean;
   tenuto: boolean;
+  /** Null without a beamable note at the cursor or in the selection, or when they differ. */
   beam_mode: BeamMode | null;
+  can_beam: boolean;
+  /** Whether any of those notes is under a beam. */
+  beamed: boolean;
   /** Sharps (positive) or flats (negative) of the key at the cursor. */
   key_fifths: number;
   time_numerator: number;
