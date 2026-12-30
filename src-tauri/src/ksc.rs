@@ -100,6 +100,18 @@ mod tests {
     }
 
     #[test]
+    fn triplets_are_saved_as_before_and_other_tuplets_come_back() {
+        use crate::tuplets::Tuplet;
+        let json = |tuplet| serde_json::to_string(&Duration { tuplet, ..Duration::default() }).unwrap();
+        assert_eq!(json(Some(Tuplet::TRIPLET)), r#"{"base":"Quarter","dots":0,"triplet":true}"#);
+        for tuplet in [None, Some(Tuplet::TRIPLET), Tuplet::new(5, 4)] {
+            assert_eq!(serde_json::from_str::<Duration>(&json(tuplet)).unwrap().tuplet, tuplet);
+        }
+        let broken = r#"{"base":"Quarter","dots":0,"triplet":false,"tuplet":{"actual":0,"normal":4}}"#;
+        assert_eq!(serde_json::from_str::<Duration>(broken).unwrap().tuplet, None);
+    }
+
+    #[test]
     fn rejects_newer_format_version() {
         let bad = r#"{"format_version": 999, "score": {}}"#;
         assert!(deserialize_ksc(bad).is_err());

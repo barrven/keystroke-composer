@@ -211,7 +211,8 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Ctrl+Backspace` / `Ctrl+Delete` | Delete only the picked note of a chord |
 | `1`–`6` | Whole, Half, Quarter, Eighth, Sixteenth, Thirty-second (`6` again for Sixty-fourth) |
 | `.` / `Ctrl+.` | Dotted / Double-dotted, for the next note, or on the selected ones |
-| `T` | Triplet toggle |
+| `T` | Triplet, for the next notes, or on the selected ones |
+| `Ctrl+4`–`Ctrl+9` | Tuplet of that many notes, for the next notes, or on the selected ones |
 | `G` | Grace notes on / off, with a duration of their own |
 | `L` | Type lyrics, from the note after the cursor on |
 | `X` / `Shift+X` | Text above / below the staff, at the note after the cursor |
@@ -286,7 +287,9 @@ To change one note of a chord, select the chord with `Shift+Left` or `Shift+Righ
 
 ## Changing Selected Notes
 
-With notes selected, `1`–`6`, `.`, `Ctrl+.`, `T`, `7`–`0`, `;`, `/`, `'`, `>`, `_` and `B` change those notes instead of the next one you enter. The dot, triplet and articulation keys add theirs to every note, or remove it when all of them have it. A new duration drops the dots. Grace notes keep their duration unless only grace notes are selected.
+With notes selected, `1`–`6`, `.`, `Ctrl+.`, `T`, `Ctrl+4`–`Ctrl+9`, `7`–`0`, `;`, `/`, `'`, `>`, `_` and `B` change those notes instead of the next one you enter. The dot and articulation keys add theirs to every note, or remove it when all of them have it. A new duration drops the dots. Grace notes keep their duration unless only grace notes are selected.
+
+To make a tuplet, highlight its notes and press `T` for a triplet or `Ctrl+4` to `Ctrl+9` for one of that many notes, or pick a number in the right-click menu, which also has duplets. The notes can have different lengths, as long as they add up to that many equal parts; six eighths become two triplets. The same key takes the tuplet away again. A tuplet of 5, 6 or 7 takes the time of 4, 9 that of 8, 8 that of 6, and 4 or 2 that of 3; in 6/8 and the like, 5, 7 and 9 take the time of 6.
 
 `/` puts one slur over the selected notes of each staff, or removes it when it is there. Slurs that share a note become one.
 

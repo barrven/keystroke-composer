@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::beaming::{stem_directions, STEM_LENGTH};
+use crate::beaming::{stem_directions, tuplet_brackets, STEM_LENGTH};
 use crate::hairpins::ROOM_UNDER_NOTES;
 use crate::layout::{
     head_center, tempo_width, DrawPrimitive, STAFF_GAP, STAFF_LINE_SPACING, STEP_Y, TEMPO_GAP, TEMPO_ROW,
@@ -15,6 +15,7 @@ use crate::model::{Staff, StaffItem};
 use crate::pagination::SMALL_TEXT_SCALE;
 use crate::slurs::{self, is_slurred};
 use crate::texts;
+use crate::tuplets::BRACKET_ROOM;
 use crate::voices::{groups, placements, Placement};
 
 /// One syllable under a note.
@@ -42,7 +43,7 @@ const HYPHEN_DISTANCE: f32 = 70.0;
 /// Least room between the lyrics of a staff and the next staff, for its name and tempo marks.
 const ROOM_ABOVE: f32 = 40.0;
 
-/// Clear space between the notes of two staves, with room for a triplet number.
+/// Clear space between the notes of two staves, with room for a tuplet number.
 const NOTES_GAP: f32 = 20.0;
 /// What tempo marks leave free over a staff, less the gap under them.
 const TEMPO_LEAST: f32 = 26.0 - TEMPO_GAP;
@@ -208,6 +209,13 @@ impl StemRoom {
                     room.below = room.below.max(lowest + STEM_LENGTH + slur);
                 }
                 None => {}
+            }
+        }
+        for below in tuplet_brackets(staff, placements) {
+            if below {
+                room.below = room.below.max(lowest_note(staff)) + BRACKET_ROOM;
+            } else {
+                room.above = room.above.max(notes_above(staff)).max(0.0) + BRACKET_ROOM;
             }
         }
         room

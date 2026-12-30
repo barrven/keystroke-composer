@@ -141,7 +141,7 @@ export type EditorCommand =
   | { action: "ToggleGrace" }
   | { action: "ToggleDot" }
   | { action: "ToggleDoubleDot" }
-  | { action: "ToggleTriplet" }
+  | { action: "ToggleTuplet"; notes: number }
   | { action: "ToggleAccidental"; accidental: Accidental }
   | { action: "CycleDoubleAccidental" }
   | { action: "ToggleTie" }
@@ -347,7 +347,8 @@ export interface StatusSnapshot {
   duration_base: DurationBase;
   duration_label: string;
   dots: number;
-  triplet: boolean;
+  /** Number of parts of the tuplet that the next notes belong to. */
+  tuplet: number | null;
   grace: boolean;
   accidental: Accidental | null;
   accidental_label: string;

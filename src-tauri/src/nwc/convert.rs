@@ -15,6 +15,7 @@ use crate::model::{
 };
 use crate::playback::{duration_ticks, length};
 use crate::staff_groups;
+use crate::tuplets::Tuplet;
 use crate::voices::{self, BarPlace};
 
 use super::records::Record;
@@ -993,7 +994,7 @@ fn parse_duration(record: &Record, key: &str) -> Option<Duration> {
     Some(Duration {
         base,
         dots,
-        triplet: record.has(key, "Triplet"),
+        tuplet: record.has(key, "Triplet").then_some(Tuplet::TRIPLET),
         fills_bar: None,
     })
 }

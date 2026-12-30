@@ -1,4 +1,4 @@
-import type { KeyAction, MenuName } from "./keymap";
+import { tuplet, type KeyAction, type MenuName } from "./keymap";
 import type { Accidental, BarlineType, DynamicMarking, EditorCommand } from "./types";
 
 /**
@@ -87,7 +87,7 @@ const ACTIONS: Record<string, KeyAction> = {
   staccato: editor({ action: "ToggleStaccato" }),
   accent: editor({ action: "ToggleAccent" }),
   tenuto: editor({ action: "ToggleTenuto" }),
-  triplet: editor({ action: "ToggleTriplet" }),
+  ...Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9].map((notes) => [`tuplet${notes}`, tuplet(notes)])),
   tie: editor({ action: "ToggleTie" }),
   grace: editor({ action: "ToggleGrace" }),
   slur: editor({ action: "ToggleSlur" }),

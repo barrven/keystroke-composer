@@ -47,9 +47,14 @@ function transpose(by: Interval): KeyAction {
   return { kind: "editor", cmd: { action: "Transpose", by } };
 }
 
+export function tuplet(notes: number): KeyAction {
+  return { kind: "editor", cmd: { action: "ToggleTuplet", notes } };
+}
+
 /**
  * NoteWorthy-style single-keystroke bindings.
  * Note: `6` again after a 32nd selects a 64th; `3` selects Quarter duration; `t` toggles Triplet and `Shift+T` sets the tempo.
+ * With Ctrl, 1 to 3 are the voices and 4 to 9 tuplets of that many notes.
  */
 export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
   const ctrl = e.ctrlKey || e.metaKey;
@@ -90,6 +95,13 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "editor", cmd: { action: "SelectVoice", voice: "Middle" } };
       case "3":
         return { kind: "editor", cmd: { action: "SelectVoice", voice: "Bottom" } };
+      case "4":
+      case "5":
+      case "6":
+      case "7":
+      case "8":
+      case "9":
+        return tuplet(Number(e.key));
       case "=":
       case "+":
         return { kind: "zoom", to: "in" };
@@ -178,7 +190,7 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "T":
       // Shift is checked on its own, so Caps Lock doesn't turn T into Shift+T.
       if (e.shiftKey) return { kind: "signature", which: "tempo" };
-      return { kind: "editor", cmd: { action: "ToggleTriplet" } };
+      return tuplet(3);
     case "g":
     case "G":
       return { kind: "editor", cmd: { action: "ToggleGrace" } };

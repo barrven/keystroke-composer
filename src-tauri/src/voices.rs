@@ -519,6 +519,7 @@ fn place_column(voices: &[Staff], column: &[(usize, usize)], out: &mut [Vec<Plac
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::beaming::TICKS_PER_WHOLE;
     use crate::editor::{EditorCommand, EditorState};
     use crate::model::Duration;
     use crate::selection::Extent;
@@ -539,7 +540,7 @@ mod tests {
         items.iter().map(item_ticks).filter(|t| *t > 0).collect()
     }
 
-    const QUARTER: u32 = 192;
+    const QUARTER: u32 = TICKS_PER_WHOLE / 4;
 
     /// One bar with four quarter notes over two half notes, and the cursor after the half notes.
     fn two_voices() -> EditorState {

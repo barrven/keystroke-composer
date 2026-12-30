@@ -13,6 +13,7 @@ use crate::editor::{EditorCommand, EditorState};
 use crate::mixer::plays_drums;
 use crate::selected_beams;
 use crate::slurs::is_slurred;
+use crate::tuplets;
 use crate::model::{
     key_signature_accidentals, midi_for_step, Accidental, Articulations, ClefType, Duration,
     DurationBase, NoteEvent, Score, Staff, StaffItem,
@@ -39,7 +40,7 @@ impl EditorState {
                 | EditorCommand::ToggleShortest
                 | EditorCommand::ToggleDot
                 | EditorCommand::ToggleDoubleDot
-                | EditorCommand::ToggleTriplet
+                | EditorCommand::ToggleTuplet { .. }
                 | EditorCommand::ToggleStaccato
                 | EditorCommand::ToggleAccent
                 | EditorCommand::ToggleTenuto
@@ -76,6 +77,13 @@ impl EditorState {
         };
         let picked = self.picked_note().map(|(_, _, head)| head);
         let mut score = self.score.clone();
+        if let EditorCommand::ToggleTuplet { notes } = *cmd {
+            match tuplets::toggle(&mut score, &ranges, notes) {
+                Err(why) => self.notice = Some(why),
+                Ok(()) => self.keep_changed(score),
+            }
+            return;
+        }
         let done = match *cmd {
             EditorCommand::ToggleAccidental { accidental } => {
                 accidentals::toggle(&mut score, &ranges, picked, accidental)
@@ -93,12 +101,15 @@ impl EditorState {
         };
         match done {
             Err(why) => self.notice = Some(why.into()),
-            Ok(()) if score != self.score => {
-                self.push_undo();
-                self.score = score;
-                self.dirty = true;
-            }
-            Ok(()) => {}
+            Ok(()) => self.keep_changed(score),
+        }
+    }
+
+    fn keep_changed(&mut self, score: Score) {
+        if score != self.score {
+            self.push_undo();
+            self.score = score;
+            self.dirty = true;
         }
     }
 
@@ -248,10 +259,6 @@ fn set_durations(score: &mut Score, ranges: &Ranges, cmd: &EditorCommand) -> Res
         EditorCommand::ToggleDoubleDot => {
             let dots = if all(|d| d.dots == 2) { 0 } else { 2 };
             Box::new(move |d| d.dots = dots)
-        }
-        EditorCommand::ToggleTriplet => {
-            let triplet = !all(|d| d.triplet);
-            Box::new(move |d| d.triplet = triplet)
         }
         _ => return Ok(()),
     };
@@ -783,7 +790,7 @@ pub(crate) mod tests {
                 StaffItem::Rest(d) => Some(*d),
                 item => item.notes().last().map(|n| n.duration),
             });
-            durations.map(|d| (d.base, d.dots, d.triplet)).collect()
+            durations.map(|d| (d.base, d.dots, d.tuplet.is_some())).collect()
         };
         use DurationBase::*;
         let quarter = (Quarter, 0, false);
@@ -792,7 +799,7 @@ pub(crate) mod tests {
         assert_eq!(lengths(&ed), expect((Quarter, 1, false)));
         ed.apply(EditorCommand::ToggleDot);
         assert_eq!(lengths(&ed), expect(quarter));
-        ed.apply(EditorCommand::ToggleTriplet);
+        ed.apply(EditorCommand::ToggleTuplet { notes: 3 });
         ed.apply(EditorCommand::SetDurationBase { base: Eighth });
         assert_eq!(lengths(&ed), expect((Eighth, 0, true)));
         ed.apply(EditorCommand::ToggleShortest);

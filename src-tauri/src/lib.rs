@@ -39,6 +39,7 @@ pub mod soundfont;
 pub mod spacing;
 pub mod staff_groups;
 pub mod texts;
+pub mod tuplets;
 pub mod voices;
 
 use std::path::PathBuf;

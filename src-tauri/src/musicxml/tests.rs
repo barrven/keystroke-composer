@@ -4,6 +4,7 @@ use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 use crate::model::*;
 use crate::texts::StaffText;
+use crate::tuplets::Tuplet;
 
 /// Small deterministic generator, so a failing score can be reproduced from its seed.
 pub(crate) struct Rng(pub(crate) u64);
@@ -27,7 +28,8 @@ impl Rng {
         Duration {
             base: self.pick(&[Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth]),
             dots: self.below(3) as u8,
-            triplet: self.chance(30),
+            tuplet: self.chance(30).then(|| self.pick(&[(3, 2), (3, 2), (5, 4), (7, 4), (4, 3), (6, 4), (9, 8), (2, 3)]))
+                .and_then(|(actual, normal)| Tuplet::new(actual, normal)),
             fills_bar: None,
         }
     }

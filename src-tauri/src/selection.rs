@@ -17,6 +17,7 @@ use crate::lyrics::StaffRows;
 use crate::model::{active_clef_at, ClefType, Duration, DurationBase, Score, Staff, StaffItem, Voice};
 use crate::signatures::{last_key, last_time, markings_end, transposed_key};
 use crate::spacing::system_item_xs;
+use crate::tuplets::Tuplet;
 use crate::voices::{self, group, groups, shares_staff};
 
 /// Where to move the end of the selection that has the cursor.
@@ -331,7 +332,7 @@ fn keeps_selection(cmd: &EditorCommand) -> bool {
             | EditorCommand::ToggleGrace
             | EditorCommand::ToggleDot
             | EditorCommand::ToggleDoubleDot
-            | EditorCommand::ToggleTriplet
+            | EditorCommand::ToggleTuplet { .. }
             | EditorCommand::ToggleAccidental { .. }
             | EditorCommand::CycleDoubleAccidental
             | EditorCommand::ToggleTie
@@ -712,24 +713,34 @@ pub(crate) fn fill_up(staff: &mut Staff, reference: &Staff, at: usize) -> bool {
 }
 
 /// Rests that last `ticks` together, longest first.
-pub(crate) fn rests(mut ticks: u32) -> Vec<StaffItem> {
+pub(crate) fn rests(ticks: u32) -> Vec<StaffItem> {
     use DurationBase::*;
-    let mut lengths = Vec::new();
-    for base in [Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth] {
-        for (dots, triplet) in [(0, false), (1, false), (0, true)] {
-            let rest = StaffItem::Rest(Duration { base, dots, triplet, fills_bar: None });
-            lengths.push((item_ticks(&rest), rest));
+    let mut best = (ticks, Vec::new());
+    // What a tuplet leaves is only filled exactly by rests of the same kind.
+    for tuplet in [(3, 2), (5, 4), (7, 4), (9, 8), (4, 3)].map(|(actual, normal)| Tuplet::new(actual, normal)) {
+        let mut lengths = Vec::new();
+        for base in [Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth] {
+            for (dots, tuplet) in [(0, None), (1, None), (0, tuplet)] {
+                let rest = StaffItem::Rest(Duration { base, dots, tuplet, fills_bar: None });
+                lengths.push((item_ticks(&rest), rest));
+            }
+        }
+        lengths.sort_by_key(|(length, _)| std::cmp::Reverse(*length));
+        let (mut left, mut out) = (ticks, Vec::new());
+        for (length, rest) in lengths {
+            while left >= length {
+                left -= length;
+                out.push(rest.clone());
+            }
+        }
+        if out.is_empty() || left == 0 {
+            return out;
+        }
+        if left < best.0 {
+            best = (left, out);
         }
     }
-    lengths.sort_by_key(|(length, _)| std::cmp::Reverse(*length));
-    let mut out = Vec::new();
-    for (length, rest) in lengths {
-        while ticks >= length {
-            ticks -= length;
-            out.push(rest.clone());
-        }
-    }
-    out
+    best.1
 }
 
 #[cfg(test)]

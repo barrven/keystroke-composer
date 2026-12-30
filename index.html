@@ -487,6 +487,48 @@
         </button>
         </div>
       </div>
+      <button class="kc-menu-item" type="button" role="menuitem" data-key="u" data-submenu="submenu-tuplet" aria-haspopup="menu" aria-expanded="false">
+        <span>Tuplets</span>
+        <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 4l4 4-4 4" />
+        </svg>
+      </button>
+      <div id="submenu-tuplet" class="kc-panel kc-menu kc-menu-checks" popover role="menu" aria-label="Tuplets">
+        <div class="kc-menu-heading" id="menu-tuplet-label">Next or selected notes</div>
+        <div class="kc-menu-group" role="group" aria-labelledby="menu-tuplet-label">
+        <button data-item="tuplet2" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="2">
+          <span>Duplet</span>
+        </button>
+        <button data-item="tuplet3" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="3">
+          <span>Triplet</span>
+          <span class="kc-menu-keys">T</span>
+        </button>
+        <button data-item="tuplet4" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="4">
+          <span>Quadruplet</span>
+          <span class="kc-menu-keys">Ctrl+4</span>
+        </button>
+        <button data-item="tuplet5" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="5">
+          <span>Quintuplet</span>
+          <span class="kc-menu-keys">Ctrl+5</span>
+        </button>
+        <button data-item="tuplet6" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="6">
+          <span>Sextuplet</span>
+          <span class="kc-menu-keys">Ctrl+6</span>
+        </button>
+        <button data-item="tuplet7" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="7">
+          <span>Septuplet</span>
+          <span class="kc-menu-keys">Ctrl+7</span>
+        </button>
+        <button data-item="tuplet8" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="8">
+          <span>Octuplet</span>
+          <span class="kc-menu-keys">Ctrl+8</span>
+        </button>
+        <button data-item="tuplet9" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="9">
+          <span>Nonuplet</span>
+          <span class="kc-menu-keys">Ctrl+9</span>
+        </button>
+        </div>
+      </div>
       <button class="kc-menu-item" type="button" role="menuitem" data-key="o" data-submenu="submenu-marks" aria-haspopup="menu" aria-expanded="false">
         <span>Note Marks</span>
         <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -507,10 +549,6 @@
         <button data-item="tenuto" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="_">
           <span>Tenuto</span>
           <span class="kc-menu-keys">_</span>
-        </button>
-        <button data-item="triplet" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="t">
-          <span>Triplet</span>
-          <span class="kc-menu-keys">T</span>
         </button>
         </div>
         <div class="kc-menu-heading" id="menu-entry-label">Next note</div>
@@ -728,6 +766,18 @@
       <button data-score="beamAuto" class="kc-menu-item" type="button" role="menuitem" data-key="a">
         <span>Automatic Beams</span>
       </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <div class="kc-menu-heading" id="score-tuplet-label">Tuplet of</div>
+      <div class="kc-tuplet-row" role="group" aria-labelledby="score-tuplet-label">
+        <button data-score="tuplet2" class="kc-menu-item" type="button" role="menuitem" data-key="2" title="Duplet" aria-label="Duplet">2</button>
+        <button data-score="tuplet3" class="kc-menu-item" type="button" role="menuitem" data-key="3" title="Triplet (T)" aria-label="Triplet">3</button>
+        <button data-score="tuplet4" class="kc-menu-item" type="button" role="menuitem" data-key="4" title="Quadruplet (Ctrl+4)" aria-label="Quadruplet">4</button>
+        <button data-score="tuplet5" class="kc-menu-item" type="button" role="menuitem" data-key="5" title="Quintuplet (Ctrl+5)" aria-label="Quintuplet">5</button>
+        <button data-score="tuplet6" class="kc-menu-item" type="button" role="menuitem" data-key="6" title="Sextuplet (Ctrl+6)" aria-label="Sextuplet">6</button>
+        <button data-score="tuplet7" class="kc-menu-item" type="button" role="menuitem" data-key="7" title="Septuplet (Ctrl+7)" aria-label="Septuplet">7</button>
+        <button data-score="tuplet8" class="kc-menu-item" type="button" role="menuitem" data-key="8" title="Octuplet (Ctrl+8)" aria-label="Octuplet">8</button>
+        <button data-score="tuplet9" class="kc-menu-item" type="button" role="menuitem" data-key="9" title="Nonuplet (Ctrl+9)" aria-label="Nonuplet">9</button>
+      </div>
     </div>
 
     <!-- Score setup window, run by src/score-setup.ts -->

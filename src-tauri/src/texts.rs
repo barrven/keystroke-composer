@@ -178,7 +178,7 @@ pub(crate) fn baseline(
 
 /// Lowest point between `x1` and `x2` of what a text below the staff stays clear of. Lyrics are not
 /// part of it, because they go below the texts.
-fn ink_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option<f32> {
+pub(crate) fn ink_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option<f32> {
     /// Half the width of the widest dynamic.
     const HALF_DYNAMIC: f32 = 23.0;
     let over = |from: f32, to: f32| from.min(to) <= x2 && from.max(to) >= x1;
@@ -201,6 +201,8 @@ fn ink_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option<f32> {
         DrawPrimitive::Line { x1: a, x2: b, y1, y2, color, .. } if color != "staff" && y1 != y2 => {
             over(*a, *b).then_some(y1.max(*y2))
         }
+        // Tuplet brackets
+        DrawPrimitive::Line { x1: a, x2: b, y1, color, .. } if color == "muted" => over(*a, *b).then_some(*y1),
         _ => note_bottom(primitive, x1, x2),
     }
 }
