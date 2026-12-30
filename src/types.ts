@@ -359,6 +359,8 @@ export interface StatusSnapshot {
   tempo_bpm: number;
   /** Words of the tempo mark at the cursor, if one is there. */
   tempo_words: string;
+  /** How fast the score is played, as a part of its written tempo. */
+  playback_speed: number;
   /** Numbers of the ending that starts in this bar, such as "1, 2". */
   ending: string | null;
   next_ending: number;

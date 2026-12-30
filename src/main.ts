@@ -27,6 +27,7 @@ import { createHintBar } from "./hints";
 import { mapKeyEvent, type KeyAction } from "./keymap";
 import { createLyricsField } from "./lyrics";
 import { createMenuBar, type ItemState } from "./menu-bar";
+import { createPlaybackTempo } from "./playback-tempo";
 import { createScorePointer } from "./pointer";
 import { createNameField } from "./names";
 import { createScorePage } from "./page";
@@ -227,6 +228,7 @@ function updateUI(frame: EditorFrame): void {
     btn.title = `${used ? "Go to" : "Add"} the ${voice.toLowerCase()} voice of this staff (Ctrl+${i + 1})`;
   });
   signatures.show(frame);
+  playbackTempo.show(frame);
   endings.show(frame);
   jumps.show(frame);
   lyrics.show(frame);
@@ -320,7 +322,8 @@ function setPlayback(next: Playback | null): void {
 
 function animatePlayback(session: Playback): void {
   if (playback !== session) return;
-  const seconds = session.seconds + (performance.now() - session.receivedAt) / 1000;
+  const passed = (performance.now() - session.receivedAt) / 1000;
+  const seconds = session.seconds + passed * playbackTempo.speed();
   const active = session.tracks.map((track) => activeStep(track, seconds));
   if (active.some((step, i) => step !== session.active[i])) {
     session.active = active;
@@ -387,6 +390,11 @@ const feedback = createFeedbackDialog({
 
 const signatures = createSignaturePanels({
   update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
+const playbackTempo = createPlaybackTempo({
   toast: showToast,
   focusScore: () => canvas.focus(),
 });
@@ -614,6 +622,7 @@ window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
   if (jumps.owns(e.target)) return;
+  if (playbackTempo.owns(e.target) && e.key !== "F5") return; // to hear the tempo
   if (transposeDialog.owns(e.target)) return;
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
   if (printPanel.owns(e.target)) return;
@@ -726,6 +735,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "signature") {
     if (!repeat) signatures.toggle(action.which);
+    return;
+  }
+  if (action.kind === "playbackTempo") {
+    if (!repeat) playbackTempo.toggle();
     return;
   }
   if (action.kind === "ending") {

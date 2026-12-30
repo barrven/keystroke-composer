@@ -32,6 +32,7 @@ export type KeyAction =
   | { kind: "jumps" }
   | { kind: "transpose" }
   | { kind: "play"; fromCursor: boolean }
+  | { kind: "playbackTempo" }
   | { kind: "stop" };
 
 const MENU_KEYS: Record<string, MenuName> = { f: "file", e: "edit", v: "view", i: "insert", h: "help" };
@@ -97,7 +98,7 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       case "0":
         return { kind: "zoom", to: "reset" };
       case "t":
-        return { kind: "transpose" };
+        return { kind: e.shiftKey ? "playbackTempo" : "transpose" };
       case "a":
         return { kind: "editor", cmd: { action: "SelectAll" } };
       case "c":

@@ -119,6 +119,10 @@
             <rect x="4" y="4" width="8" height="8" rx="1.2" />
           </svg>
         </button>
+        <button id="btn-playback-tempo" class="kc-readout kc-readout-signature" type="button" popovertarget="panel-playback-tempo">
+          <span class="kc-readout-label">Play at</span>
+          <span id="status-playback-tempo" class="kc-readout-value">120</span>
+        </button>
       </div>
 
       <span class="kc-divider" aria-hidden="true"></span>
@@ -178,6 +182,21 @@
         <span>All staves</span>
       </label>
       </div>
+    </div>
+    <!-- Filled in by src/playback-tempo.ts -->
+    <div id="panel-playback-tempo" class="kc-panel" popover tabindex="-1" aria-label="Playback tempo">
+      <form id="playback-tempo-form" class="kc-panel-row" novalidate>
+        <label for="playback-tempo-input">Play at</label>
+        <input id="playback-tempo-input" class="kc-input" type="number" aria-describedby="playback-tempo-error" />
+        <span>quarter notes per minute</span>
+      </form>
+      <span id="playback-tempo-error" class="kc-error hidden" role="alert"></span>
+      <div class="kc-panel-row">
+        <input id="playback-speed" type="range" min="25" max="200" step="5" aria-label="Percent of the written tempo" />
+        <output id="playback-speed-value" for="playback-speed">100%</output>
+        <button id="playback-tempo-reset" class="kc-btn" type="button">As written</button>
+      </div>
+      <p class="kc-hint">Only for listening: nothing in the score changes. Tempo changes in the score still happen, slower or faster to match.</p>
     </div>
     <div id="panel-tempo" class="kc-panel" popover tabindex="-1" aria-label="Tempo">
       <form id="tempo-form" class="kc-panel-row" novalidate>

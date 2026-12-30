@@ -49,6 +49,8 @@ pub struct PlaybackStatus {
     device_lost: AtomicBool,
     /// What every sample is multiplied by, as the bits of an `f32`.
     gain: AtomicU32,
+    /// `f32` bits: seconds of the timeline that pass in a second.
+    speed: AtomicU32,
 }
 
 impl Default for PlaybackStatus {
@@ -59,11 +61,21 @@ impl Default for PlaybackStatus {
             finished: AtomicU64::default(),
             device_lost: AtomicBool::default(),
             gain: AtomicU32::new(1f32.to_bits()),
+            speed: AtomicU32::new(1f32.to_bits()),
         }
     }
 }
 
 impl PlaybackStatus {
+    fn speed(&self) -> f64 {
+        f64::from(f32::from_bits(self.speed.load(Ordering::Relaxed)))
+    }
+
+    /// `speed` must be more than zero.
+    fn set_speed(&self, speed: f64) {
+        self.speed.store((speed as f32).to_bits(), Ordering::Relaxed);
+    }
+
     fn gain(&self) -> f32 {
         f32::from_bits(self.gain.load(Ordering::Relaxed))
     }
@@ -123,8 +135,8 @@ struct Playing {
     timeline: Arc<Timeline>,
     next_event: usize,
     /// Position in frames from the start of the score.
-    frame: u64,
-    end_frame: u64,
+    frame: f64,
+    end_frame: f64,
     session: u32,
 }
 
@@ -199,8 +211,8 @@ impl Player {
                 }
                 self.playing = Some(Playing {
                     next_event: timeline.events.partition_point(|e| e.seconds < start),
-                    frame: (start * self.sample_rate).round() as u64,
-                    end_frame: (timeline.duration * self.sample_rate).round() as u64,
+                    frame: (start * self.sample_rate).round(),
+                    end_frame: (timeline.duration * self.sample_rate).round(),
                     timeline,
                     session,
                 });
@@ -247,7 +259,7 @@ impl Player {
     }
 
     /// Fires everything due now and returns how many frames can be rendered before the next event.
-    fn advance_to_next_event(&mut self, wanted: usize) -> usize {
+    fn advance_to_next_event(&mut self, wanted: usize, speed: f64) -> usize {
         let mut frames = wanted as u64;
 
         if matches!(self.audition, Some((_, 0))) {
@@ -259,9 +271,9 @@ impl Player {
 
         if let Some(p) = &mut self.playing {
             while let Some(e) = p.timeline.events.get(p.next_event) {
-                let due = (e.seconds * self.sample_rate).round() as u64;
+                let due = (e.seconds * self.sample_rate).round();
                 if due > p.frame {
-                    frames = frames.min(due - p.frame);
+                    frames = frames.min(((due - p.frame) / speed).ceil() as u64);
                     break;
                 }
                 // Velocity zero is a note-off.
@@ -275,16 +287,17 @@ impl Player {
                 self.status.finish(p.session);
                 self.playing = None;
             } else if p.frame < p.end_frame {
-                frames = frames.min(p.end_frame - p.frame);
+                frames = frames.min(((p.end_frame - p.frame) / speed).ceil() as u64);
             }
         }
         frames as usize
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let speed = self.status.speed();
         let mut done = 0;
         while done < left.len() {
-            let n = self.advance_to_next_event(left.len() - done);
+            let n = self.advance_to_next_event(left.len() - done, speed);
             let range = done..done + n;
 
             if self.playing.is_none() && self.audition.is_none() {
@@ -298,9 +311,9 @@ impl Player {
             }
 
             if let Some(p) = &mut self.playing {
-                p.frame += n as u64;
+                p.frame += n as f64 * speed;
                 self.status.position.store(
-                    pack(p.session, p.frame as f64 / self.sample_rate),
+                    pack(p.session, p.frame / self.sample_rate),
                     Ordering::Release,
                 );
             }
@@ -388,6 +401,11 @@ impl AudioEngine {
     /// Sets the volume of everything, in percent, also while playing.
     pub fn set_volume(&self, percent: u8) {
         self.status.set_volume(percent);
+    }
+
+    /// Speeds up or slows down what is playing, and everything played later.
+    pub fn set_speed(&self, speed: f64) {
+        self.status.set_speed(speed);
     }
 
     pub fn audition(&self, notes: Audition) {
@@ -826,6 +844,25 @@ mod tests {
         let full = level(100);
         assert!((level(50) / full - 0.25).abs() < 0.01);
         assert!(level(0) < full / 1000.0);
+    }
+
+    #[test]
+    fn the_speed_changes_while_playing() {
+        let mut p = player();
+        let status = Arc::clone(&p.status);
+        play(&mut p, &score(&[0, -2, 3]), 0.0); // B4 G4 E5, half a second each when as written
+        status.set_speed(0.5);
+        let slow = render(&mut p, 1.5);
+        assert_eq!(loudest_key(&slow[36_000..45_600]), 71);
+        assert_eq!(loudest_key(&slow[52_800..]), 67);
+        assert!((status.seconds().unwrap() - 0.75).abs() < 1e-3);
+
+        status.set_speed(2.0);
+        let fast = render(&mut p, 0.35);
+        assert_eq!(loudest_key(&fast[8_400..]), 76);
+        assert!((status.seconds().unwrap() - 1.45).abs() < 1e-3);
+        render(&mut p, 0.05);
+        assert_eq!(status.seconds(), None);
     }
 
     #[test]
