@@ -101,6 +101,25 @@ impl EditorState {
             Ok(()) => {}
         }
     }
+
+    /// Staff and item of the note or chord to hear after `cmd`, just applied, moved the selected
+    /// notes: the first of them, on the staff with the cursor if there is one.
+    /// `None` when `cmd` did not move any.
+    pub fn moved_item(&self, cmd: &EditorCommand) -> Option<(usize, usize)> {
+        if !matches!(cmd, EditorCommand::Transpose { .. }) || self.notice.is_some() {
+            return None;
+        }
+        let selection = self.selection.as_ref()?;
+        let here = self.cursor.staff_index;
+        std::iter::once(here).chain((0..self.score.staves.len()).filter(|&s| s != here)).find_map(|s| {
+            let staff = &self.score.staves[s];
+            if plays_drums(&staff.instrument) {
+                return None; // these stay where they are
+            }
+            let item = selection.on_staff(s)?.find(|&i| !staff.items[i].notes().is_empty())?;
+            Some((s, item))
+        })
+    }
 }
 
 fn selected<'a>(score: &'a mut Score, ranges: &'a Ranges) -> impl Iterator<Item = &'a mut StaffItem> {
@@ -500,7 +519,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::mixer::with_instrument;
     use crate::model::{pitch_name, BarlineType, Voice};
-    use crate::playback::build_timeline;
+    use crate::playback::{audition, build_timeline};
     use crate::selection::Extent;
     use Interval::{Semitones, Steps};
 
@@ -576,6 +595,48 @@ pub(crate) mod tests {
 
     fn keys(ed: &EditorState) -> Vec<u8> {
         build_timeline(&ed.score).events.iter().filter(|e| e.velocity > 0).map(|e| e.key).collect()
+    }
+
+    /// Staff, item and pitches heard after moving the selection.
+    fn heard(ed: &mut EditorState, by: Interval) -> Option<(usize, usize, Vec<u8>)> {
+        let cmd = EditorCommand::Transpose { by };
+        ed.apply(cmd.clone());
+        let (staff, item) = ed.moved_item(&cmd)?;
+        Some((staff, item, audition(&ed.score, staff, item)?.keys().to_vec()))
+    }
+
+    #[test]
+    fn a_moved_note_or_chord_is_heard_where_it_is_now() {
+        let mut ed = editor(1, vec![n("E4"), chord("E4 G4"), n("C5")]);
+        select(&mut ed, 1, 1);
+        assert_eq!(heard(&mut ed, Steps(1)), Some((0, 4, vec![66, 69]))); // F sharp from the key
+        assert_eq!(heard(&mut ed, Semitones(-1)), Some((0, 4, vec![65, 68])));
+        assert_eq!(ed.moved_item(&EditorCommand::ToggleDot), None);
+
+        // Of several notes, the first; with one note of a chord picked, the whole chord.
+        select(&mut ed, 0, 3);
+        assert_eq!(heard(&mut ed, Steps(7)), Some((0, 3, vec![76])));
+        let mut ed = editor(0, vec![chord("E4 G4")]);
+        select(&mut ed, 0, 1);
+        ed.apply(EditorCommand::MoveDown);
+        assert_eq!(heard(&mut ed, Steps(1)), Some((0, 3, vec![64, 69])));
+    }
+
+    #[test]
+    fn nothing_is_heard_when_no_note_moved() {
+        let mut ed = editor(0, vec![n("C4")]);
+        ed.apply(EditorCommand::JumpStaffEnd);
+        assert_eq!(heard(&mut ed, Steps(1)), None); // nothing selected
+        select(&mut ed, 0, 1);
+        assert_eq!(heard(&mut ed, Steps(70)), None); // too high
+
+        // Drum notes stay, so a staff that did move is heard instead.
+        let drums = with_instrument(&ed.score.staves[0].instrument, 0, 0, true);
+        ed.score.staves[0].instrument = drums;
+        assert_eq!(heard(&mut ed, Steps(1)), None);
+        ed.score.staves[1].items.push(n("C4"));
+        ed.apply(EditorCommand::SelectAll);
+        assert_eq!(heard(&mut ed, Steps(1)).map(|(staff, ..)| staff), Some(1));
     }
 
     #[test]
