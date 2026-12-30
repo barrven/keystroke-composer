@@ -74,8 +74,12 @@ pub struct StatusSnapshot {
     pub staccato: bool,
     pub accent: bool,
     pub tenuto: bool,
-    /// Beaming of the note before the cursor; `None` when there is no beamable note there.
+    /// Beaming of the note before the cursor or of all selected notes; `None` when there is no
+    /// beamable note there, or they differ.
     pub beam_mode: Option<BeamMode>,
+    /// Whether there is a beamable note there, or in the selection, and whether any has a beam.
+    pub can_beam: bool,
+    pub beamed: bool,
     pub key_fifths: i8,
     pub time_numerator: u8,
     pub time_denominator: u8,
@@ -118,6 +122,8 @@ pub enum EditorCommand {
     ClearSelection,
     /// A click on the page, in scene coordinates.
     PointAt { x: i32, y: i32, extend: bool },
+    /// A right click: selects the note or rest there, unless it is selected already.
+    HighlightAt { x: i32, y: i32 },
     /// A drag over the page from the first point to the second.
     SelectArea { x1: i32, y1: i32, x2: i32, y2: i32 },
     Copy,
@@ -179,6 +185,8 @@ pub enum EditorCommand {
     /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
     ToggleFlowMark { mark: FlowMark },
     SetBeamMode { mode: BeamMode },
+    /// Next mode for the note before the cursor. Takes the beams of selected notes away, or beams
+    /// them when none has one; see `selected_beams.rs`.
     CycleBeamMode,
     /// Chooses what a staff plays with. The program is ignored for drums.
     SetInstrument { staff_index: usize, program: u8, drums: bool },
@@ -382,6 +390,7 @@ impl EditorState {
             true => self.score.staves[i].voice,
             false => Voice::Top,
         };
+        let beams = self.beam_status();
         StatusSnapshot {
             staff_index: self.cursor.staff_index,
             staff_name: staff.name.clone(),
@@ -405,7 +414,9 @@ impl EditorState {
             staccato: self.entry.articulations.staccato,
             accent: self.entry.articulations.accent,
             tenuto: self.entry.articulations.tenuto,
-            beam_mode: self.beam_target().map(|i| staff.items[i].beam_mode()),
+            beam_mode: beams.mode,
+            can_beam: beams.can_beam,
+            beamed: beams.beamed,
             key_fifths: in_effect.key,
             time_numerator: in_effect.time.0,
             time_denominator: in_effect.time.1,
@@ -821,6 +832,7 @@ impl EditorState {
             | EditorCommand::ClearSelection
             | EditorCommand::DeleteChordNote
             | EditorCommand::PointAt { .. }
+            | EditorCommand::HighlightAt { .. }
             | EditorCommand::SelectArea { .. }
             | EditorCommand::Copy
             | EditorCommand::Cut
@@ -1008,7 +1020,7 @@ impl EditorState {
     }
 
     /// Staff and item of everything selected, or else of the note at the cursor.
-    fn chosen_items(&self) -> Vec<(usize, usize)> {
+    pub(crate) fn chosen_items(&self) -> Vec<(usize, usize)> {
         match self.selection.as_ref().filter(|s| !s.is_empty()) {
             Some(selection) => (0..self.score.staves.len())
                 .flat_map(|s| selection.on_staff(s).into_iter().flatten().map(move |i| (s, i)))

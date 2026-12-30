@@ -1,5 +1,6 @@
 pub mod audio;
 mod bar_rests;
+pub mod accidentals;
 pub mod beaming;
 pub mod document;
 pub mod dynamics;
@@ -29,6 +30,7 @@ pub mod playback;
 pub mod recovery;
 pub mod selected_notes;
 pub mod score_setup;
+pub mod selected_beams;
 pub mod selection;
 pub mod settings;
 pub mod signatures;
@@ -173,7 +175,8 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    if cmd.edits_music() || editor.changes_selected_notes(&cmd) {
+    let beams = matches!(cmd, EditorCommand::SetBeamMode { .. } | EditorCommand::CycleBeamMode);
+    if cmd.edits_music() || editor.changes_selected_notes(&cmd) && !beams {
         // What is playing no longer matches the page.
         state.audio.stop();
     }

@@ -203,6 +203,8 @@ function fallbackNoticeFrame(): EditorFrame {
       accent: false,
       tenuto: false,
       beam_mode: null,
+      can_beam: false,
+      beamed: false,
       key_fifths: 0,
       time_numerator: 4,
       time_denominator: 4,

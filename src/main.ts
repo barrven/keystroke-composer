@@ -215,9 +215,9 @@ function updateUI(frame: EditorFrame): void {
   elBar.textContent = String(s.bar_number);
   barBadge.title = `Bar ${s.bar_number} · Item ${s.item_index}/${s.item_count} (E for an ending, D for D.C., D.S. and coda)`;
   beamControl.title =
-    s.beam_mode === null ? "Move the cursor to an eighth note or shorter to set its beam" : "";
+    s.can_beam ? "" : "Move the cursor to an eighth note or shorter, or select some, to set the beam";
   for (const btn of beamButtons) {
-    btn.disabled = s.beam_mode === null;
+    btn.disabled = !s.can_beam;
     btn.setAttribute("aria-pressed", String(btn.dataset.beam === s.beam_mode));
   }
   voiceButtons.forEach((btn, i) => {
@@ -469,7 +469,8 @@ const transposeDialog = createTransposeDialog({
 
 const contextMenu = createContextMenu({
   canvas,
-  hasSelection: () => currentFrame?.status.has_selection ?? false,
+  status: () => currentFrame?.status ?? null,
+  highlight: (x, y) => pointer.highlight(x, y),
   run: (action) => void finishTyping().then(() => runAction(action, false)),
   editLyrics: (x, y) => pointer.editLyrics(x, y),
   focusScore: focusUnlessTyping,
@@ -516,7 +517,10 @@ function menuItemState(item: string): ItemState {
     case "Natural":
     case "DoubleSharp":
     case "DoubleFlat":
-      return { checked: status?.accidental === item };
+      // At a ghost note in a chord they are for the note to be added.
+      return {
+        checked: status?.accidental === item && (!status.has_selection || status.context === "GhostNote"),
+      };
     // With a selection these change its notes, not the next note.
     case "staccato":
     case "accent":
@@ -757,7 +761,7 @@ function runAction(action: KeyAction, repeat: boolean): void {
     }
     action = { kind: "editor", cmd: { action: "ClearSelection" } };
   }
-  if (repeat && ["Copy", "Cut", "Paste", "PressDynamic"].includes(action.cmd.action)) return;
+  if (repeat && ["Copy", "Cut", "Paste", "PressDynamic", "CycleBeamMode", "CycleDoubleAccidental"].includes(action.cmd.action)) return;
   // Held down, a toggle would flicker, and on a selection fill the undo history.
   if (repeat && action.cmd.action.startsWith("Toggle")) return;
   void applyCommand(action.cmd)

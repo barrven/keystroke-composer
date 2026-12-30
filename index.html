@@ -100,7 +100,7 @@
       <!-- Beaming of the note at the cursor -->
       <div id="beam-control" class="kc-group">
         <span class="kc-readout-label">Beam</span>
-        <div class="kc-segmented" role="group" aria-label="Beam of the note at the cursor">
+        <div class="kc-segmented" role="group" aria-label="Beam of the note at the cursor or the selected notes">
           <button class="kc-seg-item" type="button" data-beam="Auto" aria-pressed="false" title="Beam automatically: eighths across two beats, shorter notes by beat (B cycles)" disabled>Auto</button>
           <button class="kc-seg-item" type="button" data-beam="Join" aria-pressed="false" title="Join to the previous note (B cycles)" disabled>Join</button>
           <button class="kc-seg-item" type="button" data-beam="Break" aria-pressed="false" title="Start a new beam here (B cycles)" disabled>Break</button>
@@ -676,6 +676,20 @@
       </button>
       <button data-score="lyrics" class="kc-menu-item" type="button" role="menuitem" data-key="l">
         <span>Add or Edit Lyrics Here</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
+      <button data-score="beam" class="kc-menu-item" type="button" role="menuitem" data-key="b">
+        <span id="score-beam">Beam</span>
+        <span class="kc-menu-keys">B</span>
+      </button>
+      <button data-score="beamJoin" class="kc-menu-item" type="button" role="menuitem" data-key="j">
+        <span>Join Under One Beam</span>
+      </button>
+      <button data-score="beamBreak" class="kc-menu-item" type="button" role="menuitem" data-key="n">
+        <span>Start New Beam Here</span>
+      </button>
+      <button data-score="beamAuto" class="kc-menu-item" type="button" role="menuitem" data-key="a">
+        <span>Automatic Beams</span>
       </button>
     </div>
 

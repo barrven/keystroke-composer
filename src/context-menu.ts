@@ -1,10 +1,13 @@
 import type { KeyAction } from "./keymap";
+import type { StatusSnapshot } from "./types";
 
 /** The menu that a right click on the score opens, for what is selected or under the mouse. */
 
 interface ContextMenuHost {
   canvas: HTMLCanvasElement;
-  hasSelection(): boolean;
+  status(): StatusSnapshot | null;
+  /** Selects the note at this place in the window, unless it is selected already. */
+  highlight(clientX: number, clientY: number): Promise<void>;
   run(action: KeyAction): void;
   /** Starts typing the lyrics at this place in the window. */
   editLyrics(clientX: number, clientY: number): void;
@@ -22,6 +25,10 @@ const ACTIONS: Record<string, KeyAction> = {
   copy: { kind: "editor", cmd: { action: "Copy" } },
   paste: { kind: "editor", cmd: { action: "Paste" } },
   transpose: { kind: "transpose" },
+  beam: { kind: "editor", cmd: { action: "CycleBeamMode" } },
+  beamJoin: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Join" } },
+  beamBreak: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Break" } },
+  beamAuto: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Auto" } },
 };
 
 export function createContextMenu(host: ContextMenuHost): ContextMenu {
@@ -29,6 +36,8 @@ export function createContextMenu(host: ContextMenuHost): ContextMenu {
   const items = Array.from(menu.querySelectorAll<HTMLButtonElement>("[role=menuitem]"));
   /** Where the click was that opened the menu. */
   let place = { x: 0, y: 0 };
+  /** Whether that selected a note, which pasting must not replace. */
+  let highlighted = false;
   const enabled = () => items.filter((item) => !item.disabled);
 
   for (const item of items) {
@@ -36,16 +45,27 @@ export function createContextMenu(host: ContextMenuHost): ContextMenu {
     item.addEventListener("click", () => {
       menu.hidePopover();
       if (item.dataset.score === "lyrics") host.editLyrics(place.x, place.y);
-      else host.run(ACTIONS[item.dataset.score!]);
+      else {
+        if (item.dataset.score === "paste" && highlighted) {
+          host.run({ kind: "editor", cmd: { action: "ClearSelection" } });
+        }
+        host.run(ACTIONS[item.dataset.score!]);
+      }
     });
   }
 
-  function open(x: number, y: number): void {
+  async function open(x: number, y: number): Promise<void> {
     place = { x, y };
+    const before = host.status()?.has_selection ?? false;
+    await host.highlight(x, y);
+    const status = host.status();
+    highlighted = !before && !!status?.has_selection;
     for (const item of items) {
-      const needsSelection = !["paste", "lyrics"].includes(item.dataset.score!);
-      item.disabled = needsSelection && !host.hasSelection();
+      const does = item.dataset.score!;
+      if (does.startsWith("beam")) item.disabled = !status?.has_selection || !status.can_beam;
+      else item.disabled = !["paste", "lyrics"].includes(does) && !status?.has_selection;
     }
+    document.getElementById("score-beam")!.textContent = status?.beamed ? "Unbeam" : "Beam";
     menu.showPopover();
     menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
     menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
@@ -56,11 +76,11 @@ export function createContextMenu(host: ContextMenuHost): ContextMenu {
     e.preventDefault();
     const { clientX, clientY } = e;
     if ((e.buttons & 2) === 0) {
-      open(clientX, clientY);
+      void open(clientX, clientY);
       return;
     }
     // Outside Windows this comes before the button is released, which would close the menu.
-    const released = () => window.setTimeout(() => open(clientX, clientY));
+    const released = () => window.setTimeout(() => void open(clientX, clientY));
     window.addEventListener("pointerup", released, { once: true });
   });
 

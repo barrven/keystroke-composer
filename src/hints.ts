@@ -35,6 +35,7 @@ const STEP: Hint = ["Ctrl+↑ ↓", "Move by a step"];
 const HALF_STEP: Hint = ["Alt+↑ ↓", "Half step"];
 const DURATION: Hint = ["1 – 6", "Duration"];
 const ARTICULATION: Hint = ["' > _", "Articulation"];
+const ACCIDENTAL: Hint = ["7 – 0", "Accidental"];
 const SLUR: Hint = ["/", "Slur"];
 const STEM: Hint = ["S", "Stem"];
 const DYNAMICS: Hint = ["P F", "Dynamics"];
@@ -50,7 +51,7 @@ function entering(status: StatusSnapshot, altEnters: boolean, more: Hint[]): Hin
     ["Space", "Rest"],
     ["Tab", "Barline"],
     DURATION,
-    ["7 – 0", "Accidental"],
+    ACCIDENTAL,
     ...(status.grace ? [["G", "Back to normal notes"] as Hint] : []),
     ...more,
     [".", "Dot"],
@@ -60,13 +61,14 @@ function entering(status: StatusSnapshot, altEnters: boolean, more: Hint[]): Hin
 
 function forContext(context: InputContext, status: StatusSnapshot, altEnters: boolean): Hints {
   const deselect: Hint = ["Esc", "Deselect"];
+  const beam: Hint[] = status.can_beam ? [["B", status.beamed ? "Unbeam" : "Beam"]] : [];
   switch (context) {
     case "Entry":
       return entering(status, altEnters, [SIGNATURES, DYNAMICS]);
     case "AfterNote":
       return entering(status, altEnters, [
         ["Ctrl+Enter", "Add to chord"],
-        ...(status.beam_mode === null ? [] : [["B", "Beam"] as Hint]),
+        ...(status.can_beam ? [["B", "Beam"] as Hint] : []),
         STEM,
       ]);
     case "AfterBarline":
@@ -93,6 +95,8 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
           REMOVE,
           deselect,
           DURATION,
+          ACCIDENTAL,
+          ...beam,
           HALF_STEP,
           ARTICULATION,
           STEM,
@@ -108,6 +112,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
           ["Ctrl+↑ ↓", "Move this note"],
           ["Ctrl+Del", "Delete this note"],
           deselect,
+          ACCIDENTAL,
           HALF_STEP,
           ["Del", "Delete whole chord"],
         ],
@@ -119,7 +124,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
           ["Ctrl+Enter", "Add it to the chord"],
           ["↑ ↓", "Up or down in the chord"],
           deselect,
-          ["7 – 0", "Accidental"],
+          ACCIDENTAL,
           ["Enter", "Separate note after"],
           ["Ctrl+↑ ↓", "Move whole chord"],
           ["Del", "Delete whole chord"],
@@ -130,7 +135,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
     case "Selection":
       return {
         title: "Selection",
-        hints: [COPY, REMOVE, deselect, STEP, HALF_STEP, ["Ctrl+T", "Transpose"], DURATION, SLUR, ARTICULATION],
+        hints: [COPY, REMOVE, deselect, ...beam, STEP, DURATION, ACCIDENTAL, HALF_STEP, ["Ctrl+T", "Transpose"], SLUR, ARTICULATION],
       };
   }
 }
