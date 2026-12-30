@@ -471,7 +471,7 @@ function drawPrimitive(
 
 /**
  * Renders a fixed-size miniature engraved preview of the exact note that will be
- * inserted on Enter (duration, dots, triplet, accidental, articulations, tie/slur),
+ * inserted on Enter (duration, dots, tuplet, accidental, articulations, tie/slur),
  * using the currently active SMuFL font and theme palette.
  */
 export function renderNotePreview(
@@ -602,13 +602,13 @@ export function renderNotePreview(
     ctx.fillText(AUG_DOT, dotStartX + d * 5, cy - staffSpace * 0.15);
   }
 
-  // Triplet marker
-  if (status.triplet) {
+  // Tuplet number
+  if (status.tuplet) {
     ctx.fillStyle = ink;
     ctx.font = resolveFont("italic", 9.5, musicFont);
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText("3", noteheadX - 6, isWhole ? 11 : 12);
+    ctx.fillText(String(status.tuplet), noteheadX - 6, isWhole ? 11 : 12);
   }
 
   // Articulations below notehead

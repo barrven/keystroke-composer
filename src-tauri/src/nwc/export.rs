@@ -18,7 +18,8 @@ use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, MidiPatch,
     NoteEvent, Score, Staff, StaffItem, StaffJoin,
 };
-use crate::playback::{duration_ticks, length, DYNAMIC_VELOCITIES};
+use crate::playback::{length, DYNAMIC_VELOCITIES};
+use crate::tuplets;
 use crate::voices::{placements, shares_staff, Placement};
 
 use super::FLOW_STYLES;
@@ -90,6 +91,11 @@ pub fn export_nwctxt(score: &Score) -> NwcExport {
             "chords whose notes carry three or more different sets of marks, now fewer ({})",
             out.merged_marks
         ));
+    }
+    let tuplets = score.staves.iter().flat_map(|s| tuplets::groups(&s.items));
+    let others = tuplets.filter(|g| !g.tuplet.is_like_triplet()).count();
+    if others > 0 {
+        differences.push(format!("tuplets other than triplets, now plain notes ({others})"));
     }
     NwcExport { text: out.text, differences }
 }
@@ -552,38 +558,19 @@ fn contexts(staff: &Staff, placements: &[Placement]) -> Vec<Context> {
     out
 }
 
-/// Brackets close once their notes add up to three of the shortest one, as in MusicXML files.
+/// NoteWorthy only has triplets. Others are left out, unless they are as long as triplets.
 fn mark_triplets(items: &[StaffItem], out: &mut [Context]) {
-    let mut group: Option<(Vec<usize>, u64, u64)> = None; // items, total, shortest
-    for (i, item) in items.iter().enumerate() {
-        let duration = match item {
-            StaffItem::Rest(duration) | StaffItem::Space(duration) => *duration,
-            _ => match item.notes().first() {
-                Some(note) => note.duration,
-                None => continue,
-            },
-        };
-        if !duration.triplet {
-            // Grace notes can stand between the notes of a triplet
-            if !item.is_grace() {
-                group = None;
-            }
-            continue;
+    for group in tuplets::groups(items).iter().filter(|g| g.tuplet.is_like_triplet()) {
+        group.items.iter().for_each(|&i| out[i].triplet = Some("Triplet"));
+        out[group.items[0]].triplet = Some("Triplet=First");
+        if group.complete {
+            out[group.items[group.items.len() - 1]].triplet = Some("Triplet=End");
         }
-        if item.is_grace() {
-            out[i].triplet = Some("Triplet");
-            continue;
-        }
-        let length = duration_ticks(duration);
-        let (mut members, total, shortest) = group.take().unwrap_or((Vec::new(), 0, length));
-        members.push(i);
-        let (total, shortest) = (total + length, shortest.min(length));
-        out[i].triplet = Some(if members.len() == 1 { "Triplet=First" } else { "Triplet" });
-        if members.len() > 1 && total % (3 * shortest) == 0 {
-            out[i].triplet = Some("Triplet=End");
-        } else {
-            group = Some((members, total, shortest));
-        }
+    }
+    // Grace notes can stand between the notes of a triplet, but don't count.
+    for (item, context) in items.iter().zip(out).filter(|(item, _)| item.is_grace()) {
+        let tuplet = item.notes()[0].duration.tuplet;
+        context.triplet = tuplet.filter(|t| t.is_like_triplet()).map(|_| "Triplet");
     }
 }
 
@@ -824,6 +811,16 @@ mod tests {
             let opening = StaffItem::tempo(score.tempo_map.base_bpm);
             score.staves[0].items.insert(0, opening);
             for staff in &mut score.staves {
+                // It only has triplets.
+                for item in &mut staff.items {
+                    let only_triplets = |d: &mut Duration| {
+                        d.tuplet = d.tuplet.filter(|t| t.is_like_triplet()).map(|_| tuplets::Tuplet::TRIPLET);
+                    };
+                    match item {
+                        StaffItem::Rest(d) | StaffItem::Space(d) => only_triplets(d),
+                        item => crate::selected_notes::notes_mut(item).iter_mut().for_each(|n| only_triplets(&mut n.duration)),
+                    }
+                }
                 // NoteWorthy reads a staff as treble until its first clef, as the app does, but the
                 // importer writes that clef down.
                 staff.items.insert(0, StaffItem::Clef(ClefType::Treble));
@@ -962,7 +959,7 @@ mod tests {
     fn beams_and_triplets_are_written_down() {
         let triplet = |i: &StaffItem| {
             let mut note = i.notes()[0].clone();
-            note.duration.triplet = true;
+            note.duration.tuplet = Some(tuplets::Tuplet::TRIPLET);
             StaffItem::Note(note)
         };
         let mut items = eighths(2);

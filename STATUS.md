@@ -46,6 +46,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
   - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in the title bar and **View > Theme**
   - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering and changing notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
+  - Tuplets of 2 to 9 parts (`tuplets.rs`) on the selection or the next notes: `T`, `Ctrl+4`–`9`, the right-click and Insert menus; drawn, beamed, played, printed and saved
   - Free text above or below a staff (`texts.rs`, typed in the field of `src/names.ts`): `X` / `Shift+X`, the menus, or double-clicking a text
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -55,7 +56,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - [ ] **Tempo in other beat units** — tempo is always counted in quarter notes, also in 6/8
   - [ ] **SoundFont picker** — choose an `.sf2` with `tauri-plugin-dialog`, as Open and Save do
   - [ ] **NoteWorthy export can swap voices** — rarely, two voices of one staff come back in the other order (seed 4627 of `random_scores_come_back_the_same`, beyond those it runs)
-  - [ ] **More MusicXML notation** — slashes on grace notes and tuplets other than triplets are dropped on import
+  - [ ] **More MusicXML notation** — slashes on grace notes and tuplets of 11, 13 and the like are dropped on import
 
 ## Decisions
 
@@ -141,6 +142,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-30 | **A text belongs to the note after it and takes no place, like a dynamic** | Long texts don't push the notes apart; those that would overlap go on lines of their own, and `texts::room` makes the staves leave space. Imported texts keep the side they were on; before, all were drawn below. |
 | 2026-12-30 | **Marks above a staff are stacked in a fixed order, each clear of the ink before it** | Notes, slurs, triplet numbers, ending brackets, fermatas, D.C. and the like, tempo marks, texts. Each is only as high as what is under it needs (`ink_top`, `ink_bottom`). `StaffRows` leaves the room, estimated from the whole score. |
 | 2026-12-30 | **Moving selected notes, or changing their accidentals, sounds the first note or chord only** (`repitched_item`) | A whole passage at once would be a cluster. With one note of a chord picked, the whole chord sounds, as when adding to it. |
+| 2026-12-30 | **Tuplets are on `Ctrl` with the number, from 4 up; `T` stays the triplet** | At the user's request. Plain numbers change durations and accidentals, and `Ctrl+1`–`3` the voice. Notes that don't add up to the parts are refused with a message, also for triplets. |
+| 2026-12-30 | **Each note has its own `Duration::tuplet`; which ones belong together is worked out** (`tuplets::groups`) | Nothing can get out of step when notes are added or removed. A tuplet ends once its notes add up to all parts, so an 8th and a 16th count as a full triplet before another 16th and 8th. |
 
 ## Learnings / Gotchas
 
@@ -150,7 +153,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **`score.staves` has an entry per voice, not per staff.** Use `voices::groups` for staves as drawn, and send marks meant for the whole staff to the first voice, or `voices::sync` takes them out again.
 - **`cursor.item_index` is the item after the cursor:** use `current_item` for the one before it (just entered), `next_note` for the one after it. Only with `EditorState::on_sign` is the cursor on the item. Tests that set `item_index` on a sign must set `on_sign`, too.
 - **Dynamics, texts, hairpin marks and fermatas are items that take no space.** Use `hairpins::item_before` and `skip_marks` when stepping over items, or the cursor seems stuck.
-- **Overlaps are tested on random scores** (`layout::overlaps`), on screen and in print. A new kind of mark goes in its dice and in `ink`. Not covered: a triplet number can still meet a note of another voice on the same staff.
+- **Overlaps are tested on random scores** (`layout::overlaps`), on screen and in print. A new kind of mark goes in its dice and in `ink`. Not covered: a tuplet number can still meet a note of another voice on the same staff.
 - **Looking at printed pages without the desktop app:** the ignored `write_print_job` test in `pagination.rs` writes what `print_layout` (`job`) and `get_parts` (`parts`) return. Load the built frontend in Chromium with `__TAURI_INTERNALS__.invoke` answering with it, press `Ctrl+P`, and use `page.pdf()`.
 - **A color theme is in two places:** `[data-theme]` in `src/design-system.css` and `PALETTES` in `src/canvas.ts`. Keep the paper, ink and accent the same in both.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.

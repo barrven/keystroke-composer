@@ -467,7 +467,10 @@ pub(crate) fn note_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option
             );
             (of_note && inside(*x, *x)).then_some(y + STEP_Y)
         }
-        // Triplet numbers
+        // Tuplet brackets and numbers
+        DrawPrimitive::Line { x1: a, x2: b, y1, y2, color, .. } if color == "muted" => {
+            inside(*a, *b).then_some(y1.max(*y2))
+        }
         DrawPrimitive::Text { x, y, font, align, .. } if font == "italic" && align == "center" => {
             (x + 5.0 >= x1 && x - 5.0 <= x2).then_some(*y)
         }

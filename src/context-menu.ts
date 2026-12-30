@@ -1,4 +1,4 @@
-import type { KeyAction } from "./keymap";
+import { tuplet, type KeyAction } from "./keymap";
 import type { StatusSnapshot } from "./types";
 
 /** The menu that a right click on the score opens, for what is selected or under the mouse. */
@@ -30,6 +30,7 @@ const ACTIONS: Record<string, KeyAction> = {
   beam: { kind: "editor", cmd: { action: "CycleBeamMode" } },
   beamJoin: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Join" } },
   beamBreak: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Break" } },
+  ...Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9].map((notes) => [`tuplet${notes}`, tuplet(notes)])),
   beamAuto: { kind: "editor", cmd: { action: "SetBeamMode", mode: "Auto" } },
 };
 
@@ -105,10 +106,23 @@ export function createContextMenu(host: ContextMenuHost): ContextMenu {
     }
     const choices = enabled();
     const at = choices.indexOf(document.activeElement as HTMLButtonElement);
+    // The tuplets stand in a row, which the arrows up and down pass in one step.
+    const inRow = (item?: Element) => !!item?.closest(".kc-tuplet-row");
+    if (["ArrowLeft", "ArrowRight"].includes(e.key) && inRow(choices[at])) {
+      e.preventDefault();
+      const row = choices.filter(inRow);
+      const to = row.indexOf(choices[at]) + (e.key === "ArrowRight" ? 1 : -1);
+      row[(to + row.length) % row.length].focus();
+      return;
+    }
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (step !== 0) {
       e.preventDefault();
-      choices[(at + step + choices.length) % choices.length].focus();
+      let to = at;
+      do to = (to + step + choices.length) % choices.length;
+      while (inRow(choices[at]) && inRow(choices[to]));
+      const first = inRow(choices[to]) ? choices.findIndex(inRow) : to;
+      choices[first].focus();
       return;
     }
     const picked = choices.find((item) => item.dataset.key === e.key.toLowerCase());

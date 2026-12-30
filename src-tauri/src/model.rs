@@ -4,6 +4,7 @@ use crate::endings::EndingPasses;
 use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
 use crate::texts::StaffText;
+use crate::tuplets::Tuplet;
 
 /// Canonical score document (stream-based NoteWorthy-style AST).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -401,14 +402,39 @@ impl DurationBase {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedDuration", into = "SavedDuration")]
 pub struct Duration {
     pub base: DurationBase,
     pub dots: u8,       // 0, 1 (dotted), 2 (double-dotted)
-    pub triplet: bool,  // 3 in the space of 2
+    pub tuplet: Option<Tuplet>,
     /// The time signature of the bar that a whole rest stands for. Kept up to date by
     /// `bar_rests.rs`; `None` where the written length is right.
-    #[serde(skip)]
     pub fills_bar: Option<(u8, u8)>,
+}
+
+/// Triplets are saved as they were before there were other tuplets.
+#[derive(Serialize, Deserialize)]
+struct SavedDuration {
+    base: DurationBase,
+    dots: u8,
+    triplet: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tuplet: Option<Tuplet>,
+}
+
+impl From<SavedDuration> for Duration {
+    fn from(SavedDuration { base, dots, triplet, tuplet }: SavedDuration) -> Self {
+        let other = tuplet.and_then(|t| Tuplet::new(t.actual.into(), t.normal.into()));
+        let tuplet = if triplet { Some(Tuplet::TRIPLET) } else { other };
+        Self { base, dots, tuplet, fills_bar: None }
+    }
+}
+
+impl From<Duration> for SavedDuration {
+    fn from(Duration { base, dots, tuplet, .. }: Duration) -> Self {
+        let triplet = tuplet == Some(Tuplet::TRIPLET);
+        Self { base, dots, triplet, tuplet: tuplet.filter(|_| !triplet) }
+    }
 }
 
 impl Default for Duration {
@@ -416,7 +442,7 @@ impl Default for Duration {
         Self {
             base: DurationBase::Quarter,
             dots: 0,
-            triplet: false,
+            tuplet: None,
             fills_bar: None,
         }
     }
@@ -440,10 +466,35 @@ impl Duration {
             _ => 1.75,
         };
         units *= dot_factor;
-        if self.triplet {
-            units *= 2.0 / 3.0;
+        if let Some(Tuplet { actual, normal }) = self.tuplet {
+            units *= f32::from(normal) / f32::from(actual);
         }
         units
+    }
+
+    /// Length in ticks, given those of a quarter note.
+    pub fn ticks(self, quarter: u32) -> u32 {
+        if let Some(bar) = self.bar_length(4 * quarter) {
+            return bar;
+        }
+        let base = match self.base {
+            DurationBase::Whole => quarter * 4,
+            DurationBase::Half => quarter * 2,
+            DurationBase::Quarter => quarter,
+            DurationBase::Eighth => quarter / 2,
+            DurationBase::Sixteenth => quarter / 4,
+            DurationBase::ThirtySecond => quarter / 8,
+            DurationBase::SixtyFourth => quarter / 16,
+        };
+        let dotted = match self.dots {
+            0 => base,
+            1 => base * 3 / 2,
+            _ => base * 7 / 4,
+        };
+        match self.tuplet {
+            Some(Tuplet { actual, normal }) => dotted * u32::from(normal) / u32::from(actual),
+            None => dotted,
+        }
     }
 }
 
@@ -693,7 +744,7 @@ mod tests {
         assert!((dq.quarter_units() - 1.5).abs() < 1e-6);
 
         let tq = Duration {
-            triplet: true,
+            tuplet: Some(Tuplet::TRIPLET),
             ..Default::default()
         };
         assert!((tq.quarter_units() - (2.0 / 3.0)).abs() < 1e-6);

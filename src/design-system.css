@@ -1198,6 +1198,18 @@ button.kc-readout:focus-visible {
   font-size: 11px;
   color: var(--kc-text-muted);
 }
+/* The numbers of the tuplets in the right-click menu */
+#score-tuplet-label {
+  padding-left: 10px;
+}
+.kc-tuplet-row {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+}
+.kc-tuplet-row .kc-menu-item {
+  padding: 0;
+  justify-content: center;
+}
 /* Room for the check marks */
 .kc-menu-checks .kc-menu-item {
   position: relative;

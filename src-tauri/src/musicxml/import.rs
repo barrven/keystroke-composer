@@ -22,6 +22,7 @@ use crate::model::{
 };
 use crate::signatures::last_time;
 use crate::staff_groups;
+use crate::tuplets::Tuplet;
 use crate::voices::{self, advance, barline_kinds, shared_signs, BarPlace};
 
 /// Internal time unit. Divides evenly by every `Duration` and by common tuplets.
@@ -1178,20 +1179,21 @@ impl<'a, 'l> PartReader<'a, 'l> {
             let part = |name| child(m, name).and_then(number).unwrap_or(1.0) as i64;
             (part("actual-notes"), part("normal-notes"))
         });
-        let triplet = match ratio {
-            None => false,
-            Some((actual, normal)) if actual == normal => false,
-            Some((actual, normal)) if actual.saturating_mul(2) == normal.saturating_mul(3) => true,
-            Some(_) => {
-                self.lost.add("tuplets other than triplets (now plain notes)");
-                false
+        let tuplet = match ratio {
+            Some((actual, normal)) if actual != normal => {
+                let known = known_tuplet(actual, normal);
+                if known.is_none() {
+                    self.lost.add("unusual tuplets (now plain notes)");
+                }
+                known
             }
+            _ => None,
         };
         if let (Some(base), true, false) = (base, dots <= 2, whole_bar) {
             return vec![Duration {
                 base,
                 dots: dots as u8,
-                triplet,
+                tuplet,
                 fills_bar: None,
             }];
         }
@@ -1209,7 +1211,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             return vec![Duration {
                 base: DurationBase::SixtyFourth,
                 dots: 0,
-                triplet: false,
+                tuplet: None,
                 fills_bar: None,
             }];
         }
@@ -1626,6 +1628,23 @@ impl Slurs {
     }
 }
 
+/// The tuplet with this ratio, if necessary with fewer parts, as in 12 in the time of 8.
+fn known_tuplet(mut actual: i64, mut normal: i64) -> Option<Tuplet> {
+    loop {
+        let known = Tuplet::new(u32::try_from(actual).ok()?, u32::try_from(normal).ok()?);
+        if known.is_some() {
+            return known;
+        }
+        if actual.saturating_mul(2) == normal.saturating_mul(3) {
+            return Some(Tuplet::TRIPLET);
+        }
+        if actual < 2 || actual % 2 != 0 || normal % 2 != 0 {
+            return None;
+        }
+        (actual, normal) = (actual / 2, normal / 2);
+    }
+}
+
 fn is_bar_rest(note: Node) -> bool {
     child(note, "rest").is_some_and(|r| r.attribute("measure") == Some("yes"))
 }
@@ -1637,16 +1656,16 @@ fn length_of(duration: Duration) -> i64 {
 /// Splits a length into written durations: a single one if any fits exactly, otherwise a run of
 /// undotted ones, longest first. Anything too short to write is dropped.
 fn decompose(ticks: i64) -> Vec<Duration> {
-    let duration = |base, dots, triplet| Duration {
+    let duration = |base, dots, tuplet| Duration {
         base,
         dots,
-        triplet,
+        tuplet,
         fills_bar: None,
     };
     // Dotted triplets are left out: a dotted triplet quarter is just a quarter.
-    let single = [(0, false), (1, false), (2, false), (0, true)]
+    let single = [(0, None), (1, None), (2, None), (0, Some(Tuplet::TRIPLET))]
         .into_iter()
-        .flat_map(|(dots, triplet)| DURATION_BASES.map(|base| duration(base, dots, triplet)))
+        .flat_map(|(dots, tuplet)| DURATION_BASES.map(|base| duration(base, dots, tuplet)))
         .find(|d| (length_of(*d) - ticks).abs() < 2);
     if let Some(single) = single {
         return vec![single];
@@ -1655,7 +1674,7 @@ fn decompose(ticks: i64) -> Vec<Duration> {
     let mut pieces = Vec::new();
     while rest >= MIN_GAP {
         let fitting = DURATION_BASES
-            .map(|base| duration(base, 0, false))
+            .map(|base| duration(base, 0, None))
             .into_iter()
             .find(|d| length_of(*d) <= rest + 1);
         let Some(piece) = fitting else { break };

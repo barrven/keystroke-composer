@@ -199,7 +199,7 @@ function fallbackNoticeFrame(): EditorFrame {
       duration_base: "Quarter",
       duration_label: "Quarter",
       dots: 0,
-      triplet: false,
+      tuplet: null,
       grace: false,
       accidental: null,
       accidental_label: "",

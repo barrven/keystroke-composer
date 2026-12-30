@@ -36,6 +36,7 @@ const HALF_STEP: Hint = ["Alt+↑ ↓", "Half step"];
 const DURATION: Hint = ["1 – 6", "Duration"];
 const ARTICULATION: Hint = ["' > _", "Articulation"];
 const ACCIDENTAL: Hint = ["7 – 0", "Accidental"];
+const TUPLET: Hint = ["Ctrl+4 – 9", "Tuplet"];
 const SLUR: Hint = ["/", "Slur"];
 const STEM: Hint = ["S", "Stem"];
 const DYNAMICS: Hint = ["P F", "Dynamics"];
@@ -137,7 +138,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
     case "Selection":
       return {
         title: "Selection",
-        hints: [COPY, REMOVE, deselect, ...beam, STEP, DURATION, ACCIDENTAL, HALF_STEP, ["Ctrl+T", "Transpose"], SLUR, ARTICULATION],
+        hints: [COPY, REMOVE, deselect, ...beam, STEP, DURATION, TUPLET, ACCIDENTAL, HALF_STEP, ["Ctrl+T", "Transpose"], SLUR, ARTICULATION],
       };
   }
 }

@@ -9,15 +9,15 @@ use crate::fermatas::{fermata_on, hold, Hold};
 use crate::hairpins::{close_last, hairpins, is_level, Loudness};
 use crate::mixer::{channel_setups, ChannelSetup};
 use crate::model::{
-    active_clef_at, key_signature_accidentals, midi_for_step, ClefType, Duration, DurationBase,
+    active_clef_at, key_signature_accidentals, midi_for_step, ClefType, Duration,
     DynamicMarking, NoteEvent, Score, Staff, StaffItem,
 };
 use crate::selection::fill_up;
 use crate::soundfont::Sound;
 use crate::voices::{group, groups};
 
-/// Ticks per quarter note. Divisible enough that every dotted/triplet 64th is a whole tick count.
-pub const TICKS_PER_QUARTER: u64 = 960;
+/// Ticks per quarter note. Divisible enough that dotted and tuplet 64ths are whole tick counts.
+pub const TICKS_PER_QUARTER: u64 = 20160;
 /// Velocity before any dynamic marking is reached (mezzo-forte).
 const DEFAULT_VELOCITY: u8 = 79;
 const ACCENT_BOOST: u8 = 20;
@@ -112,28 +112,7 @@ impl Audition {
 }
 
 pub fn duration_ticks(d: Duration) -> u64 {
-    if let Some(bar) = d.bar_length(4 * TICKS_PER_QUARTER as u32) {
-        return u64::from(bar);
-    }
-    let base = match d.base {
-        DurationBase::Whole => TICKS_PER_QUARTER * 4,
-        DurationBase::Half => TICKS_PER_QUARTER * 2,
-        DurationBase::Quarter => TICKS_PER_QUARTER,
-        DurationBase::Eighth => TICKS_PER_QUARTER / 2,
-        DurationBase::Sixteenth => TICKS_PER_QUARTER / 4,
-        DurationBase::ThirtySecond => TICKS_PER_QUARTER / 8,
-        DurationBase::SixtyFourth => TICKS_PER_QUARTER / 16,
-    };
-    let dotted = match d.dots {
-        0 => base,
-        1 => base * 3 / 2,
-        _ => base * 7 / 4,
-    };
-    if d.triplet {
-        dotted * 2 / 3
-    } else {
-        dotted
-    }
+    d.ticks(TICKS_PER_QUARTER as u32).into()
 }
 
 /// Time an item takes: none for grace notes and everything that isn't a note or rest.
@@ -643,6 +622,7 @@ pub fn audition_instrument(score: &Score, staff_index: usize) -> Option<Audition
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::DurationBase;
     use crate::model::{BarlineType, Accidental, Articulations, TempoChange};
 
     fn note(pos: i32) -> NoteEvent {
@@ -944,11 +924,14 @@ mod tests {
 
     #[test]
     fn dotted_and_triplet_durations_are_exact() {
-        let d = |base, dots, triplet| duration_ticks(Duration { base, dots, triplet, fills_bar: None });
-        assert_eq!(d(DurationBase::Quarter, 1, false), 1440);
-        assert_eq!(d(DurationBase::Eighth, 0, true) * 3, 960);
-        assert_eq!(d(DurationBase::ThirtySecond, 2, false), 210);
-        assert_eq!(d(DurationBase::ThirtySecond, 2, true), 140);
+        let d = |base, dots, triplet: bool| {
+            let tuplet = triplet.then_some(crate::tuplets::Tuplet::TRIPLET);
+            duration_ticks(Duration { base, dots, tuplet, fills_bar: None })
+        };
+        assert_eq!(d(DurationBase::Quarter, 1, false), TICKS_PER_QUARTER * 3 / 2);
+        assert_eq!(d(DurationBase::Eighth, 0, true) * 3, TICKS_PER_QUARTER);
+        assert_eq!(d(DurationBase::ThirtySecond, 2, false), TICKS_PER_QUARTER * 7 / 32);
+        assert_eq!(d(DurationBase::ThirtySecond, 2, true), TICKS_PER_QUARTER * 7 / 48);
     }
 
     #[test]

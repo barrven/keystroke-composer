@@ -23,6 +23,7 @@ use crate::selection::{music_start, opening_end, staff_above, staff_below, Clip,
 use crate::settings::NewScore;
 use crate::signatures::{self, SignatureChange};
 use crate::texts;
+use crate::tuplets::Tuplet;
 use crate::voices;
 
 const MAX_UNDO_DEPTH: usize = 200;
@@ -66,7 +67,8 @@ pub struct StatusSnapshot {
     pub duration_base: DurationBase,
     pub duration_label: String,
     pub dots: u8,
-    pub triplet: bool,
+    /// Number of parts of the tuplet that the next notes belong to.
+    pub tuplet: Option<u8>,
     pub grace: bool,
     pub accidental: Option<Accidental>,
     pub accidental_label: String,
@@ -152,7 +154,8 @@ pub enum EditorCommand {
     ToggleGrace,
     ToggleDot,
     ToggleDoubleDot,
-    ToggleTriplet,
+    /// Tuplets of 2 to 9 parts, usually as many as the notes: 3 is a triplet.
+    ToggleTuplet { notes: u8 },
     ToggleAccidental { accidental: Accidental },
     CycleDoubleAccidental,
     ToggleTie,
@@ -419,7 +422,7 @@ impl EditorState {
             duration_base: self.entry.duration.base,
             duration_label: self.entry.duration.base.label().to_string(),
             dots: self.entry.duration.dots,
-            triplet: self.entry.duration.triplet,
+            tuplet: self.entry.duration.tuplet.map(|t| t.actual),
             grace: self.entry.grace,
             accidental: self.entry.accidental,
             accidental_label,
@@ -667,8 +670,11 @@ impl EditorState {
             EditorCommand::ToggleDoubleDot => {
                 self.entry.duration.dots = if self.entry.duration.dots == 2 { 0 } else { 2 };
             }
-            EditorCommand::ToggleTriplet => {
-                self.entry.duration.triplet = !self.entry.duration.triplet;
+            EditorCommand::ToggleTuplet { notes } => {
+                let tuplet = &mut self.entry.duration.tuplet;
+                let on = tuplet.map(|t| t.actual) != Some(notes);
+                let time = signatures::in_effect(&self.score, &self.cursor).time;
+                *tuplet = Tuplet::usual(notes, time).filter(|_| on);
             }
             EditorCommand::ToggleAccidental { accidental } => {
                 self.entry.accidental = if self.entry.accidental == Some(accidental) {

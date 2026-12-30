@@ -4,7 +4,7 @@
 //! active time signature, or across two beats for plain eighths, unless a note carries a manual
 //! `BeamMode`. Geometry then fits one straight beam per group. Both are pure functions, so `layout.rs` only draws the result.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use crate::layout::{STAFF_LINE_SPACING, STEP_Y};
@@ -12,12 +12,13 @@ use crate::model::{
     BeamMode, Duration, DurationBase, MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode,
     Voice,
 };
+use crate::tuplets;
 use crate::voices::{placements, Placement};
 
-/// Ticks per quarter note. The smallest value that keeps every supported duration
-/// (down to a double-dotted triplet 64th) a whole number.
-const TICKS_PER_QUARTER: u32 = 192;
-const TICKS_PER_WHOLE: u32 = TICKS_PER_QUARTER * 4;
+/// Ticks per quarter note. The smallest value that keeps every supported duration, down to a
+/// double-dotted 64th in any `Tuplet`, a whole number.
+const TICKS_PER_QUARTER: u32 = 80640;
+pub(crate) const TICKS_PER_WHOLE: u32 = TICKS_PER_QUARTER * 4;
 
 pub const BEAM_THICKNESS: f32 = STAFF_LINE_SPACING * 0.5;
 /// Distance between the outer edges of neighbouring beams in a stack.
@@ -32,32 +33,7 @@ pub const GRACE_SCALE: f32 = 0.6;
 const REST_HALF_HEIGHT: f32 = STAFF_LINE_SPACING * 1.75;
 
 fn duration_ticks(dur: Duration) -> u32 {
-    if let Some(bar) = dur.bar_length(TICKS_PER_WHOLE) {
-        return bar;
-    }
-    let base = base_ticks(dur.base);
-    let dotted = match dur.dots {
-        0 => base,
-        1 => base * 3 / 2,
-        _ => base * 7 / 4,
-    };
-    if dur.triplet {
-        dotted * 2 / 3
-    } else {
-        dotted
-    }
-}
-
-fn base_ticks(base: DurationBase) -> u32 {
-    match base {
-        DurationBase::Whole => TICKS_PER_WHOLE,
-        DurationBase::Half => TICKS_PER_WHOLE / 2,
-        DurationBase::Quarter => TICKS_PER_QUARTER,
-        DurationBase::Eighth => TICKS_PER_QUARTER / 2,
-        DurationBase::Sixteenth => TICKS_PER_QUARTER / 4,
-        DurationBase::ThirtySecond => TICKS_PER_QUARTER / 8,
-        DurationBase::SixtyFourth => TICKS_PER_QUARTER / 16,
-    }
+    dur.ticks(TICKS_PER_QUARTER)
 }
 
 /// Musical length of an item; 0 for everything but rests, notes and chords, and for grace notes.
@@ -207,10 +183,10 @@ fn positions(staff: &Staff) -> Vec<Position> {
     out
 }
 
-/// Whether a beamable item is an eighth without dots or triplet.
+/// Whether a beamable item is an eighth without dots or tuplet.
 fn is_plain_eighth(item: &StaffItem) -> bool {
     item.notes().first().is_some_and(|n| {
-        n.duration.base == DurationBase::Eighth && n.duration.dots == 0 && !n.duration.triplet
+        n.duration.base == DurationBase::Eighth && n.duration.dots == 0 && n.duration.tuplet.is_none()
     })
 }
 
@@ -219,6 +195,8 @@ fn is_plain_eighth(item: &StaffItem) -> bool {
 enum AutoGroup {
     Beat(u32),
     EighthStretch(u32),
+    /// The tuplet that starts at this item, when it is longer than what is left of the beat.
+    Tuplet(usize),
 }
 
 /// Groups of two or more notes that share a beam, in staff order.
@@ -236,6 +214,14 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
         .filter(|(item, _)| item.is_beamable() && !item.is_grace() && !is_plain_eighth(item))
         .map(|(_, at)| (at.bar, at.eighth_stretch))
         .collect();
+
+    let mut in_long_tuplet: HashMap<usize, usize> = HashMap::new();
+    for tuplet in tuplets::groups(&staff.items) {
+        let (first, last) = (tuplet.items[0], tuplet.items[tuplet.items.len() - 1]);
+        if positions[first].beat != positions[last].beat {
+            in_long_tuplet.extend(tuplet.items.iter().map(|&i| (i, first)));
+        }
+    }
 
     // Group of the previous note, while automatic beaming may still continue from it.
     let mut auto_group: Option<AutoGroup> = None;
@@ -273,7 +259,9 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
                     auto_group = None;
                     joinable = false;
                 } else {
-                    let group = if mixed.contains(&(at.bar, at.eighth_stretch)) {
+                    let group = if let Some(&first) = in_long_tuplet.get(&item_index) {
+                        AutoGroup::Tuplet(first)
+                    } else if mixed.contains(&(at.bar, at.eighth_stretch)) {
                         AutoGroup::Beat(at.beat)
                     } else {
                         AutoGroup::EighthStretch(at.eighth_stretch)
@@ -330,9 +318,10 @@ pub struct BeamSegment {
     pub scale: f32,
 }
 
-/// Triplet numeral centered over a beam.
+/// Number of a tuplet, centered over a beam.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TripletLabel {
+pub struct TupletLabel {
+    pub number: u8,
     pub x: f32,
     pub y: f32,
     pub up: bool,
@@ -399,6 +388,16 @@ pub(crate) fn stem_directions(staff: &Staff, placements: &[Placement]) -> Vec<Op
     staff.items.iter().enumerate().map(own).collect()
 }
 
+/// Which sides of the staff have tuplets with a bracket: `true` for below.
+pub(crate) fn tuplet_brackets(staff: &Staff, placements: &[Placement]) -> BTreeSet<bool> {
+    if tuplets::groups(&staff.items).is_empty() {
+        return BTreeSet::new();
+    }
+    let xs = vec![0.0; staff.items.len()];
+    let brackets = layout_beams(staff, 0..staff.items.len(), &xs, placements, 0.0).brackets;
+    brackets.iter().map(|(_, items)| tuplets::bracket_below(&placements[items[0]])).collect()
+}
+
 /// Turns the stems of notes around, or lets them follow the pitch again when they already are.
 /// Beamed notes share a direction. Returns what to tell the user, if anything.
 pub fn toggle_stems(score: &mut Score, targets: &[(usize, usize)]) -> Option<String> {
@@ -441,7 +440,9 @@ pub struct StaffBeams {
     /// Stems of beamed notes, by item index. Notes missing here keep their own stem and flag.
     pub stems: HashMap<usize, BeamedStem>,
     pub segments: Vec<BeamSegment>,
-    pub triplets: Vec<TripletLabel>,
+    pub tuplets: Vec<TupletLabel>,
+    /// Tuplets that are not under one beam and need a bracket, by item index.
+    pub(crate) brackets: Vec<(u8, Vec<usize>)>,
 }
 
 /// Lays out the beams that start within `items` on one staff. `notehead_xs` holds the notehead
@@ -454,11 +455,22 @@ pub fn layout_beams(
     center_y: f32,
 ) -> StaffBeams {
     let mut out = StaffBeams::default();
-    for group in beam_groups(staff) {
+    let groups = beam_groups(staff);
+    let tuplets = tuplets::groups(&staff.items).into_iter();
+    // Under one beam from the first to the last note
+    let (beamed, others): (Vec<_>, Vec<_>) = tuplets.partition(|t| {
+        let ends = [t.items[0], t.items[t.items.len() - 1]];
+        t.items.len() > 1
+            && groups.iter().any(|g| ends.iter().all(|i| g.iter().any(|m| m.item_index == *i)))
+    });
+    let number = |t: tuplets::Group| (t.tuplet.actual, t.items);
+    out.brackets = others.into_iter().filter(|t| items.contains(&t.items[0])).map(number).collect();
+    let beamed: Vec<_> = beamed.into_iter().map(number).collect();
+    for group in groups {
         if !items.contains(&group[0].item_index) {
             continue;
         }
-        layout_group(&mut out, staff, &group, notehead_xs, placements, center_y);
+        layout_group(&mut out, staff, &group, &beamed, notehead_xs, placements, center_y);
     }
     out
 }
@@ -473,6 +485,7 @@ fn layout_group(
     out: &mut StaffBeams,
     staff: &Staff,
     group: &[Member],
+    tuplets: &[(u8, Vec<usize>)],
     notehead_xs: &[f32],
     placements: &[Placement],
     center_y: f32,
@@ -581,29 +594,9 @@ fn layout_group(
         }
     }
 
-    // One numeral per complete triplet: its length is a plain, non-triplet duration again.
-    let plain = base_ticks(DurationBase::SixtyFourth);
-    let mut start: Option<usize> = None;
-    let mut total = 0;
-    for (i, m) in group.iter().enumerate() {
-        if !item(m).notes()[0].duration.triplet {
-            continue;
-        }
-        let from = *start.get_or_insert(i);
-        total += item_ticks(item(m));
-        let run_ends = group
-            .get(i + 1)
-            .map_or(true, |next| !item(next).notes()[0].duration.triplet);
-        if run_ends || total % plain == 0 {
-            let x = (x_of(&group[from]) + x_of(m)) * 0.5;
-            out.triplets.push(TripletLabel {
-                x,
-                y: beam_y(x),
-                up,
-            });
-            start = None;
-            total = 0;
-        }
+    for (number, items) in tuplets.iter().filter(|t| group.iter().any(|m| m.item_index == t.1[0])) {
+        let x = (notehead_xs[items[0]] + notehead_xs[items[items.len() - 1]]) * 0.5;
+        out.tuplets.push(TupletLabel { number: *number, x, y: beam_y(x), up });
     }
 }
 
@@ -615,7 +608,7 @@ fn stub_points_right(member: &Member, index: usize, group_len: usize, level: u8)
     if index == group_len - 1 {
         return false;
     }
-    let level_ticks = base_ticks(DurationBase::Eighth) >> level;
+    let level_ticks = (TICKS_PER_QUARTER / 2) >> level;
     member.tick % (level_ticks * 2) == 0
 }
 
@@ -685,7 +678,7 @@ mod tests {
     }
 
     fn triplet(item: StaffItem) -> StaffItem {
-        with_duration(item, |d| d.triplet = true)
+        with_duration(item, |d| d.tuplet = Some(tuplets::Tuplet::TRIPLET))
     }
 
     fn bar() -> StaffItem {
@@ -784,11 +777,11 @@ mod tests {
             groups(4, 4, vec![triplet(eighth()); 6]),
             vec![vec![0, 1, 2], vec![3, 4, 5]]
         );
-        assert_eq!(layout(vec![triplet(eighth()); 6]).triplets.len(), 2);
+        assert_eq!(layout(vec![triplet(eighth()); 6]).tuplets.len(), 2);
         // Joined into one beam, each triplet still keeps its own numeral.
         let mut joined = vec![triplet(eighth()); 6];
         joined[3].set_beam_mode(BeamMode::Join);
-        assert_eq!(layout(joined).triplets.len(), 2);
+        assert_eq!(layout(joined).tuplets.len(), 2);
     }
 
     #[test]

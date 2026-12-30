@@ -29,7 +29,7 @@ fn duration(base: DurationBase, dots: u8) -> Duration {
     Duration {
         base,
         dots,
-        triplet: false,
+        tuplet: None,
         fills_bar: None,
     }
 }

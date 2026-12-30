@@ -17,11 +17,34 @@ use crate::model::{
 };
 use crate::staff_groups;
 use crate::texts::StaffText;
+use crate::tuplets::{self, Tuplet};
 use crate::voices::{groups, placements, Placement};
 
-/// Divisions per quarter note. 192 represents every `Duration` exactly, down to a
-/// double-dotted 64th triplet.
+/// Divisions per quarter note, at least. Represents every `Duration` without a tuplet exactly, and
+/// triplets, too.
 const DIVISIONS: u32 = 192;
+
+/// Divisions per quarter note with which everything in the score is a whole number.
+fn divisions_for(score: &Score) -> u32 {
+    let gcd = |mut a: u32, mut b: u32| {
+        while b > 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    };
+    let rest = |item: &StaffItem| match item {
+        StaffItem::Rest(duration) | StaffItem::Space(duration) => duration.tuplet,
+        _ => None,
+    };
+    let items = score.staves.iter().flat_map(|s| &s.items);
+    let tuplets = items.flat_map(|i| i.notes().iter().map(|n| n.duration.tuplet).chain([rest(i)]));
+    tuplets.flatten().fold(DIVISIONS, |divisions, Tuplet { actual, normal }| {
+        let parts = u32::from(actual) / gcd(actual.into(), normal.into());
+        // 64 for a double-dotted 64th
+        let needed = 64 * parts;
+        divisions / gcd(divisions, needed) * needed
+    })
+}
 
 /// Writes a score as an uncompressed MusicXML 4.0 `score-partwise` document.
 pub fn export_musicxml(score: &Score) -> String {
@@ -34,8 +57,9 @@ pub fn export_musicxml(score: &Score) -> String {
     x.open("score-partwise version=\"4.0\"");
     write_header(&mut x, score);
 
+    let divisions = divisions_for(score);
     let parts: Vec<Vec<PartWriter>> =
-        groups(&score.staves).into_iter().map(|range| part_writers(&score.staves[range])).collect();
+        groups(&score.staves).into_iter().map(|range| part_writers(&score.staves[range], divisions)).collect();
     let measure_count = parts.iter().flatten().map(|w| w.measures.len()).max().unwrap_or(0);
     for (i, voices) in parts.into_iter().enumerate() {
         x.open(&format!("part id=\"P{}\"", i + 1));
@@ -209,6 +233,8 @@ struct PartWriter<'a> {
     /// How many barlines the first voice of the staff has. It writes those for every voice.
     first_barlines: usize,
     clef: ClefType,
+    /// Per quarter note.
+    divisions: u32,
     /// Length of a full bar, in divisions.
     bar_length: u32,
     /// How far into the measure the voice has been written, in divisions.
@@ -222,7 +248,7 @@ struct PartWriter<'a> {
     endings: HashMap<usize, EndingSpan>,
 }
 
-fn part_writers(voices: &[Staff]) -> Vec<PartWriter<'_>> {
+fn part_writers(voices: &[Staff], divisions: u32) -> Vec<PartWriter<'_>> {
     let is_barline = |i: &&StaffItem| matches!(i, StaffItem::Barline(_));
     let first_barlines = voices[0].items.iter().filter(is_barline).count();
     let voices = voices.iter().zip(placements(voices)).enumerate();
@@ -234,7 +260,8 @@ fn part_writers(voices: &[Staff]) -> Vec<PartWriter<'_>> {
             placements,
             first_barlines,
             clef: ClefType::Treble,
-            bar_length: 4 * DIVISIONS,
+            divisions,
+            bar_length: 4 * divisions,
             position: 0,
             accidentals: AccidentalState::default(),
             slurring: false,
@@ -387,7 +414,7 @@ impl PartWriter<'_> {
         }
         if let Some((beats, beat_type)) = time {
             self.bar_length =
-                (4 * DIVISIONS * beats as u32 / (beat_type as u32).max(1)).max(1);
+                (4 * self.divisions * beats as u32 / (beat_type as u32).max(1)).max(1);
         }
         self.clef = clef.unwrap_or(self.clef);
         if !self.is_first() {
@@ -396,7 +423,7 @@ impl PartWriter<'_> {
 
         x.open("attributes");
         if first {
-            x.leaf("divisions", &DIVISIONS.to_string());
+            x.leaf("divisions", &self.divisions.to_string());
         }
         if let Some(fifths) = key {
             x.open("key");
@@ -457,6 +484,7 @@ impl PartWriter<'_> {
             StaffItem::Note(note) => self.write_notes(x, std::slice::from_ref(note), placement, marks),
             StaffItem::Chord(notes) => self.write_notes(x, notes, placement, marks),
             StaffItem::Rest(duration) | StaffItem::Space(duration) => {
+                let length = duration.ticks(self.divisions);
                 // Rests that only fill up a voice would clutter the staff in other programs.
                 x.open(if placement.filler { "note print-object=\"no\"" } else { "note" });
                 if matches!(item, StaffItem::Space(_)) {
@@ -464,8 +492,8 @@ impl PartWriter<'_> {
                 }
                 let fills_bar = duration.fills_bar.is_some();
                 x.empty(if fills_bar { "rest measure=\"yes\"" } else { "rest" });
-                x.leaf("duration", &divisions(*duration).to_string());
-                self.position += divisions(*duration);
+                x.leaf("duration", &length.to_string());
+                self.position += length;
                 x.leaf("voice", &self.number.to_string());
                 if !fills_bar {
                     write_note_type(x, *duration, None, None);
@@ -541,10 +569,11 @@ impl PartWriter<'_> {
         // A chord advances by its first note's duration, and the others may not be longer.
         let grace = notes.first().is_some_and(|n| n.grace);
         let mut lyrics = notes.iter().map(|n| &n.lyrics).find(|l| !l.is_empty());
+        let divisions = self.divisions;
         let mut notes: Vec<&NoteEvent> = notes.iter().collect();
-        notes.sort_by_key(|n| std::cmp::Reverse(divisions(n.duration)));
+        notes.sort_by_key(|n| std::cmp::Reverse(n.duration.ticks(divisions)));
         if !grace {
-            self.position += notes.first().map_or(0, |n| divisions(n.duration));
+            self.position += notes.first().map_or(0, |n| n.duration.ticks(divisions));
         }
 
         for (i, note) in notes.into_iter().enumerate() {
@@ -585,7 +614,7 @@ impl PartWriter<'_> {
                 x.close("pitch");
             }
             if !grace {
-                x.leaf("duration", &divisions(note.duration).to_string());
+                x.leaf("duration", &note.duration.ticks(divisions).to_string());
             }
             if tied_into {
                 x.empty("tie type=\"stop\"");
@@ -670,7 +699,7 @@ impl PartWriter<'_> {
         x.close("note");
     }
 
-    /// Works out slur, beam and triplet-bracket marks for each item of a measure.
+    /// Works out slur, beam and tuplet marks for each item of a measure.
     fn marks(&mut self, start: usize, items: &[&StaffItem]) -> Vec<Marks> {
         let mut marks = vec![Marks::default(); items.len()];
         for (i, mark) in marks.iter_mut().enumerate() {
@@ -690,35 +719,10 @@ impl PartWriter<'_> {
             self.slurring = slurred;
         }
 
-        // A bracket closes once the triplet durations add up to three of the shortest one.
-        let mut group: Option<(usize, u32, u32)> = None; // first index, total, shortest
-        for (i, item) in items.iter().enumerate() {
-            let duration = match item {
-                _ if item.is_grace() => continue,
-                StaffItem::Note(n) => n.duration,
-                StaffItem::Chord(notes) => match notes.iter().max_by_key(|n| divisions(n.duration)) {
-                    Some(n) => n.duration,
-                    None => continue,
-                },
-                StaffItem::Rest(d) | StaffItem::Space(d) => *d,
-                _ => continue,
-            };
-            if !duration.triplet {
-                group = None;
-                continue;
-            }
-            let length = divisions(duration);
-            let (first, total, shortest) = match group {
-                Some((first, total, shortest)) => (first, total + length, shortest.min(length)),
-                None => (i, length, length),
-            };
-            if first != i && total % (3 * shortest) == 0 {
-                marks[first].tuplet_start = true;
-                marks[i].tuplet_stop = true;
-                group = None;
-            } else {
-                group = Some((first, total, shortest));
-            }
+        let items: Vec<StaffItem> = items.iter().map(|item| (*item).clone()).collect();
+        for group in tuplets::groups(&items).iter().filter(|g| g.complete) {
+            marks[group.items[0]].tuplet_start = true;
+            marks[group.items[group.items.len() - 1]].tuplet_stop = true;
         }
         marks
     }
@@ -784,10 +788,10 @@ fn write_note_type(
             },
         );
     }
-    if duration.triplet {
+    if let Some(Tuplet { actual, normal }) = duration.tuplet {
         x.open("time-modification");
-        x.leaf("actual-notes", "3");
-        x.leaf("normal-notes", "2");
+        x.leaf("actual-notes", &actual.to_string());
+        x.leaf("normal-notes", &normal.to_string());
         x.close("time-modification");
     }
     if let Some(up) = stem_up {
@@ -870,31 +874,6 @@ fn write_flow(x: &mut Xml, mark: FlowMark) {
     x.close("direction-type");
     x.empty(&format!("sound {sound}"));
     x.close("direction");
-}
-
-fn divisions(duration: Duration) -> u32 {
-    if let Some(bar) = duration.bar_length(4 * DIVISIONS) {
-        return bar;
-    }
-    let base = match duration.base {
-        DurationBase::Whole => 4 * DIVISIONS,
-        DurationBase::Half => 2 * DIVISIONS,
-        DurationBase::Quarter => DIVISIONS,
-        DurationBase::Eighth => DIVISIONS / 2,
-        DurationBase::Sixteenth => DIVISIONS / 4,
-        DurationBase::ThirtySecond => DIVISIONS / 8,
-        DurationBase::SixtyFourth => DIVISIONS / 16,
-    };
-    let dotted = match duration.dots {
-        0 => base,
-        1 => base * 3 / 2,
-        _ => base * 7 / 4,
-    };
-    if duration.triplet {
-        dotted * 2 / 3
-    } else {
-        dotted
-    }
 }
 
 /// Minimal indenting XML writer. Tag arguments may include attributes, which callers build only

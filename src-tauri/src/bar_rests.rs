@@ -43,14 +43,14 @@ pub(crate) fn update(items: &mut [StaffItem]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::beaming::item_ticks;
+    use crate::beaming::{item_ticks, TICKS_PER_WHOLE};
     use crate::editor::{EditorCommand, EditorState};
     use crate::model::{BarlineType, NoteEvent, Voice};
     use crate::playback::build_timeline;
     use crate::spacing::miscounted_bars;
 
     const WHOLE: StaffItem =
-        StaffItem::Rest(Duration { base: DurationBase::Whole, dots: 0, triplet: false, fills_bar: None });
+        StaffItem::Rest(Duration { base: DurationBase::Whole, dots: 0, tuplet: None, fills_bar: None });
     const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
 
     fn time(numerator: u8, denominator: u8) -> StaffItem {
@@ -74,7 +74,7 @@ mod tests {
         for (n, d) in [(2, 4), (3, 4), (4, 4), (5, 4), (6, 8), (7, 8), (12, 8), (3, 2), (1, 16)] {
             let mut items = vec![time(n, d), WHOLE, StaffItem::Fermata, BAR, WHOLE];
             update(&mut items);
-            let bar = 768 * u32::from(n) / u32::from(d);
+            let bar = TICKS_PER_WHOLE * u32::from(n) / u32::from(d);
             assert_eq!([item_ticks(&items[1]), item_ticks(&items[4])], [bar; 2], "{n}/{d}");
             assert!(!update(&mut items));
         }
@@ -85,7 +85,7 @@ mod tests {
         let quarter = StaffItem::Note(NoteEvent::default());
         let mut items = vec![time(6, 4), WHOLE, quarter, BAR, WHOLE, WHOLE];
         update(&mut items);
-        assert_eq!([1, 4, 5].map(|i| item_ticks(&items[i])), [768; 3]);
+        assert_eq!([1, 4, 5].map(|i| item_ticks(&items[i])), [TICKS_PER_WHOLE; 3]);
     }
 
     #[test]
@@ -93,14 +93,14 @@ mod tests {
         use EditorCommand::*;
         let mut ed = editor_in(3, 4);
         run(&mut ed, &[SetDurationBase { base: DurationBase::Whole }, InsertRest, InsertBarline]);
-        assert_eq!(item_ticks(&ed.score.staves[0].items[3]), 576);
+        assert_eq!(item_ticks(&ed.score.staves[0].items[3]), TICKS_PER_WHOLE * 3 / 4);
         assert_eq!(miscounted_bars(&ed.score.staves[0]), []);
         // Another rest in the bar, and it is a whole rest again.
         run(&mut ed, &[DeleteBefore, InsertRest]);
-        assert_eq!(item_ticks(&ed.score.staves[0].items[3]), 768);
+        assert_eq!(item_ticks(&ed.score.staves[0].items[3]), TICKS_PER_WHOLE);
         assert_eq!(miscounted_bars(&ed.score.staves[0]), [None]);
         run(&mut ed, &[Undo]);
-        assert_eq!(item_ticks(&ed.score.staves[0].items[3]), 576);
+        assert_eq!(item_ticks(&ed.score.staves[0].items[3]), TICKS_PER_WHOLE * 3 / 4);
     }
 
     #[test]
@@ -131,10 +131,10 @@ mod tests {
         run(&mut ed, &[InsertNote, InsertNote, InsertNote, InsertBarline, JumpStaffStart]);
         run(&mut ed, &[select(Voice::Bottom), SetDurationBase { base: DurationBase::Whole }, InsertRest]);
         let bottom = |ed: &EditorState| ed.score.staves[1].items.iter().map(item_ticks).sum::<u32>();
-        assert_eq!(bottom(&ed), 576);
+        assert_eq!(bottom(&ed), TICKS_PER_WHOLE * 3 / 4);
         // The bar is full, so what follows goes to the next one.
         run(&mut ed, &[SetDurationBase { base: DurationBase::Quarter }, InsertNote]);
         assert_eq!(miscounted_bars(&ed.score.staves[1]), []);
-        assert_eq!(bottom(&ed), 576 + 192);
+        assert_eq!(bottom(&ed), TICKS_PER_WHOLE);
     }
 }

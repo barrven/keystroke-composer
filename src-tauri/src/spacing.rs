@@ -368,7 +368,7 @@ mod tests {
         let mut triplets = rests(3, Eighth);
         for item in &mut triplets {
             if let StaffItem::Rest(d) = item {
-                d.triplet = true;
+                d.tuplet = Some(crate::tuplets::Tuplet::TRIPLET);
             }
         }
         let clef = vec![StaffItem::Clef(ClefType::Bass)];

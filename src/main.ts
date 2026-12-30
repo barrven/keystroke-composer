@@ -185,7 +185,7 @@ function describeEntry(frame: EditorFrame): string {
   if (s.dots === 2) parts.push("Double-dotted");
   parts.push(s.duration_label);
   if (s.grace) parts.push("grace note");
-  if (s.triplet) parts.push("triplet");
+  if (s.tuplet) parts.push(s.tuplet === 3 ? "triplet" : `tuplet of ${s.tuplet}`);
   if (s.accidental) parts.push(s.accidental.toLowerCase());
   if (s.staccato) parts.push("staccato");
   if (s.tenuto) parts.push("tenuto");
@@ -532,11 +532,13 @@ function menuItemState(item: string): ItemState {
     case "staccato":
     case "accent":
     case "tenuto":
-    case "triplet":
     case "tie":
     case "grace":
       return { checked: !!status?.[item] && !status.has_selection };
     default:
+      if (item.startsWith("tuplet")) {
+        return { checked: status?.tuplet === Number(item.slice(-1)) && !status.has_selection };
+      }
       return {};
   }
 }

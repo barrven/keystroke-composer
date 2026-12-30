@@ -18,6 +18,9 @@ const BANK_SELECT: u8 = 0;
 const VOLUME: u8 = 7;
 const PAN: u8 = 10;
 
+/// Ticks per quarter note in the file. A common choice, coarser than in playback.
+const FILE_TICKS: u64 = 960;
+
 /// Events of one track with their absolute ticks.
 type Track<'a> = Vec<(u64, TrackEventKind<'a>)>;
 
@@ -52,7 +55,7 @@ pub fn export_midi(score: &Score) -> Result<Vec<u8>, String> {
     let smf = Smf {
         header: Header {
             format: Format::Parallel,
-            timing: Timing::Metrical(u15::new(TICKS_PER_QUARTER as u16)),
+            timing: Timing::Metrical(u15::new(FILE_TICKS as u16)),
         },
         tracks: tracks.into_iter().map(|track| with_deltas(track, end)).collect(),
     };
@@ -176,11 +179,13 @@ fn midi(channel: u8, message: MidiMessage) -> TrackEventKind<'static> {
 /// Closes the track at `end` and turns absolute ticks into the distances a file stores.
 fn with_deltas(mut track: Track<'_>, end: u64) -> Vec<TrackEvent<'_>> {
     let end = track.last().map_or(end, |last| last.0.max(end));
+    let in_file = |tick: u64| (tick * FILE_TICKS + TICKS_PER_QUARTER / 2) / TICKS_PER_QUARTER;
     track.push((end, meta(MetaMessage::EndOfTrack)));
     let mut before = 0;
     track
         .into_iter()
         .map(|(tick, kind)| {
+            let tick = in_file(tick);
             let delta = u28::new((tick - before) as u32);
             before = tick;
             TrackEvent { delta, kind }
@@ -212,14 +217,14 @@ mod tests {
         }
         // Stable, so the tempo track comes first at each tick.
         all.sort_by_key(|(tick, _)| *tick);
-        let (mut seconds, mut before, mut rate) = (0.0, 0, 0.5 / TICKS_PER_QUARTER as f64);
+        let (mut seconds, mut before, mut rate) = (0.0, 0, 0.5 / FILE_TICKS as f64);
         let mut out = Vec::new();
         for (tick, kind) in all {
             seconds += (tick - before) as f64 * rate;
             before = tick;
             match kind {
                 TrackEventKind::Meta(MetaMessage::Tempo(micros)) => {
-                    rate = f64::from(micros.as_int()) / 1e6 / TICKS_PER_QUARTER as f64;
+                    rate = f64::from(micros.as_int()) / 1e6 / FILE_TICKS as f64;
                 }
                 TrackEventKind::Midi { channel, message } => match message {
                     MidiMessage::NoteOn { key, vel } => {
@@ -260,7 +265,8 @@ mod tests {
             }
             assert_eq!(expected.len(), played.len(), "seed {seed}");
             for (a, b) in expected.iter().zip(&played) {
-                assert!((a.0 - b.0).abs() < 0.005, "seed {seed}: {a:?} {b:?}");
+                // A tick lasts 6 ms in the slowest of them.
+                assert!((a.0 - b.0).abs() < 0.01, "seed {seed}: {a:?} {b:?}");
                 assert_eq!((a.1, a.2, a.3), (b.1, b.2, b.3), "seed {seed}");
             }
         }

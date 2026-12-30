@@ -23,7 +23,8 @@ use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
 use crate::slurs::{draw_slurs, NoteInk};
 use crate::staff_groups;
-use crate::texts::{self, draw_texts, DrawnText, StaffText};
+use crate::texts::{self, draw_texts, ink_bottom, DrawnText, StaffText};
+use crate::tuplets;
 use crate::voices::{group, groups, placements, shares_staff, Placement};
 
 pub const STAFF_LINE_SPACING: f32 = 12.0; // Distance between adjacent staff lines (1 staff space)
@@ -950,7 +951,7 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
         let edges = (left, xs[range.end].min(right));
         draw_slurs(&mut primitives, &staff.items, range.clone(), &note_inks, placed, edges);
         let slurs = slurs_from..primitives.len();
-        for label in &beams.triplets {
+        for label in &beams.tuplets {
             // Center over the stems, which sit on opposite sides of the notehead.
             let x = label.x + if label.up { NOTEHEAD_HALF_WIDTH * 2.0 } else { 0.0 };
             let y = label.y + if label.up { -5.0 } else { 13.0 };
@@ -966,7 +967,17 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                 true => top - 5.0,
                 false => bottom + 13.0,
             });
-            draw_triplet_numeral(&mut primitives, x, y);
+            draw_tuplet_number(&mut primitives, label.number, x, y);
+        }
+        for (number, items) in &beams.brackets {
+            // Fillers aren't printed
+            let shown = |i: &&usize| !placed[**i].filler;
+            let (Some(&first), Some(&last)) = (items.iter().find(shown), items.iter().rfind(shown)) else {
+                continue;
+            };
+            let below = tuplets::bracket_below(&placed[first]);
+            let ends = (notehead_xs[first], notehead_xs[last] + NOTEHEAD_HALF_WIDTH * 2.0);
+            draw_tuplet_bracket(&mut primitives, drawn, *number, ends, (staff_top, staff_bottom), below);
         }
         // Clear of the notes of every voice, so not before all are drawn
         if !shares_staff(&score.staves, staff_idx + 1) {
@@ -1291,11 +1302,11 @@ fn draw_ledger_lines(
     }
 }
 
-fn draw_triplet_numeral(out: &mut Vec<DrawPrimitive>, x: f32, y: f32) {
+fn draw_tuplet_number(out: &mut Vec<DrawPrimitive>, number: u8, x: f32, y: f32) {
     out.push(DrawPrimitive::Text {
         x,
         y,
-        text: "3".to_string(),
+        text: number.to_string(),
         size: 11.5,
         color: "muted".to_string(),
         font: "italic".to_string(),
@@ -1303,7 +1314,49 @@ fn draw_triplet_numeral(out: &mut Vec<DrawPrimitive>, x: f32, y: f32) {
     });
 }
 
-/// Draws a note or chord. `beamed` replaces its own stem, flag and triplet numeral, and
+/// Draws a tuplet's number with a bracket over or under its notes, clear of `out[drawn..]`. A note
+/// on its own just gets the number.
+fn draw_tuplet_bracket(
+    out: &mut Vec<DrawPrimitive>,
+    drawn: usize,
+    number: u8,
+    (x1, x2): (f32, f32),
+    (staff_top, staff_bottom): (f32, f32),
+    below: bool,
+) {
+    /// From the line to the notes, with room for the hooks.
+    const GAP: f32 = 11.0;
+    const HOOK: f32 = 6.0;
+    const HALF_NUMBER: f32 = 8.0;
+    let y = if below {
+        let lowest = out[drawn..].iter().filter_map(|p| ink_bottom(p, x1, x2)).fold(staff_bottom, f32::max);
+        lowest + GAP
+    } else {
+        ink_top(&out[drawn..], x1, x2).unwrap_or(staff_top).min(staff_top) - GAP
+    };
+    let middle = (x1 + x2) * 0.5;
+    draw_tuplet_number(out, number, middle, y + 4.0);
+    if x2 - x1 < 4.0 * HALF_NUMBER {
+        return;
+    }
+    let hook = if below { y - HOOK } else { y + HOOK };
+    let lines = [
+        (x1, hook, x1, y),
+        (x1, y, middle - HALF_NUMBER, y),
+        (middle + HALF_NUMBER, y, x2, y),
+        (x2, y, x2, hook),
+    ];
+    out.extend(lines.map(|(x1, y1, x2, y2)| DrawPrimitive::Line {
+        x1,
+        y1,
+        x2,
+        y2,
+        color: "muted".to_string(),
+        width: 1.0,
+    }));
+}
+
+/// Draws a note or chord. `beamed` replaces its own stem and flag, and
 /// `placement` keeps it clear of other voices.
 fn draw_note_stack(
     out: &mut Vec<DrawPrimitive>,
@@ -1454,12 +1507,6 @@ fn draw_note_stack(
             color: "ink".to_string(),
             scale,
         });
-    }
-
-    // Triplet numeral
-    if dur.triplet && beamed.is_none() {
-        let label_y = center_y - (max_pos as f32) * STEP_Y - 46.0 * scale;
-        draw_triplet_numeral(out, cx, label_y);
     }
 }
 
@@ -1768,6 +1815,7 @@ mod overlaps {
     use crate::endings::EndingPasses;
     use crate::jumps::FlowMark;
     use crate::model::DynamicMarking;
+    use crate::tuplets::Tuplet;
 
     /// Left, top, right and bottom.
     type Ink = (f32, f32, f32, f32);
@@ -1837,8 +1885,8 @@ mod overlaps {
     fn overlaps(primitives: &[DrawPrimitive], voices: bool) -> Vec<String> {
         let mut out = Vec::new();
         for (i, text) in primitives.iter().enumerate().filter(|(_, p)| is_text(p)) {
-            if voices && matches!(text, DrawPrimitive::Text { text, .. } if text == "3") {
-                continue; // triplet numbers don't look at the other voices yet
+            if voices && matches!(text, DrawPrimitive::Text { text, .. } if text == "3" || text == "5") {
+                continue; // tuplet numbers don't look at the other voices yet
             }
             let a = ink(text)[0];
             for (j, other) in primitives.iter().enumerate() {
@@ -1890,15 +1938,17 @@ mod overlaps {
                     if self.one_in(8) {
                         items.push(StaffItem::Dynamic(DynamicMarking::Mf));
                     }
-                    let (base, count, triplet) = [
-                        (Quarter, 1, false), (Eighth, 2, false), (Eighth, 3, true), (Sixteenth, 4, false),
-                    ][self.roll(4) as usize];
+                    let five = Tuplet::new(5, 4);
+                    let (base, count, tuplet) = [
+                        (Quarter, 1, None), (Eighth, 2, None), (Eighth, 3, Some(Tuplet::TRIPLET)),
+                        (Sixteenth, 4, None), (Sixteenth, 5, five), (Quarter, 3, Some(Tuplet::TRIPLET)),
+                    ][self.roll(6) as usize];
                     for _ in 0..count {
                         slurred = if slurred { !self.one_in(3) } else { self.one_in(6) };
                         let accidental = self.one_in(6).then_some(Accidental::Sharp);
                         items.push(StaffItem::Note(NoteEvent {
                             pos: self.roll(2 * reach as u64 + 1) as i32 - reach,
-                            duration: Duration { base, triplet, ..Default::default() },
+                            duration: Duration { base, tuplet, ..Default::default() },
                             slur: slurred,
                             accidental,
                             ..Default::default()
@@ -1931,7 +1981,8 @@ mod overlaps {
                 let mut voice = ed.score.staves[0].clone();
                 voice.voice = crate::model::Voice::Middle;
                 voice.items.truncate(3);
-                voice.items.extend(dice.staff());
+                // Endings are the first voice's.
+                voice.items.extend(dice.staff().into_iter().filter(|i| !matches!(i, StaffItem::Ending(_))));
                 ed.score.staves.insert(1, voice);
             }
             let screen = build_layout(&ed).primitives;
