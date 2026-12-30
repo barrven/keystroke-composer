@@ -1018,7 +1018,6 @@ button.kc-readout:focus-visible {
 
 .kc-panel {
   inset: auto;
-  height: fit-content; /* WebKitGTK stretches it otherwise */
   margin: 0;
   padding: 12px 14px;
   border-radius: var(--kc-radius-md);
