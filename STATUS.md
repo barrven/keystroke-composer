@@ -132,6 +132,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-30 | **Accidental keys on a selection change only those notes** (`accidentals.rs`) | Later notes in the bar keep their sound, as when transposing, and get a sign if they need one. Tied notes change together. At a ghost note in a chord the keys are still for the note to be added. |
 | 2026-12-30 | **`B` on a selection unbeams if anything is beamed, and otherwise beams everything possible** (`selected_beams.rs`) | At the user's request. Beaming starts from `Auto`, so pressing twice gives normal beams back; notes left over join their neighbor in the bar. Rests and barlines are only crossed when there would be no beam at all. |
 | 2026-12-30 | **A right click selects the note under it**, unless it is in the selection | The menu then says what it acts on. Pasting from that menu goes after the note instead of replacing it. |
+| 2026-12-30 | **A chord shows each articulation once, opposite the stem** | One per note overlapped. The notes still hold their own marks, so files keep them. With several voices on a staff the marks go beyond the stem, because the other voice is on the notehead side. |
 
 ## Learnings / Gotchas
 
