@@ -82,7 +82,7 @@ impl Timeline {
     }
 }
 
-/// Pitches to sound briefly when a note or chord is entered.
+/// Pitches to sound briefly when a note or chord is entered or moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Audition {
     pub setup: ChannelSetup,

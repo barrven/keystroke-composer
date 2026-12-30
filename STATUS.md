@@ -45,7 +45,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Zoom from 25% to 400% (`src/zoom.ts`): `Ctrl` with the wheel, pinch, `Ctrl++` / `Ctrl+-` / `Ctrl+0` or the View menu. The level is kept between sessions, on the computer and not in the score
   - NoteWorthy chords with two rhythms (`nwc/split.rs`), stems (`S`), beams, lyricist, comments and line breaks (`N`, `line_breaks.rs`): imported, drawn, printed, exported and saved
   - Color themes (`src/themes.ts`): Light, Sage, Classic, Dark, Nordic, Synthwave, and System, in the title bar and **View > Theme**
-  - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
+  - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering and moving notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
   - Free text above or below a staff (`texts.rs`, typed in the field of `src/names.ts`): `X` / `Shift+X`, the menus, or double-clicking a text
 - **Subtasks / Backlog:**
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -139,6 +139,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-30 | **A right click selects the note under it**, unless it is in the selection | The menu then says what it acts on. Pasting from that menu goes after the note instead of replacing it. |
 | 2026-12-30 | **A chord shows each articulation once, opposite the stem** | One per note overlapped. The notes still hold their own marks, so files keep them. With several voices on a staff the marks go beyond the stem, because the other voice is on the notehead side. |
 | 2026-12-30 | **A text belongs to the note after it and takes no place, like a dynamic** | Long texts don't push the notes apart; those that would overlap go on lines of their own, and `texts::room` makes the staves leave space. Imported texts keep the side they were on; before, all were drawn below. |
+| 2026-12-30 | **Moving selected notes sounds the first note or chord only** (`moved_item`) | A whole passage at once would be a cluster. With one note of a chord picked, the whole chord sounds, as when adding to it. |
 
 ## Learnings / Gotchas
 
