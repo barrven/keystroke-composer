@@ -103,17 +103,21 @@ impl EditorState {
     }
 
     /// Staff and item of the note or chord to hear after `cmd`, just applied, moved the selected
-    /// notes: the first of them, on the staff with the cursor if there is one.
-    /// `None` when `cmd` did not move any.
-    pub fn moved_item(&self, cmd: &EditorCommand) -> Option<(usize, usize)> {
-        if !matches!(cmd, EditorCommand::Transpose { .. }) || self.notice.is_some() {
+    /// notes or changed their accidentals: the first of them, on the staff with the cursor if
+    /// there is one. `None` when `cmd` did neither.
+    pub fn repitched_item(&self, cmd: &EditorCommand) -> Option<(usize, usize)> {
+        let moves = matches!(cmd, EditorCommand::Transpose { .. });
+        let accidental =
+            matches!(cmd, EditorCommand::ToggleAccidental { .. } | EditorCommand::CycleDoubleAccidental);
+        // An accidental can also be for the next note, or for the ghost note in a chord.
+        if !(moves || accidental) || !self.changes_selected_notes(cmd) || self.notice.is_some() {
             return None;
         }
         let selection = self.selection.as_ref()?;
         let here = self.cursor.staff_index;
         std::iter::once(here).chain((0..self.score.staves.len()).filter(|&s| s != here)).find_map(|s| {
             let staff = &self.score.staves[s];
-            if plays_drums(&staff.instrument) {
+            if moves && plays_drums(&staff.instrument) {
                 return None; // these stay where they are
             }
             let item = selection.on_staff(s)?.find(|&i| !staff.items[i].notes().is_empty())?;
@@ -599,9 +603,12 @@ pub(crate) mod tests {
 
     /// Staff, item and pitches heard after moving the selection.
     fn heard(ed: &mut EditorState, by: Interval) -> Option<(usize, usize, Vec<u8>)> {
-        let cmd = EditorCommand::Transpose { by };
+        heard_after(ed, EditorCommand::Transpose { by })
+    }
+
+    fn heard_after(ed: &mut EditorState, cmd: EditorCommand) -> Option<(usize, usize, Vec<u8>)> {
         ed.apply(cmd.clone());
-        let (staff, item) = ed.moved_item(&cmd)?;
+        let (staff, item) = ed.repitched_item(&cmd)?;
         Some((staff, item, audition(&ed.score, staff, item)?.keys().to_vec()))
     }
 
@@ -611,7 +618,7 @@ pub(crate) mod tests {
         select(&mut ed, 1, 1);
         assert_eq!(heard(&mut ed, Steps(1)), Some((0, 4, vec![66, 69]))); // F sharp from the key
         assert_eq!(heard(&mut ed, Semitones(-1)), Some((0, 4, vec![65, 68])));
-        assert_eq!(ed.moved_item(&EditorCommand::ToggleDot), None);
+        assert_eq!(ed.repitched_item(&EditorCommand::ToggleDot), None);
 
         // Of several notes, the first; with one note of a chord picked, the whole chord.
         select(&mut ed, 0, 3);
@@ -620,6 +627,26 @@ pub(crate) mod tests {
         select(&mut ed, 0, 1);
         ed.apply(EditorCommand::MoveDown);
         assert_eq!(heard(&mut ed, Steps(1)), Some((0, 3, vec![64, 69])));
+    }
+
+    #[test]
+    fn an_accidental_on_a_selected_note_is_heard() {
+        let press = |ed: &mut EditorState, accidental| {
+            heard_after(ed, EditorCommand::ToggleAccidental { accidental }).map(|(_, _, keys)| keys)
+        };
+        let mut ed = editor(1, vec![n("F4"), chord("E4 G4")]);
+        ed.apply(EditorCommand::JumpStaffEnd);
+        assert_eq!(press(&mut ed, Accidental::Flat), None); // for the next note
+        select(&mut ed, 0, 1);
+        assert_eq!(press(&mut ed, Accidental::Flat), Some(vec![64]));
+        assert_eq!(press(&mut ed, Accidental::Flat), Some(vec![66])); // back to the key
+        assert_eq!(heard_after(&mut ed, EditorCommand::CycleDoubleAccidental), Some((0, 3, vec![67])));
+
+        select(&mut ed, 1, 1);
+        ed.apply(EditorCommand::MoveUp);
+        assert_eq!(press(&mut ed, Accidental::Flat), Some(vec![63, 67]));
+        ed.apply(EditorCommand::MoveUp);
+        assert_eq!(press(&mut ed, Accidental::Sharp), None); // for the ghost note
     }
 
     #[test]
