@@ -211,7 +211,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     if let Some(notes) = editor
         .entered_item(&cmd)
         .map(|item| (editor.cursor.staff_index, item))
-        .or_else(|| editor.moved_item(&cmd))
+        .or_else(|| editor.repitched_item(&cmd))
         .filter(|_| entry_sounds)
         .and_then(|(staff, item)| playback::audition(&editor.score, staff, item))
     {
