@@ -183,9 +183,12 @@
       <form id="tempo-form" class="kc-panel-row" novalidate>
         <label for="tempo-input">Quarter notes per minute</label>
         <input id="tempo-input" class="kc-input" type="number" min="10" max="400" aria-describedby="tempo-error" />
+        <label for="tempo-words">Description</label>
+        <input id="tempo-words" class="kc-input kc-input-words" type="text" maxlength="60" autocomplete="off" placeholder="Optional" />
         <button class="kc-btn" type="submit">Set</button>
       </form>
       <span id="tempo-error" class="kc-error hidden" role="alert">Use a whole number from 10 to 400</span>
+      <div id="tempo-choices" class="kc-choices" role="group" aria-label="Common descriptions"></div>
       <div class="kc-place kc-segmented" role="group" aria-label="Where to change it">
         <button class="kc-seg-item" type="button" data-place="cursor" aria-pressed="true">From the cursor</button>
         <button class="kc-seg-item" type="button" data-place="start" aria-pressed="false">Start of score</button>

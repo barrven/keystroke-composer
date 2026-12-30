@@ -388,7 +388,7 @@ fn layered_staves_become_voices() {
 
     let mut again = import_nwc(export_nwctxt(&score).text.as_bytes()).unwrap().score;
     // The export writes the tempo down.
-    assert_eq!(again.staves[0].items.remove(3), StaffItem::Tempo(120));
+    assert_eq!(again.staves[0].items.remove(3), StaffItem::tempo(120));
     assert_eq!(again.staves, score.staves);
 }
 

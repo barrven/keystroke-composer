@@ -243,8 +243,8 @@ mod tests {
             // A MIDI file can't hold much slower tempos, least of all under a fermata.
             score.tempo_map.base_bpm = score.tempo_map.base_bpm.max(11);
             for item in score.staves.iter_mut().flat_map(|s| &mut s.items) {
-                if let StaffItem::Tempo(bpm) = item {
-                    *bpm = (*bpm).max(11);
+                if let StaffItem::Tempo(mark) = item {
+                    mark.bpm = mark.bpm.max(11);
                 }
             }
             let timeline = build_timeline(&score);

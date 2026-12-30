@@ -209,6 +209,7 @@ function fallbackNoticeFrame(): EditorFrame {
       time_numerator: 4,
       time_denominator: 4,
       tempo_bpm: 120,
+      tempo_words: "",
       ending: null,
       next_ending: 1,
       flow_marks: [],

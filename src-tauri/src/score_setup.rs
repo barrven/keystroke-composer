@@ -17,7 +17,7 @@ use crate::endings;
 use crate::jumps;
 use crate::line_breaks;
 use crate::mixer::{with_instrument, Mixer, MixerStaff, DRUM_CHANNEL};
-use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, StaffJoin, Voice};
+use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, StaffJoin, Voice, TempoMark};
 use crate::selection::opening_end;
 use crate::signatures::{self, last_key, last_time, transposed_key};
 use crate::staff_groups;
@@ -258,7 +258,7 @@ fn lead_with_top_voice(score: &mut Score) {
     }
 }
 
-fn tempo_marks(score: &Score, group: Range<usize>) -> Vec<(u32, u16)> {
+fn tempo_marks(score: &Score, group: Range<usize>) -> Vec<(u32, TempoMark)> {
     group.flat_map(|staff| signatures::tempo_marks(score, staff)).collect()
 }
 
@@ -364,7 +364,7 @@ mod tests {
     }
 
     fn set_tempo(ed: &mut EditorState, bpm: u16) {
-        let change = SignatureChange::Tempo(bpm);
+        let change = SignatureChange::Tempo(TempoMark { bpm, words: String::new() });
         ed.apply(EditorCommand::SetSignature { change, at_start: false, all_staves: true });
     }
 
@@ -624,7 +624,7 @@ mod tests {
         edit(&mut ed, RemoveStaff(0));
         let items = &ed.score.staves[0].items;
         assert_eq!(items[4], StaffItem::Barline(BarlineType::Single));
-        assert_eq!(items[5], StaffItem::Tempo(50));
+        assert_eq!(items[5], StaffItem::tempo(50));
     }
 
     #[test]

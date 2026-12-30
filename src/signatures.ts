@@ -26,6 +26,17 @@ const KEYS: [major: string, minor: string][] = [
   ["C♯", "A♯m"],
 ];
 const TIMES = ["2/4", "3/4", "4/4", "5/4", "2/2", "3/8", "6/8", "9/8", "12/8"];
+/** Common descriptions with their usual range and a tempo to suggest, in quarter notes per minute. */
+const TEMPOS: [words: string, from: number, to: number, usual: number][] = [
+  ["Largo", 40, 60, 50],
+  ["Adagio", 60, 76, 70],
+  ["Andante", 76, 108, 88],
+  ["Moderato", 108, 120, 112],
+  ["Allegretto", 112, 124, 116],
+  ["Allegro", 120, 168, 132],
+  ["Vivace", 140, 176, 160],
+  ["Presto", 168, 200, 184],
+];
 const NOTE_VALUES = [1, 2, 4, 8, 16, 32];
 const MAX_BEATS = 32;
 const MIN_BPM = 10;
@@ -66,6 +77,7 @@ export function createSignaturePanels(host: SignatureHost): SignaturePanels {
   const buttons = new Map(KINDS.map((kind) => [kind, byId(`btn-${kind}`)]));
   const timeInput = byId("time-input") as HTMLInputElement;
   const tempoInput = byId("tempo-input") as HTMLInputElement;
+  const wordsInput = byId("tempo-words") as HTMLInputElement;
   let frame: EditorFrame | null = null;
 
   const isAtStart = (panel: HTMLElement) =>
@@ -153,12 +165,28 @@ export function createSignaturePanels(host: SignatureHost): SignaturePanels {
     applyTime(timeInput.value);
   });
 
+  const markWords = () => {
+    const words = wordsInput.value.trim().toLowerCase();
+    markChoice("tempo", TEMPOS.findIndex(([name]) => name.toLowerCase() === words));
+  };
+  for (const [words, from, to, usual] of TEMPOS) {
+    // Fills in the fields, so that the number can still be changed. Picking it again clears it.
+    addChoice(byId("tempo-choices"), [words, `${from}–${to}`], `${words}, ${from} to ${to}`, () => {
+      const clear = wordsInput.value.trim().toLowerCase() === words.toLowerCase();
+      wordsInput.value = clear ? "" : words;
+      const bpm = Number(tempoInput.value);
+      if (!clear && !(bpm >= from && bpm <= to)) tempoInput.value = String(usual);
+      markWords();
+      tempoInput.select();
+    });
+  }
+  wordsInput.addEventListener("input", markWords);
   byId("tempo-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const bpm = Number(tempoInput.value);
     const valid = Number.isInteger(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM;
     byId("tempo-error").classList.toggle("hidden", valid);
-    if (valid) void apply("tempo", { kind: "Tempo", value: bpm });
+    if (valid) void apply("tempo", { kind: "Tempo", value: { bpm, words: wordsInput.value } });
     else tempoInput.select();
   });
 
@@ -187,6 +215,8 @@ export function createSignaturePanels(host: SignatureHost): SignaturePanels {
     }
     if (kind === "tempo") {
       tempoInput.value = String(s.tempo_bpm);
+      wordsInput.value = s.tempo_words;
+      markWords();
       byId("tempo-error").classList.add("hidden");
     }
   }
