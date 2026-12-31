@@ -1,4 +1,5 @@
 pub mod audio;
+mod bar_numbers;
 mod bar_rests;
 pub mod accidentals;
 pub mod beaming;
@@ -373,12 +374,11 @@ fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
 fn change_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
     let settings = settings.checked();
     state.audio.set_volume(settings.volume);
-    state
-        .editor
-        .lock()
-        .map_err(|_| "Editor state mutex poisoned")?
-        .new_score
-        .clone_from(&settings.new_score);
+    {
+        let mut editor = state.editor.lock().map_err(|_| "Editor state mutex poisoned")?;
+        editor.new_score.clone_from(&settings.new_score);
+        editor.bar_number_interval = settings.bar_number_interval;
+    }
     let mut current = state.settings.lock().map_err(|_| "Settings mutex poisoned")?;
     current.clone_from(&settings);
     let path = state.settings_path.as_ref().ok_or("There is no place to save the settings")?;
@@ -535,14 +535,15 @@ pub struct PrintJob {
 /// Runs off the main thread: a long score takes a moment.
 #[tauri::command(async)]
 fn print_layout(state: State<'_, AppState>, options: PrintOptions) -> Result<PrintJob, String> {
-    let (score, title) = {
+    let (score, title, interval) = {
         let editor = state
             .editor
             .lock()
             .map_err(|_| "Editor state mutex poisoned".to_string())?;
         let title = printed_title(&editor.score, editor.file_path.as_deref());
-        (editor.score.clone(), title)
+        (editor.score.clone(), title, editor.bar_number_interval)
     };
+    let options = PrintOptions { bar_number_interval: interval, ..options };
     let (layout, part) = print_pages(&score, &title, &options)?;
     Ok(PrintJob { title, part, layout })
 }
@@ -600,6 +601,7 @@ pub fn run() {
                 .and_then(|d| Recovery::start(d.join("recovery")));
             let mut editor = EditorState::new();
             editor.new_score.clone_from(&settings.new_score);
+            editor.bar_number_interval = settings.bar_number_interval;
             editor.apply(EditorCommand::NewScore);
             app.manage(AppState {
                 editor: Mutex::new(editor),

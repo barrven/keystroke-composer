@@ -50,6 +50,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Free text above or below a staff (`texts.rs`, typed in the field of `src/names.ts`): `X` / `Shift+X`, the menus, or double-clicking a text
   - PDF import (`omr/`, `pdf_import.rs`, `src/pdf-import.ts`): notes, lyrics, words, tempo marks and wedges from printed or scanned sheet music, through Open, with progress and a notice to check the result
   - Rehearsal letters, numbers and names (`rehearsal.rs`): `R` for the next one, `Shift+R` or a double click to type it; drawn, printed on every part, imported and saved
+  - Bar numbers over every so many bars (`bar_numbers.rs`, **View > Bar Numbers**), on screen and in print
 - **Subtasks / Backlog:**
   - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -153,9 +154,11 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-31 | **PDF import is homr rewritten in Rust, with its models, built into the app** (`omr/`) | The user's choice over a separate download: the download grows from about 12 to 86 MB, but there is no extra step. Python and its libraries would have been far larger. On 7 scans with known notes it is level with homr (99% of pitches, 98% with length). |
 | 2026-12-31 | **`omr/` is a crate of its own, under the AGPL** | homr allows its code in apps under other licenses if that part stays AGPL with its source open, and the app names homr (Help > About). Keep code taken from homr inside `omr/`, and the app's own code out of it. The models are CC BY-SA 4.0; see `omr/LICENSE-MODELS.md`, also for the open question about their training images. |
 | 2026-12-31 | **Words in PDF files are read by PaddleOCR's models, not by the operating system** (`omr/src/text.rs`) | 6 MB once other alphabets are taken out, the same result on every system, testable anywhere, and it says where each letter is, which matching syllables to notes needs. Windows' own needs an installed language. |
+| 2026-12-31 | **The bar number interval is in `settings.json`, but chosen in the View menu** | It is about how scores look, and Rust needs it for the layout. Numbers are multiples of the interval, over the top staff only. Room for them is always kept, so switching them on doesn't move the music. |
 
 ## Learnings / Gotchas
 
+- **Count bars for the reader with `bar_numbers.rs`**, so that the page, the print and the BAR readout agree. A repeat sign right after a barline doesn't open a bar.
 - **Never take the canvas's own position for the page's:** the canvas moves along while scrolling. Go through `src/page.ts` between window and score coordinates.
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
 - **A fermata is an item right after its note, rest or barline.** Find it with `fermata_on`, and the start of a bar with `signatures::bar_start`, or new items end up between a barline and its fermata.

@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bar_numbers;
 use crate::beaming::{stem_directions, tuplet_brackets, STEM_LENGTH};
 use crate::hairpins::ROOM_UNDER_NOTES;
 use crate::layout::{
@@ -174,22 +175,27 @@ fn tempo_rows(voices: &[Staff]) -> usize {
 /// Height of what is drawn over a staff with these voices: the notes, the marks over them, tempo
 /// marks, texts and rehearsal marks, from the staff up.
 fn all_above(voices: &[Staff], stems: &[StemRoom]) -> f32 {
+    ROOM_ABOVE.max(height_above(voices, stems))
+}
+
+fn height_above(voices: &[Staff], stems: &[StemRoom]) -> f32 {
     let marks = highest_ink(voices, stems) + voices.iter().map(marks_above).fold(0.0, f32::max);
     let tempo = match tempo_rows(voices) {
         0 => marks,
         rows => marks.max(TEMPO_LEAST) + rows as f32 * TEMPO_ROW,
     };
     let rehearsals = voices.iter().map(|s| rehearsal::room(&s.items)).fold(0.0, f32::max);
-    ROOM_ABOVE.max(tempo + texts_above(voices) + rehearsals)
+    tempo + texts_above(voices) + rehearsals
 }
 
 /// Room that high notes, marks and texts over the first staff need on top of what is always there.
+/// Bar numbers are counted in even if they are off, so that switching them on doesn't move the music.
 pub(crate) fn extra_room_on_top(staves: &[Staff]) -> f32 {
     let Some(first) = groups(staves).into_iter().next() else { return 0.0 };
     let voices = &staves[..first.end];
     let stems: Vec<StemRoom> =
         staves.iter().zip(placements(staves)).take(first.end).map(|(s, p)| StemRoom::of(s, &p)).collect();
-    (all_above(voices, &stems) - ROOM_ABOVE).max(0.0)
+    (height_above(voices, &stems) + bar_numbers::ROOM - ROOM_ABOVE).max(0.0)
 }
 
 /// How far stems, and slurs around them, reach out of a staff, from its top line.

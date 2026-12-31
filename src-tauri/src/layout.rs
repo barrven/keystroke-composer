@@ -3,6 +3,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bar_numbers::draw_bar_numbers;
 use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
@@ -492,6 +493,7 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             left: margin_left,
             right: line_end_x,
             fillers_of: Some(editor.cursor.staff_index),
+            bar_number_interval: editor.bar_number_interval,
         },
     );
 
@@ -780,6 +782,8 @@ pub(crate) struct SystemSlice<'a> {
     pub right: f32,
     /// The entry whose filler rests to show; see `Placement::filler`.
     pub fillers_of: Option<usize>,
+    /// See `draw_bar_numbers`.
+    pub bar_number_interval: u16,
 }
 
 pub(crate) struct Music {
@@ -800,6 +804,7 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
         left,
         right,
         fillers_of,
+        bar_number_interval,
     } = *slice;
     let mut primitives = Vec::new();
     let mut staves = Vec::new();
@@ -1029,6 +1034,12 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                 let items = &score.staves[voice].items;
                 let range = &item_ranges[voice];
                 draw_endings(&mut primitives, notes.clone(), items, range, &item_xs[voice], (left, right), staff_top);
+            }
+            // Over the top staff, counted along its first voice
+            if bars.len() == 1 {
+                let (items, range) = (&score.staves[0].items, item_ranges[0].clone());
+                let on_paper = fillers_of.is_none();
+                draw_bar_numbers(&mut primitives, drawn, items, range, &item_xs[0], staff_top, bar_number_interval, on_paper);
             }
             for voice in group(&score.staves, staff_idx) {
                 let range = item_ranges[voice].clone();
@@ -2019,6 +2030,7 @@ mod overlaps {
         for seed in 1..=200 {
             let mut dice = Dice(seed);
             let mut ed = EditorState::new();
+            ed.bar_number_interval = (seed % 2) as u16;
             for staff in &mut ed.score.staves {
                 staff.items.extend(dice.staff());
             }
@@ -2034,7 +2046,7 @@ mod overlaps {
             }
             let screen = build_layout(&ed).primitives;
             found.extend(overlaps(&screen, voices).into_iter().map(|o| format!("{seed}: {o}")));
-            let lines = crate::pagination::layout_systems(&ed.score, 900.0);
+            let lines = crate::pagination::layout_systems(&ed.score, 900.0, ed.bar_number_interval);
             found.extend(lines.iter().flat_map(|l| overlaps(&l.primitives, voices)).map(|o| format!("{seed}: {o}")));
         }
         assert!(found.is_empty(), "{} overlaps\n{}", found.len(), found[..found.len().min(12)].join("\n"));
