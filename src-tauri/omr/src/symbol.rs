@@ -166,6 +166,8 @@ pub struct Symbol {
     /// Text that starts here.
     pub words: Vec<Words>,
     pub wedges: Vec<WedgeEnd>,
+    /// A rehearsal letter or number of the measure that starts here.
+    pub mark: Option<String>,
     /// One of the two notes of a tremolo, which sounds half as long as it is written.
     pub tremolo: Option<TremoloSide>,
 }
@@ -199,6 +201,7 @@ impl Symbol {
             lyrics: Vec::new(),
             words: Vec::new(),
             wedges: Vec::new(),
+            mark: None,
             tremolo: None,
         }
     }

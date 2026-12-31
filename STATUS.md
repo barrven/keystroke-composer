@@ -48,12 +48,12 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering and changing notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
   - Tuplets of 2 to 9 parts (`tuplets.rs`) on the selection or the next notes: `T`, `Ctrl+4`–`9`, the right-click and Insert menus; drawn, beamed, played, printed and saved
   - Free text above or below a staff (`texts.rs`, typed in the field of `src/names.ts`): `X` / `Shift+X`, the menus, or double-clicking a text
-  - PDF import (`omr/`, `pdf_import.rs`, `src/pdf-import.ts`): notes, lyrics, words, tempo marks and wedges from printed or scanned sheet music, through Open, with progress and a notice to check the result
+  - PDF import (`omr/`, `pdf_import.rs`, `src/pdf-import.ts`): notes, lyrics, words, tempo marks, wedges and rehearsal marks from printed or scanned sheet music, through Open, with progress and a notice to check the result
   - Rehearsal letters, numbers and names (`rehearsal.rs`): `A` for the next one, `Shift+A` or a double click to type it; drawn, printed on every part, imported and saved
   - Multi-measure rests (`multi_rests.rs`, `src/bar-rests.ts`): `R` enters several bars; bars that all staves rest are drawn and printed as one, imported from NoteWorthy and marked in MusicXML
   - Bar numbers over every so many bars (`bar_numbers.rs`, **View > Bar Numbers**), on screen and in print
 - **Subtasks / Backlog:**
-  - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed
+  - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed; some rehearsal letters without a frame are missed
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
   - [ ] **Model gaps that imports lose** — repeats played more than twice without endings, fermatas with a set length, breath marks, pedal marks, slurs set to go above or below, hidden and muted notes (full list: `Loss` in `nwc/convert.rs`)
@@ -161,6 +161,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 
 ## Learnings / Gotchas
 
+- **Lyrics or ordinary text in a PDF file:** sung words are as far apart as their notes, a sentence such as an address has the same narrow gap between all words (`is_sentence` in `omr/src/words.rs`). Being under notes says little where there are many notes.
 - **Count bars for the reader with `bar_numbers.rs`**, so that the page, the print and the BAR readout agree. A repeat sign right after a barline doesn't open a bar.
 - **Never take the canvas's own position for the page's:** the canvas moves along while scrolling. Go through `src/page.ts` between window and score coordinates.
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.

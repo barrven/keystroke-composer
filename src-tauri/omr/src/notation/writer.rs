@@ -174,6 +174,7 @@ impl MeasureWriter<'_> {
         let (staff, above) = match sign {
             Sign::Dynamics { staff, .. } | Sign::Wedge { staff, .. } => (staff, false),
             Sign::Words { staff, words } => (staff, words.is_above),
+            Sign::Mark { staff, .. } => (staff, true),
             Sign::OctaveShift { staff, kind } => (staff, *kind != "up"),
             _ => return,
         };
@@ -196,6 +197,7 @@ impl MeasureWriter<'_> {
             }
             xml.within("direction-type", |xml| match sign {
                 Sign::Dynamics { mark, .. } => xml.within("dynamics", |xml| xml.empty(mark)),
+                Sign::Mark { text, .. } => xml.leaf("rehearsal", text),
                 Sign::Wedge { end, .. } => {
                     let kind = match end {
                         WedgeEnd::Crescendo => "crescendo",
