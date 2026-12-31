@@ -31,6 +31,7 @@ impl Rng {
             tuplet: self.chance(30).then(|| self.pick(&[(3, 2), (3, 2), (5, 4), (7, 4), (4, 3), (6, 4), (9, 8), (2, 3)]))
                 .and_then(|(actual, normal)| Tuplet::new(actual, normal)),
             fills_bar: None,
+            bars: 1,
         }
     }
 
@@ -696,4 +697,21 @@ fn reads_and_writes_rehearsal_marks() {
     // Other programs look for the clef and key first
     assert!(xml.find("<clef>") < xml.find("<rehearsal"));
     assert_eq!(reopen(&import.score).score, import.score);
+}
+
+#[test]
+fn rests_for_several_bars_are_marked_for_other_programs() {
+    let mut ed = crate::editor::EditorState::new();
+    ed.apply(crate::editor::EditorCommand::InsertBarRests { bars: 4 });
+    let xml = export_musicxml(&ed.score);
+    assert_eq!(xml.matches("<multiple-rest>4</multiple-rest>").count(), 1);
+    let back = reopen(&ed.score);
+    assert_eq!(back.score, ed.score);
+    assert!(back.unsupported.is_empty(), "{:?}", back.unsupported);
+
+    let rest = "<note><rest measure=\"yes\"/><duration>4</duration></note>";
+    let style = "<attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>";
+    let import = foreign(&format!("<measure>{START}{style}{rest}</measure><measure>{rest}</measure>"));
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    assert_eq!(crate::multi_rests::find(&import.score.staves)[0].bars, 2);
 }

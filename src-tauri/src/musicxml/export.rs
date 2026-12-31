@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::ops::Range;
 
 use super::{
     AccidentalState, AppExtras, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
@@ -15,6 +16,7 @@ use crate::model::{
     Accidental, BarlineType, ClefType, Duration, DurationBase, DynamicMarking, NoteEvent, Score,
     Staff, StaffItem, StaffJoin, TempoMark,
 };
+use crate::multi_rests::{self, MultiRest};
 use crate::staff_groups;
 use crate::texts::StaffText;
 use crate::tuplets::{self, Tuplet};
@@ -58,8 +60,9 @@ pub fn export_musicxml(score: &Score) -> String {
     write_header(&mut x, score);
 
     let divisions = divisions_for(score);
+    let rests = multi_rests::find(&score.staves);
     let parts: Vec<Vec<PartWriter>> =
-        groups(&score.staves).into_iter().map(|range| part_writers(&score.staves[range], divisions)).collect();
+        groups(&score.staves).into_iter().map(|range| part_writers(score, range, divisions, &rests)).collect();
     let measure_count = parts.iter().flatten().map(|w| w.measures.len()).max().unwrap_or(0);
     for (i, voices) in parts.into_iter().enumerate() {
         x.open(&format!("part id=\"P{}\"", i + 1));
@@ -246,9 +249,12 @@ struct PartWriter<'a> {
     beams: HashMap<usize, [Option<&'static str>; 4]>,
     /// Endings by the item index of the barline they reach.
     endings: HashMap<usize, EndingSpan>,
+    /// Rests that all staves have for several bars, by the index of the first one: how many bars.
+    multi_rests: HashMap<usize, u16>,
 }
 
-fn part_writers(voices: &[Staff], divisions: u32) -> Vec<PartWriter<'_>> {
+fn part_writers<'a>(score: &'a Score, range: Range<usize>, divisions: u32, rests: &[MultiRest]) -> Vec<PartWriter<'a>> {
+    let voices = &score.staves[range.clone()];
     let is_barline = |i: &&StaffItem| matches!(i, StaffItem::Barline(_));
     let first_barlines = voices[0].items.iter().filter(is_barline).count();
     let voices = voices.iter().zip(placements(voices)).enumerate();
@@ -268,6 +274,7 @@ fn part_writers(voices: &[Staff], divisions: u32) -> Vec<PartWriter<'_>> {
             open_words: Vec::new(),
             beams: beam_marks(staff),
             endings: ending_spans(&staff.items).into_iter().map(|s| (s.end, s)).collect(),
+            multi_rests: rests.iter().filter_map(|r| Some((r.rests[range.start + i]?.0, r.bars))).collect(),
         })
         .collect()
 }
@@ -347,6 +354,13 @@ impl PartWriter<'_> {
             }
         }
         while let Some(item) = items.get(index) {
+            if let Some(bars) = self.multi_rests.get(&(start + index)).filter(|_| self.is_first()) {
+                x.open("attributes");
+                x.open("measure-style");
+                x.leaf("multiple-rest", &bars.to_string());
+                x.close("measure-style");
+                x.close("attributes");
+            }
             index += match item {
                 StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
                     self.write_attributes(x, &items[index..], false)

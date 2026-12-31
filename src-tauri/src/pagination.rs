@@ -15,6 +15,7 @@ use crate::beaming::{beamed_items, item_ticks};
 use crate::fermatas::marks_end;
 use crate::rehearsal;
 use crate::line_breaks;
+use crate::multi_rests;
 use crate::hairpins::is_played;
 use crate::layout::{draw_music, DrawPrimitive, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
@@ -640,6 +641,7 @@ fn name_indent(staves: &[Staff], width: f32) -> f32 {
 /// Breaks the score into lines of `width` layout units, choosing the breaks that need the least
 /// stretching overall. Every line but the first starts with its bar number.
 pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16) -> Vec<System> {
+    let score = &multi_rests::collapse(score);
     let staves = &score.staves;
     if staves.is_empty() {
         return Vec::new();

@@ -32,6 +32,7 @@ export type KeyAction =
   | { kind: "text"; below: boolean }
   | { kind: "rehearsal" }
   | { kind: "ending" }
+  | { kind: "barRests" }
   | { kind: "jumps" }
   | { kind: "transpose" }
   | { kind: "play"; fromCursor: boolean }
@@ -217,10 +218,13 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       const key = e.shiftKey ? "MezzoForte" : "Forte";
       return { kind: "editor", cmd: { action: "PressDynamic", key } };
     }
-    case "r":
-    case "R":
+    case "a":
+    case "A":
       if (e.shiftKey) return { kind: "rehearsal" };
       return { kind: "editor", cmd: { action: "ToggleRehearsalMark" } };
+    case "r":
+    case "R":
+      return { kind: "barRests" };
     case "e":
     case "E":
       return { kind: "ending" };

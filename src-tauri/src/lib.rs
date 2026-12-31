@@ -22,6 +22,7 @@ pub mod lyrics;
 pub mod midi;
 pub mod mixer;
 pub mod model;
+mod multi_rests;
 pub mod musicxml;
 pub mod nwc;
 pub mod pagination;
@@ -61,7 +62,7 @@ use document::{ExportFormat, Exported, LoadedDocument};
 use editor::{EditorCommand, EditorState, StatusSnapshot};
 use gm::InstrumentFamily;
 use mixer::{channel_setups, Mixer, MixerStaff};
-use layout::{build_layout, build_playhead, LayoutScene, PlayheadTrack};
+use layout::{build_layout, LayoutScene, PlayheadTrack};
 use pagination::{print_pages, printed_title, PaperSize, PrintLayout, PrintOptions};
 use parts::{list_parts, Part};
 use recovery::{FoundCopy, Recovery, UnsavedWork};
@@ -96,6 +97,8 @@ pub struct EditorFrame {
     pub file_path: Option<String>,
     /// What the opened file has that the score could not keep.
     pub unsupported: Vec<String>,
+    /// New places for the playheads, when notes have moved on the page while playing.
+    pub playhead: Option<Vec<PlayheadTrack>>,
 }
 
 impl AppState {
@@ -155,6 +158,7 @@ fn frame_from(editor: &EditorState) -> EditorFrame {
         status: editor.status(),
         file_path: editor.file_path.clone(),
         unsupported: editor.unsupported.clone(),
+        playhead: None,
     }
 }
 
@@ -192,6 +196,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
         state.audio.stop();
     }
     let staves = editor.staff_ids().to_vec();
+    let open_rests = editor.open_rests.clone();
     editor.apply(cmd.clone());
     if staves != editor.staff_ids() {
         state.staves_rearranged(&editor, &staves)?;
@@ -226,7 +231,10 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     {
         state.audio.audition(notes);
     }
-    let frame = frame_from(&editor);
+    let mut frame = frame_from(&editor);
+    if open_rests != editor.open_rests && state.audio.position().is_some() {
+        frame.playhead = Some(editor.playhead());
+    }
     drop(editor);
     if replaces_score {
         state.work_settled();
@@ -432,7 +440,7 @@ fn play(state: State<'_, AppState>, from_cursor: bool) -> Result<PlaybackStart, 
         } else {
             0.0
         };
-        let tracks = build_playhead(&editor.score, &timeline);
+        let tracks = editor.playhead();
         (Arc::new(timeline), tracks, start)
     };
     state.audio.play(timeline, start_seconds)?;

@@ -171,6 +171,10 @@ pub(crate) fn ink_top(drawn: &[DrawPrimitive], x1: f32, x2: f32) -> Option<f32> 
                 ("smufl", Some('\u{E050}'..='\u{E07F}')) => (size * 0.7, size * 1.1),
                 ("smufl", Some('\u{E4C0}')) => (size * 0.6, size * 0.45),
                 ("smufl", Some('\u{E0A0}'..='\u{E0FF}' | '\u{E4A0}'..='\u{E4BF}')) => (size * 0.3, STEP_Y),
+                // The number of a rest for several bars
+                ("smufl", Some('\u{E080}'..='\u{E089}')) => {
+                    (text.chars().count() as f32 * size * 0.45, STAFF_LINE_SPACING)
+                }
                 ("smufl", _) => (size * 0.3, STAFF_LINE_SPACING * 1.5),
                 ("italic" | "lyric", _) => (lyrics::text_width(text) * size / lyrics::TEXT_SIZE, size * 0.75),
                 _ => (text.chars().count() as f32 * size * 0.58, size * 0.75),

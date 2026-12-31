@@ -17,6 +17,7 @@ import {
 } from "./bridge";
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { createContextMenu } from "./context-menu";
+import { createBarRestPanel } from "./bar-rests";
 import { createEndingPanel } from "./endings";
 import { createJumpPanel } from "./jumps";
 import { createExportPanel } from "./export";
@@ -208,6 +209,7 @@ function describeEntry(frame: EditorFrame): string {
 
 function updateUI(frame: EditorFrame): void {
   currentFrame = frame;
+  if (playback && frame.playhead) playback.tracks = frame.playhead;
   cursorView.show(frame);
   caret.show(frame.scene);
   const s = frame.status;
@@ -423,6 +425,12 @@ const playbackTempo = createPlaybackTempo({
 });
 
 const endings = createEndingPanel({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
+const barRests = createBarRestPanel({
   update: updateUI,
   toast: showToast,
   focusScore: () => canvas.focus(),
@@ -649,7 +657,7 @@ window.addEventListener("pointerdown", () => {
 window.addEventListener("keydown", (e) => {
   // While a panel has focus, its controls get the keys (Space toggles, Esc closes).
   if (signatures.owns(e.target) || endings.owns(e.target) || exportPanel.owns(e.target)) return;
-  if (jumps.owns(e.target)) return;
+  if (jumps.owns(e.target) || barRests.owns(e.target)) return;
   if (playbackTempo.owns(e.target) && e.key !== "F5") return; // to hear the tempo
   if (transposeDialog.owns(e.target)) return;
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
@@ -783,6 +791,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "ending") {
     if (!repeat) endings.toggle();
+    return;
+  }
+  if (action.kind === "barRests") {
+    if (!repeat) barRests.toggle();
     return;
   }
   if (action.kind === "jumps") {

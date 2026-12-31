@@ -54,6 +54,23 @@ impl Selection {
         self.ranges.iter().cloned()
     }
 
+    /// Where the selection starts and ends on each staff, and its anchor.
+    pub(crate) fn ends(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let ranges = self.ranges.iter().flat_map(|(staff, r)| [(*staff, r.start), (*staff, r.end)]);
+        ranges.chain([(self.anchor.staff_index, self.anchor.item_index)])
+    }
+
+    /// The same selection in a score with other indices, which `index` gives by staff.
+    pub(crate) fn moved(&self, index: impl Fn(usize, usize) -> usize) -> Self {
+        let Self { anchor, ranges, stepping } = self;
+        let ranges = ranges.iter().map(|(s, r)| (*s, index(*s, r.start)..index(*s, r.end)));
+        Self {
+            anchor: Cursor { item_index: index(anchor.staff_index, anchor.item_index), ..*anchor },
+            ranges: ranges.collect(),
+            stepping: *stepping,
+        }
+    }
+
     /// Selected items of a staff.
     pub fn on_staff(&self, staff: usize) -> Option<Range<usize>> {
         let found = self.ranges.iter().find(|(s, range)| *s == staff && !range.is_empty());
@@ -270,6 +287,13 @@ impl EditorState {
             staves: selection.ranges.iter().map(copied).collect(),
         });
         true
+    }
+
+    /// Deletes items on the staff with the cursor.
+    pub(crate) fn delete_items(&mut self, range: Range<usize>) {
+        let anchor = Cursor { item_index: range.start, ..self.cursor };
+        self.selection = Some(Selection { anchor, ranges: vec![(self.cursor.staff_index, range)], stepping: false });
+        self.delete_selection();
     }
 
     pub(crate) fn delete_selection(&mut self) {
@@ -726,7 +750,7 @@ pub(crate) fn rests(ticks: u32) -> Vec<StaffItem> {
         let mut lengths = Vec::new();
         for base in [Whole, Half, Quarter, Eighth, Sixteenth, ThirtySecond, SixtyFourth] {
             for (dots, tuplet) in [(0, None), (1, None), (0, tuplet)] {
-                let rest = StaffItem::Rest(Duration { base, dots, tuplet, fills_bar: None });
+                let rest = StaffItem::Rest(Duration { base, dots, tuplet, fills_bar: None, bars: 1 });
                 lengths.push((item_ticks(&rest), rest));
             }
         }

@@ -18,6 +18,7 @@ use crate::rehearsal;
 use crate::slurs::{self, is_slurred};
 use crate::texts;
 use crate::tuplets::BRACKET_ROOM;
+use crate::multi_rests::NUMBER_ROOM;
 use crate::voices::{groups, placements, Placement};
 
 /// One syllable under a note.
@@ -241,7 +242,9 @@ fn highest_ink(voices: &[Staff], stems: &[StemRoom]) -> f32 {
 /// How far the noteheads reach out of a staff, from its top line.
 fn notes_above(staff: &Staff) -> f32 {
     let highest = staff.items.iter().flat_map(|i| i.notes()).map(|n| n.pos).max().unwrap_or(0);
-    (highest - 4) as f32 * STEP_Y + 14.0
+    let notes = (highest - 4) as f32 * STEP_Y + 14.0;
+    let has_number = staff.items.iter().any(|i| i.multi_rest().is_some());
+    if has_number { notes.max(NUMBER_ROOM) } else { notes }
 }
 
 /// Height of the marks over the notes of a staff, without its tempo marks and texts.

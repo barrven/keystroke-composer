@@ -61,7 +61,6 @@ enum Loss {
     SymbolText,
     PluginObjects,
     CurveDirections,
-    MultiBarRests,
     Unknown,
 }
 
@@ -99,7 +98,6 @@ impl Loss {
             Loss::SymbolText => "symbol-font text",
             Loss::PluginObjects => "NoteWorthy plug-in objects",
             Loss::CurveDirections => "slurs and ties set to go above or below, now automatic",
-            Loss::MultiBarRests => "signs for rests of several bars",
             Loss::Unknown => "items that could not be read",
         }
     }
@@ -427,7 +425,6 @@ impl StaffBuilder {
             _ if kind.starts_with("Lyric") => return self.verse(record, losses),
             // The app spaces notes and staves itself
             "Spacer" | "Boundary" => return,
-            "RestMultiBar" => return losses.add(Loss::MultiBarRests),
             "SustainPedal" => return losses.add(Loss::PedalMarks),
             "MPC" => return losses.add(Loss::MidiControllers),
             "Instrument" => return losses.add(Loss::InstrumentChanges),
@@ -445,6 +442,7 @@ impl StaffBuilder {
             "Bar" => self.bar(record, losses),
             "Note" | "Chord" | "RestChord" => self.notes(record, losses),
             "Rest" => self.rest(record, losses),
+            "RestMultiBar" => self.multi_bar_rest(record),
             "Tempo" => self.tempo(record, losses),
             "Dynamic" => self.dynamic(record, losses),
             "Text" => self.text_object(record, losses),
@@ -741,6 +739,21 @@ impl StaffBuilder {
         Some(())
     }
 
+    /// One sign for several bars, which the score has one by one. The barline after the last is an
+    /// item of its own.
+    fn multi_bar_rest(&mut self, record: &Record) -> Option<()> {
+        let bars = record.number::<u16>("NumBars").filter(|n| (1..=999).contains(n))?;
+        self.set_hairpin(None);
+        let whole = Duration { base: DurationBase::Whole, ..Duration::default() };
+        for n in 0..bars {
+            if n > 0 {
+                self.push(StaffItem::Barline(BarlineType::Single));
+            }
+            self.push(StaffItem::Rest(whole));
+        }
+        Some(())
+    }
+
     fn common_losses(&mut self, record: &Record, losses: &mut Losses) {
         let any = |flags: &[&str]| {
             flags
@@ -996,6 +1009,7 @@ fn parse_duration(record: &Record, key: &str) -> Option<Duration> {
         dots,
         tuplet: record.has(key, "Triplet").then_some(Tuplet::TRIPLET),
         fills_bar: None,
+        bars: 1,
     })
 }
 

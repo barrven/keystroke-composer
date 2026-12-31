@@ -50,7 +50,7 @@ mod tests {
     use crate::spacing::miscounted_bars;
 
     const WHOLE: StaffItem =
-        StaffItem::Rest(Duration { base: DurationBase::Whole, dots: 0, tuplet: None, fills_bar: None });
+        StaffItem::Rest(Duration { base: DurationBase::Whole, dots: 0, tuplet: None, fills_bar: None, bars: 1 });
     const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
 
     fn time(numerator: u8, denominator: u8) -> StaffItem {

@@ -113,6 +113,7 @@ keystroke-composer/
 │   ├── keymap.ts                # NoteWorthy-style single-keystroke bindings
 │   ├── lyrics.ts                # Text field for typing lyrics on the score
 │   ├── endings.ts               # Ending panel
+│   ├── bar-rests.ts             # Panel for several bars of rest
 │   ├── jumps.ts                 # D.C., D.S. and coda panel
 │   ├── menu-bar.ts              # File, Edit, View and Help menus in the title bar
 │   ├── themes.ts                # Color themes, and which one is in use
@@ -146,6 +147,7 @@ keystroke-composer/
         ├── main.rs              # Desktop binary entry point
         ├── model.rs             # Canonical Score / Staff / StaffItem AST
         ├── bar_rests.rs         # Whole rests that stand for an entire bar
+        ├── multi_rests.rs       # Bars of rest in a row, drawn as one multi-measure rest
         ├── editor.rs            # Cursor navigation, note/rest/chord entry, undo/redo
         ├── beaming.rs           # Beam grouping (by beat + manual overrides) and geometry
         ├── texts.rs             # Free text above or below a staff
@@ -212,6 +214,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Enter` / tap `Alt` | Insert note at cursor pitch and selected duration, at the blinking cursor. Does nothing on a highlighted barline, clef or signature |
 | `Ctrl+Enter` | Add notehead at cursor pitch to the note before the cursor, or to the selected note or chord |
 | `Space` | Insert rest of selected duration, in the same place. A whole rest alone in its bar fills the bar in any time signature |
+| `R` | Enter several bars of rest, drawn as one multi-measure rest |
 | `Tab` | Insert barline at the cursor; in a middle or bottom voice, go past the one that is there |
 | `Shift+Tab` | Cycle the barline at the cursor: single / start repeat / end repeat / double / final |
 | `Backspace` / `Delete` | Delete the item before / after the cursor, or the selection or highlighted sign |
@@ -224,8 +227,8 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `L` | Type lyrics, from the note after the cursor on |
 | `X` / `Shift+X` | Text above / below the staff, at the note after the cursor |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
-| `R` | The next rehearsal letter or number at the start of the bar with the cursor, or take it away |
-| `Shift+R` | Type a rehearsal mark: a letter, a number or a name |
+| `A` | The next rehearsal letter or number at the start of the bar with the cursor, or take it away |
+| `Shift+A` | Type a rehearsal mark: a letter, a number or a name |
 | `D` | D.C., D.S., Fine, To Coda, and the segno and coda signs, in the bar with the cursor |
 | `U` | Fermata on or off, on the note after the cursor, or on the last one at the end of a bar |
 | `H` / `Shift+H` | Start or end a crescendo / diminuendo wedge at the cursor |
@@ -353,12 +356,21 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 
 ## Rehearsal Marks
 
-`R` puts a rehearsal mark in a box at the start of the bar with the cursor, and takes it away again. The first one is `A`, and each further one is the next letter. When you add or remove one in between, the letters after it change to match.
+`A` puts a rehearsal mark in a box at the start of the bar with the cursor, and takes it away again. The first one is `A`, and each further one is the next letter. When you add or remove one in between, the letters after it change to match.
 
-- `Shift+R`, or double-clicking a mark, lets you type it. For numbers, type `1` as the first one: the marks after it become numbers, too. A name such as `Solo` is not counted.
+- `Shift+A`, or double-clicking a mark, lets you type it. For numbers, type `1` as the first one: the marks after it become numbers, too. A name such as `Solo` is not counted.
 - Marks are printed above the top staff and on every part.
 - Cutting or deleting a whole bar takes its mark along, and copies have none.
 - MusicXML keeps rehearsal marks. NoteWorthy has nothing like them, so the export writes them as bold text.
+
+## Multi-Measure Rests
+
+`R`, or **Insert > Multi-Measure Rest**, enters as many bars of rest as you type. They start at the cursor, or at the next barline when the bar has notes before the cursor. Bars of rest are drawn as one thick bar with their number, also those entered one by one or opened from a file.
+
+- In a full score that takes a rest on every staff, because the bars have to line up. A staff that has already ended doesn't count. In a printed part, only the part's own staves have to rest, so parts have more of them.
+- A new clef, key, time signature or tempo, a text, a rehearsal mark, a dynamic, a repeat sign, an ending, a fermata or a new line starts another rest.
+- To change one of the bars, move into the rest with `Left` or `Right`. It opens into its single bars and closes again when you leave it. `Ctrl+Left/Right` goes past it, and `Backspace` or `Delete` beside it deletes all of it.
+- MusicXML files say where these rests are, so other programs can show them too. NoteWorthy text has the single bars.
 
 ## Repeats and Endings
 

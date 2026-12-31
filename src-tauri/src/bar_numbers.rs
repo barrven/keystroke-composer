@@ -34,6 +34,8 @@ fn openings(items: &[StaffItem]) -> impl Iterator<Item = (usize, usize)> + '_ {
             return opens.then_some((i, number));
         }
         empty &= item_ticks(item) == 0;
+        // A multi-measure rest is drawn as one item, but every bar in it counts.
+        number += item.multi_rest().map_or(0, |bars| usize::from(bars) - 1);
         None
     })
 }
@@ -89,22 +91,18 @@ mod tests {
     use super::*;
     use crate::editor::EditorState;
     use crate::layout::build_layout;
-    use crate::model::{Duration, DurationBase};
+    use crate::model::{Duration, DurationBase, NoteEvent};
     use crate::pagination::layout_systems;
 
-    const REST: StaffItem = StaffItem::Rest(Duration {
-        base: DurationBase::Whole,
-        dots: 0,
-        tuplet: None,
-        fills_bar: None,
-    });
     const BAR: StaffItem = StaffItem::Barline(BarlineType::Single);
 
     fn editor(bars: usize, interval: u16) -> EditorState {
         let mut ed = EditorState::new();
         ed.bar_number_interval = interval;
+        let duration = Duration { base: DurationBase::Whole, ..Duration::default() };
+        let note = StaffItem::Note(NoteEvent { duration, ..NoteEvent::default() });
         for staff in &mut ed.score.staves {
-            staff.items.extend((0..bars).flat_map(|_| [REST, BAR]));
+            staff.items.extend((0..bars).flat_map(|_| [note.clone(), BAR]));
         }
         ed
     }
@@ -155,5 +153,22 @@ mod tests {
         expected.sort_unstable();
         expected.dedup();
         assert_eq!(all, expected);
+    }
+
+    #[test]
+    fn every_bar_of_a_multi_measure_rest_counts() {
+        let mut ed = editor(8, 1);
+        let duration = Duration { base: DurationBase::Whole, ..Duration::default() };
+        for staff in &mut ed.score.staves {
+            let bars = staff.items.iter_mut().filter(|i| matches!(i, StaffItem::Note(_)));
+            bars.skip(2).take(4).for_each(|bar| *bar = StaffItem::Rest(duration));
+        }
+        assert_eq!(on_screen(&ed), [2, 3, 7, 8]);
+        let mut print: Vec<usize> = (layout_systems(&ed.score, 900.0, 1).iter())
+            .flat_map(|line| numbers(&line.primitives))
+            .map(|n| n.0)
+            .collect();
+        print.sort_unstable();
+        assert_eq!(print, [2, 3, 7, 8]);
     }
 }

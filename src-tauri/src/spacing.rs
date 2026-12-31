@@ -12,6 +12,7 @@ use crate::dynamics::{level_rooms, LevelRoom};
 use crate::layout::head_center;
 use crate::lyrics::LyricRoom;
 use crate::model::{Duration, DurationBase, Staff, StaffItem};
+use crate::multi_rests;
 use crate::signatures::items_for_spacing;
 
 pub const BARLINE_ADVANCE: f32 = 26.0;
@@ -184,7 +185,7 @@ pub fn miscounted_bars(staff: &Staff) -> Vec<Option<usize>> {
                 opened_by = Some(index);
                 ticks = 0;
             }
-            _ => ticks += item_ticks(item),
+            _ => ticks += item_ticks(item) / u32::from(item.multi_rest().unwrap_or(1)),
         }
     }
     if ticks > measure {
@@ -215,6 +216,7 @@ pub(crate) fn item_advance(item: &StaffItem) -> f32 {
             .first()
             .map(|n| note_spacing(n.duration))
             .unwrap_or(42.0),
+        _ if item.multi_rest().is_some() => multi_rests::LENGTH + multi_rests::GAP,
         StaffItem::Rest(d) | StaffItem::Space(d) => note_spacing(*d),
         StaffItem::Tempo(_) => 14.0,
         StaffItem::Ending(_)

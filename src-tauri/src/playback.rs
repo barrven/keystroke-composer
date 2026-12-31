@@ -926,7 +926,7 @@ mod tests {
     fn dotted_and_triplet_durations_are_exact() {
         let d = |base, dots, triplet: bool| {
             let tuplet = triplet.then_some(crate::tuplets::Tuplet::TRIPLET);
-            duration_ticks(Duration { base, dots, tuplet, fills_bar: None })
+            duration_ticks(Duration { base, dots, tuplet, fills_bar: None, bars: 1 })
         };
         assert_eq!(d(DurationBase::Quarter, 1, false), TICKS_PER_QUARTER * 3 / 2);
         assert_eq!(d(DurationBase::Eighth, 0, true) * 3, TICKS_PER_QUARTER);

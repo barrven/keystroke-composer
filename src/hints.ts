@@ -42,7 +42,7 @@ const STEM: Hint = ["S", "Stem"];
 const DYNAMICS: Hint = ["P F", "Dynamics"];
 const SIGNATURES: Hint = ["C K M", "Clef, key, time"];
 const TEXT: Hint = ["X", "Text"];
-const REHEARSAL: Hint = ["R", "Rehearsal mark"];
+const REHEARSAL: Hint = ["A", "Rehearsal mark"];
 const JUMPS: Hint = ["D", "D.C., coda"];
 
 /** For a highlighted sign that a key changes. */
@@ -75,7 +75,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
         STEM,
       ]);
     case "AfterBarline":
-      return entering(status, altEnters, [["Shift+Tab", "Change barline"], ["E", "Ending"], SIGNATURES, REHEARSAL, JUMPS]);
+      return entering(status, altEnters, [["Shift+Tab", "Change barline"], ["R", "Bars of rest"], ["E", "Ending"], SIGNATURES, REHEARSAL, JUMPS]);
     case "Barline":
       return sign("Barline", ["Shift+Tab", "Change barline"], ["E", "Ending"], REHEARSAL, JUMPS, ["N", "New line in print"]);
     case "Clef":
