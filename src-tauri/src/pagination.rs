@@ -10,6 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bar_numbers;
 use crate::beaming::{beamed_items, item_ticks};
 use crate::fermatas::marks_end;
 use crate::line_breaks;
@@ -39,7 +40,6 @@ const MAX_LAST_STRETCH: f32 = 1.5;
 /// Layout units from the left end of the staff lines to the first item, as in the editor.
 const FIRST_ITEM_X: f32 = 16.0;
 const STAFF_NAME_SIZE: f32 = 26.0;
-const BAR_NUMBER_SIZE: f32 = 20.0;
 /// Tempo marks, triplet numbers and the like are sized for the screen and need this on paper.
 const SMALL_TEXT: f32 = 14.0;
 pub(crate) const SMALL_TEXT_SCALE: f32 = 1.4;
@@ -68,6 +68,9 @@ pub struct PrintOptions {
     pub staff_mm: f32,
     /// Staves of the part to print; all of them when empty.
     pub staves: Vec<usize>,
+    /// From the settings, not from the frontend.
+    #[serde(skip)]
+    pub bar_number_interval: u16,
 }
 
 /// A score laid out on pages. All sizes are in points.
@@ -117,14 +120,14 @@ pub fn print_pages(
         return Err("That staff size can't be printed".to_string());
     }
     if options.staves.is_empty() {
-        return Ok((paginate(score, title, None, options.paper, options.staff_mm), None));
+        return Ok((paginate(score, title, None, options), None));
     }
     let part = list_parts(score)
         .into_iter()
         .find(|p| p.staves == options.staves)
         .ok_or("That part is no longer in the score")?;
     let staves = extract(score, &part.staves);
-    let layout = paginate(&staves, title, Some(&part.name), options.paper, options.staff_mm);
+    let layout = paginate(&staves, title, Some(&part.name), options);
     Ok((layout, Some(part.name)))
 }
 
@@ -132,9 +135,9 @@ fn paginate(
     score: &Score,
     title: &str,
     part: Option<&str>,
-    paper: PaperSize,
-    staff_mm: f32,
+    options: &PrintOptions,
 ) -> PrintLayout {
+    let PrintOptions { paper, staff_mm, bar_number_interval, .. } = *options;
     let (width, height) = paper.points();
     let content_width = width - 2.0 * MARGIN;
     let bottom = height - MARGIN - FOOTER;
@@ -143,14 +146,14 @@ fn paginate(
     // Scores with many staves are drawn smaller, so that a system always fits on a page.
     let mut scale = scale_for(staff_mm);
     let system_gap = SYSTEM_GAP * staff_mm / COMMON_STAFF_MM;
-    let mut systems = layout_systems(score, content_width / scale);
+    let mut systems = layout_systems(score, content_width / scale, bar_number_interval);
     for _ in 0..4 {
         let tallest = systems.iter().map(|s| s.height() * scale).fold(0.0, f32::max);
         if tallest <= bottom - first_top {
             break;
         }
         scale *= 0.98 * (bottom - first_top) / tallest;
-        systems = layout_systems(score, content_width / scale);
+        systems = layout_systems(score, content_width / scale, bar_number_interval);
     }
 
     let mut pages = vec![PrintPage {
@@ -503,24 +506,6 @@ fn opening(staff: &Staff, start: usize) -> Opening {
     }
 }
 
-/// Number of the bar that contains `end`, not counting a repeat sign right after a barline as a
-/// bar of its own.
-fn bar_number(staff: &Staff, end: usize) -> usize {
-    let mut number = 1;
-    let mut empty = true;
-    for item in &staff.items[..end] {
-        if let StaffItem::Barline(kind) = item {
-            if !(empty && *kind == BarlineType::RepeatStart) {
-                number += 1;
-            }
-            empty = true;
-        } else if item_ticks(item) > 0 {
-            empty = false;
-        }
-    }
-    number
-}
-
 /// Positions of the items on one line before it is stretched. Each staff holds its opening items
 /// followed by its part of the score.
 struct Line {
@@ -649,8 +634,8 @@ fn name_indent(staves: &[Staff], width: f32) -> f32 {
 }
 
 /// Breaks the score into lines of `width` layout units, choosing the breaks that need the least
-/// stretching overall.
-pub(crate) fn layout_systems(score: &Score, width: f32) -> Vec<System> {
+/// stretching overall. Every line but the first starts with its bar number.
+pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16) -> Vec<System> {
     let staves = &score.staves;
     if staves.is_empty() {
         return Vec::new();
@@ -722,16 +707,16 @@ pub(crate) fn layout_systems(score: &Score, width: f32) -> Vec<System> {
             if end == last && !closed {
                 line.right = line.right.max(room); // still being written
             }
-            let mut system = draw_line(score, &openings[start], &line, end == last);
+            let mut system = draw_line(score, &openings[start], &line, end == last, bar_number_interval);
             system.scale = (room / line.right).min(1.0);
             if start == 0 {
                 system.indent = indent;
                 draw_staff_names(&mut system.primitives, staves, indent);
             } else {
                 let resume = openings[start][0].resume;
-                let number = bar_number(&staves[0], resume).to_string();
+                let number = bar_numbers::number_at(&staves[0].items, resume).to_string();
                 let y = bar_number_y(&system.primitives);
-                system.primitives.push(text(0.0, y, &number, BAR_NUMBER_SIZE, "italic", "left"));
+                system.primitives.push(text(0.0, y, &number, bar_numbers::PRINT_SIZE, "italic", "left"));
             }
             (system.ink_top, system.ink_bottom) = ink_extent(&system.primitives);
             system
@@ -751,7 +736,7 @@ fn bar_number_y(primitives: &[DrawPrimitive]) -> f32 {
     brackets.fold(-22.0, f32::min)
 }
 
-fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) -> System {
+fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool, bar_number_interval: u16) -> System {
     // The opening items repeat what is in force, so they are drawn as a small score of their own.
     let only = |items: Vec<Vec<StaffItem>>| Score {
         metadata: score.metadata.clone(),
@@ -770,6 +755,7 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool) ->
                 left: 0.0,
                 right: line.right,
                 fillers_of: None,
+                bar_number_interval,
             },
         )
     };
@@ -879,7 +865,11 @@ mod tests {
 
     /// The whole score at the common size.
     fn paginate(score: &Score, title: &str, paper: PaperSize) -> PrintLayout {
-        super::paginate(score, title, None, paper, COMMON_STAFF_MM)
+        super::paginate(score, title, None, &options(paper, COMMON_STAFF_MM))
+    }
+
+    fn options(paper: PaperSize, staff_mm: f32) -> PrintOptions {
+        PrintOptions { paper, staff_mm, staves: Vec::new(), bar_number_interval: 0 }
     }
 
     fn note(base: DurationBase) -> StaffItem {
@@ -904,7 +894,7 @@ mod tests {
         }
         let words = StaffItem::Text(StaffText::above("a text over all of these notes"));
         score.staves[0].items.extend([words, StaffItem::tempo(90), high.clone(), high]);
-        let system = &layout_systems(&score, 700.0)[0];
+        let system = &layout_systems(&score, 700.0, 0)[0];
         let y_of = |found: &dyn Fn(&str, &str) -> bool| {
             let ys = system.primitives.iter().filter_map(|p| match p {
                 DrawPrimitive::Text { y, text, font, .. } if found(text, font) => Some(*y),
@@ -920,7 +910,7 @@ mod tests {
     #[test]
     fn joined_staves_share_a_sign_a_name_and_their_barlines() {
         let mut score = piano(2);
-        let first_line = |score: &Score| layout_systems(score, 700.0).remove(0).primitives;
+        let first_line = |score: &Score| layout_systems(score, 700.0, 0).remove(0).primitives;
         let gap = |p: &DrawPrimitive| {
             // Vertical lines that begin where the upper staff ends
             matches!(p, DrawPrimitive::Line { x1, x2, y1, .. }
@@ -1077,7 +1067,7 @@ mod tests {
         let expected = [StaffItem::Clef(ClefType::Alto), StaffItem::KeySignature(2), repeat];
         assert_eq!(start.items, expected);
         assert_eq!(start.resume, 11);
-        assert_eq!(bar_number(&score.staves[0], start.resume), 2);
+        assert_eq!(bar_numbers::number_at(&score.staves[0].items, start.resume), 2);
     }
 
     #[test]
@@ -1115,7 +1105,7 @@ mod tests {
     #[test]
     fn staff_size_decides_how_much_fits() {
         let score = piano(90);
-        let print = |staff_mm| super::paginate(&score, "Song", None, PaperSize::A4, staff_mm);
+        let print = |staff_mm| super::paginate(&score, "Song", None, &options(PaperSize::A4, staff_mm));
         let (small, large) = (print(5.0), print(9.0));
         assert!(small.pages.len() < large.pages.len());
         for (layout, mm) in [(&small, 5.0), (&large, 9.0)] {
@@ -1129,14 +1119,14 @@ mod tests {
 
         let mut orchestra = piano(4);
         orchestra.staves = vec![orchestra.staves[0].clone(); 24];
-        let layout = super::paginate(&orchestra, "", None, PaperSize::A4, 9.0);
+        let layout = super::paginate(&orchestra, "", None, &options(PaperSize::A4, 9.0));
         assert!(layout.staff_mm < 9.0); // says that it had to be smaller
     }
 
     #[test]
     fn a_part_prints_alone_under_its_name() {
         let score = piano(300);
-        let mut options = PrintOptions { paper: PaperSize::A4, staff_mm: 7.0, staves: vec![1] };
+        let mut options = PrintOptions { staves: vec![1], ..options(PaperSize::A4, 7.0) };
         let (layout, part) = print_pages(&score, "Song", &options).unwrap();
         assert_eq!(part.as_deref(), Some("Bass"));
         assert_eq!(count_text(&layout.pages[0].blocks[0], "Bass"), 1);
@@ -1196,7 +1186,8 @@ mod tests {
             .unwrap_or_else(|_| r#"{"paper":"A4","staff_mm":7,"staves":[]}"#.to_string());
         let score = crate::document::load_document(&path).unwrap().score;
         let title = printed_title(&score, Some(&path));
-        let options = serde_json::from_str(&options).unwrap();
+        let mut options: PrintOptions = serde_json::from_str(&options).unwrap();
+        options.bar_number_interval = std::env::var("KC_BAR_NUMBERS").map_or(0, |n| n.parse().unwrap());
         let (layout, part) = print_pages(&score, &title, &options).unwrap();
         let job = serde_json::json!({ "title": title, "part": part, "layout": layout });
         let json = serde_json::json!({ "job": job, "parts": list_parts(&score) });

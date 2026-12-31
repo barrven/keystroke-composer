@@ -16,6 +16,8 @@ interface SettingsHost {
 export interface SettingsWindow {
   toggle(): void;
   current(): Settings;
+  /** For the settings that are not in the window but in the View menu. */
+  change(changes: Partial<Settings>): Promise<void>;
   /** Whether a key pressed on `target` belongs to the window. */
   owns(target: EventTarget | null): boolean;
 }
@@ -26,6 +28,7 @@ const USUAL: Settings = {
   volume: 100,
   alt_enters_note: true,
   autosave_seconds: 60,
+  bar_number_interval: 0,
   new_score: { staves: "TrebleAndBass", tempo: 120, composer: "" },
 };
 
@@ -67,6 +70,7 @@ export function createSettingsWindow(host: SettingsHost): SettingsWindow {
   /** What the window says now. A tempo that isn't one stays as it was. */
   function entered(): Settings {
     return {
+      ...settings,
       entry_sounds: entrySounds.checked,
       volume: Number(volume.value),
       alt_enters_note: altEntersNote.checked,
@@ -121,6 +125,10 @@ export function createSettingsWindow(host: SettingsHost): SettingsWindow {
       volume.focus();
     },
     current: () => settings,
+    change: (changes) => {
+      take({ ...settings, ...changes });
+      return changeSettings(settings);
+    },
     owns: (target) => target instanceof Node && dialog.contains(target),
   };
 }

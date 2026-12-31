@@ -485,6 +485,8 @@ export interface Settings {
   alt_enters_note: boolean;
   /** 0 for never. */
   autosave_seconds: number;
+  /** Bars from one bar number to the next, or 0 for none. */
+  bar_number_interval: number;
   new_score: { staves: StartingStaves; tempo: number; composer: string };
 }
 

@@ -59,6 +59,9 @@ const ACTIONS: Record<string, KeyAction> = {
   nordic: { kind: "theme", to: "nordic" },
   synthwave: { kind: "theme", to: "synthwave" },
   barWarnings: { kind: "barWarnings" },
+  ...Object.fromEntries(
+    [0, 1, 2, 4, 5, 8, 10].map((interval) => [`barNumbers${interval}`, { kind: "barNumbers", interval }]),
+  ),
   zoomIn: { kind: "zoom", to: "in" },
   zoomOut: { kind: "zoom", to: "out" },
   zoomReset: { kind: "zoom", to: "reset" },
