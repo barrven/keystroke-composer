@@ -85,7 +85,7 @@ pub fn find_wedges(page: &Image, staves: &[Staff]) -> Vec<Wedge> {
 }
 
 /// Pixels that are darker than the mean around them.
-fn ink_of(page: &Image, around: usize) -> Vec<bool> {
+pub fn ink_of(page: &Image, around: usize) -> Vec<bool> {
     let (width, height) = (page.width, page.height);
     let mut sums = vec![0u32; (width + 1) * (height + 1)];
     for y in 0..height {

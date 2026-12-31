@@ -71,6 +71,8 @@ pub enum Sign {
     Time(i64, i64),
     Dynamics { staff: usize, mark: String },
     Words { staff: usize, words: Words },
+    /// A rehearsal letter or number.
+    Mark { staff: usize, text: String },
     Wedge { staff: usize, end: WedgeEnd },
     OctaveShift { staff: usize, kind: &'static str },
 }
@@ -82,6 +84,7 @@ impl Sign {
             Sign::Clef { staff, .. }
             | Sign::Dynamics { staff, .. }
             | Sign::Words { staff, .. }
+            | Sign::Mark { staff, .. }
             | Sign::Wedge { staff, .. }
             | Sign::OctaveShift { staff, .. } => Some(*staff),
             Sign::Key(_) | Sign::Time(..) => None,

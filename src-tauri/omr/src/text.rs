@@ -126,7 +126,7 @@ fn line_around(area: &[usize], marked: &[f32], width: usize, to_page: (f32, f32)
     })
 }
 
-fn read_line(
+pub fn read_line(
     page: &Image,
     line: &TextLine,
     reader: &TextReader,

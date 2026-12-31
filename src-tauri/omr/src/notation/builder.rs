@@ -83,6 +83,9 @@ impl Builder {
 
     fn add(&mut self, group: &Group) {
         for symbol in &group.symbols {
+            if let Some(mark) = &symbol.mark {
+                self.sign(Sign::Mark { staff: staff_of(symbol), text: mark.clone() });
+            }
             for words in &symbol.words {
                 self.sign(Sign::Words { staff: staff_of(symbol), words: words.clone() });
             }

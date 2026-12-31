@@ -73,6 +73,17 @@ mod tests {
     }
 
     #[test]
+    fn rehearsal_marks_come_along_and_addresses_are_not_lyrics() {
+        let file = folder().join("tests/rehearsal-marks.pdf");
+        let loaded = load_pdf(&file, &folder().join("models"), |_| true).unwrap().unwrap();
+        let marks: Vec<(usize, String)> = crate::rehearsal::of(&loaded.score).into_iter().collect();
+        assert_eq!(marks, [(2, "A".to_string()), (6, "B".to_string())]);
+        assert_eq!(loaded.unsupported, Vec::<String>::new());
+        let saved = serde_json::to_string(&loaded.score).unwrap();
+        assert!(saved.contains("12 Example Road, Sampletown, Somewhere 10994"), "as one text");
+    }
+
+    #[test]
     fn problems_are_explained() {
         let hymn = folder().join("tests/amazing-grace.pdf");
         assert_eq!(load_pdf(&hymn, &folder().join("models"), |_| false), Ok(None));

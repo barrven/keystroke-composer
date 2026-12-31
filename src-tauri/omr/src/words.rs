@@ -2,6 +2,7 @@
 //! that they belong to.
 
 use crate::image::Image;
+use crate::marks::Mark;
 use crate::parts::Line;
 use crate::staves::Staff;
 use crate::symbol::{Syllable, Symbol, WedgeEnd, Words};
@@ -18,6 +19,8 @@ const FARTHEST_OTHER_WORDS: f32 = 5.0;
 const FARTHEST_NOTE: f32 = 5.0;
 /// This share of the words must be under notes, or it is an ordinary sentence.
 const UNDER_NOTES: f32 = 0.6;
+/// Fewer words than this can be close together by chance.
+const SENTENCE: usize = 5;
 
 /// What stands above the music of the first page.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -102,6 +105,35 @@ pub fn add_wedges(wedges: &[Wedge], staves: &[Staff], systems: &[Vec<Vec<usize>>
     }
 }
 
+/// Gives each rehearsal mark to the measure whose start it is closest to, in the top line of its system.
+/// `firsts` are the top staves of the systems.
+pub fn add_marks(marks: &[Mark], staves: &[Staff], firsts: &[usize], page: &mut [Vec<Line>]) {
+    for mark in marks {
+        let symbols = &mut page[mark.system][0].symbols;
+        let across = in_order(symbols);
+        let barlines = (0..symbols.len()).filter(|&i| symbols[i].is_barline());
+        let starts = barlines.filter_map(|i| Some((i, across[i]?)));
+        let starts = std::iter::once((0, staves[firsts[mark.system]].left)).chain(starts);
+        let first_after = |start: usize| {
+            let is_first = |i: &usize| {
+                (symbols[*i].is_timed() || symbols[*i].rhythm == "measureRest") && !symbols[*i].is_grace()
+            };
+            (start..symbols.len()).find(is_first)
+        };
+        // How far the start is outside of the mark, then from its middle.
+        let distance = |x: f32| {
+            let middle = (mark.left + mark.right) / 2.0;
+            ((mark.left - x).max(x - mark.right).max(0.0), (x - middle).abs())
+        };
+        let nearest = starts
+            .filter_map(|(start, x)| Some((first_after(start)?, distance(x))))
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        if let Some((i, _)) = nearest {
+            symbols[i].mark.get_or_insert_with(|| mark.text.clone());
+        }
+    }
+}
+
 /// Adds the text to the symbols of a page. `systems` has the numbers of the staves in each line.
 pub fn add_words(
     drawn: &Image,
@@ -170,7 +202,7 @@ pub fn add_words(
                 if follows || distance < FARTHEST_LYRICS * staff(above).unit {
                     let place = &places[above.0];
                     let notes = notes_of(&page[place.system][place.line].symbols, above.1 > 0, &heads[gap - 1], staff(above).unit);
-                    is_sung = looks_sung(&row, &notes, staff(above).unit);
+                    is_sung = looks_sung(&row, &notes, staff(above).unit) && !is_title(&row, staff(above));
                 }
             }
             rows.push((gap, row, is_sung));
@@ -221,7 +253,8 @@ fn rows_of(mut texts: Vec<&TextLine>) -> Vec<Row<'_>> {
             let nearest = row.texts.iter().min_by(|a, b| near(a).total_cmp(&near(b)));
             nearest.is_some_and(|t| {
                 let (from, to) = (x.clamp(t.left, t.right), ((t.left + t.right) / 2.0).clamp(text.left, text.right));
-                (t.y_at(from) - text.y_at(to)).abs() < 0.35 * t.height.min(text.height)
+                let is_same_size = t.height.max(text.height) < 1.6 * t.height.min(text.height);
+                is_same_size && (t.y_at(from) - text.y_at(to)).abs() < 0.35 * t.height.min(text.height)
             })
         });
         match fits {
@@ -446,6 +479,42 @@ fn match_in_order(
     result
 }
 
+/// Whether a text is an ordinary one, such as an address below the music. Its words are as close to
+/// each other as they can be, whereas words that are sung are as far apart as their notes.
+fn is_sentence(text: &TextLine) -> bool {
+    let pieces = pieces_of(&Row { texts: vec![text] });
+    let is_number = |p: &Piece| {
+        let digits = p.text.trim_matches(|c: char| !c.is_alphanumeric());
+        digits.len() >= 3 && digits.chars().all(|c| c.is_ascii_digit())
+    };
+    if pieces.iter().any(is_number) {
+        return true;
+    }
+    pieces.len() >= SENTENCE && are_close(&pieces, text.height)
+}
+
+/// Whether words follow each other like in a sentence.
+fn are_close(pieces: &[Piece], height: f32) -> bool {
+    let gaps = pieces.windows(2).map(|pair| (pair[1].left - pair[0].right) / height);
+    let (least, most) = gaps.fold((f32::MAX, 0.0f32), |(least, most), gap| (least.min(gap), most.max(gap)));
+    !pieces.iter().any(|p| p.goes_on) && most < 1.0 && most - least < 0.4
+}
+
+/// The name of the next piece on the page: a few words alone in the middle, below the staff.
+fn is_title(row: &Row, staff: &Staff) -> bool {
+    let [text] = row.texts[..] else {
+        return false;
+    };
+    let pieces = pieces_of(row);
+    let off = (text.left + text.right - staff.left - staff.right()) / 2.0;
+    pieces.len() > 1 && off.abs() < 0.05 * (staff.right() - staff.left) && are_close(&pieces, text.height)
+}
+
+/// The first part of a "cres - cen - do" that is spread out below the notes.
+fn is_crescendo(word: &str) -> bool {
+    matches!(word.trim_matches(|c: char| !c.is_alphabetic()), "cres" | "cresc" | "decres" | "dimi")
+}
+
 /// Whether a row is lyrics: several words, most of them right below a note each.
 fn looks_sung(row: &Row, notes: &[Sung], unit: f32) -> bool {
     let (_, pieces) = without_number(pieces_of(row));
@@ -453,6 +522,9 @@ fn looks_sung(row: &Row, notes: &[Sung], unit: f32) -> bool {
     let with_letters = words.iter().filter(|p| p.text.contains(char::is_alphabetic)).count();
     let others = words.iter().filter(|p| is_pedal(&p.text) || is_chord(&p.text)).count();
     if row.texts.iter().any(|t| is_notice(&t.text())) || others * 3 > words.len() {
+        return false;
+    }
+    if pieces_of(row).iter().any(|p| is_crescendo(&p.text)) || row.texts.iter().any(|t| is_sentence(t)) {
         return false;
     }
     if with_letters < 3 || with_letters * 3 < words.len() * 2 {
@@ -493,6 +565,7 @@ fn accept_short_lyrics<'a>(
             word.contains(char::is_alphabetic) && !is_instruction(word) && !is_pedal(word) && !is_chord(word)
         };
         let is_text = !pieces.is_empty()
+            && !is_title(row, staff(*gap))
             && pieces.iter().all(|p| is_word(&p.text))
             && !row.texts.iter().any(|t| is_notice(&t.text()));
         // It must also not be the only one of its kind.
@@ -649,7 +722,9 @@ fn add_text(
     let is_name = text.right < staff.left + staff.unit;
     // Page numbers and titles at the edge of the page are farther away.
     let is_far = distance > FARTHEST_OTHER_WORDS && !has_word && tempo.is_none();
-    if is_name || is_notice(&kept) || is_far || (tempo.is_none() && letters < 3 && !has_word) {
+    // Accents over some notes in a row look like letters.
+    let is_accents = kept.len() > 1 && (kept.chars().all(|c| c == 'A') || kept.chars().all(|c| "Vv".contains(c)));
+    if is_name || is_accents || is_notice(&kept) || is_far || (tempo.is_none() && letters < 3 && !has_word) {
         return;
     }
     let start = text.left + staff.unit;
@@ -838,6 +913,37 @@ mod tests {
         assert_eq!(symbols[0].words, [words("Andante", true, Some(72))]);
         assert_eq!(symbols[5].words, [words("poco rit.", false, None)]);
         assert_eq!(symbols.iter().map(|s| s.words.len()).sum::<usize>(), 2);
+    }
+
+    #[test]
+    fn sentences_are_not_lyrics() {
+        let notes: Vec<f32> = (0..20).map(|i| 150.0 + 40.0 * i as f32).collect();
+        for text in ["440 West Nyack Road, New York 10994", "Visit us to see our other music"] {
+            let (_, symbols) = page_with(&[line(text, 200.0, 370.0, 25.0)], &notes);
+            assert!(symbols.iter().all(|s| s.lyrics.is_empty()), "{text}");
+            let words: Vec<&str> = symbols.iter().flat_map(|s| &s.words).map(|w| w.text.as_str()).collect();
+            assert_eq!(words, [text]);
+        }
+    }
+
+    #[test]
+    fn titles_further_down_are_not_lyrics() {
+        let notes: Vec<f32> = (0..20).map(|i| 150.0 + 40.0 * i as f32).collect();
+        // In the middle of the staff, the composer in smaller letters beside it
+        let texts = [line("Joy to the World", 520.0, 400.0, 25.0), line("G. F. Handel", 900.0, 400.0, 15.0)];
+        let (_, symbols) = page_with(&texts, &notes);
+        assert!(symbols.iter().all(|s| s.lyrics.is_empty()));
+    }
+
+    #[test]
+    fn marks_go_to_the_closest_start_of_a_measure() {
+        let barline = |x: f32| Symbol { place: Some((x, 0.0)), ..Symbol::new("barline") };
+        let symbols = vec![note(200.0), note(300.0), barline(400.0), note(450.0), note(550.0), barline(650.0), note(700.0)];
+        let mut page = vec![vec![Line { is_grand_staff: false, symbols }]];
+        let mark = |text: &str, x: f32| Mark { text: text.into(), left: x - 20.0, right: x + 20.0, middle: 260.0, system: 0 };
+        add_marks(&[mark("A", 120.0), mark("B", 375.0), mark("C", 675.0)], &[staff(300.0)], &[0], &mut page);
+        let marks: Vec<Option<&str>> = page[0][0].symbols.iter().map(|s| s.mark.as_deref()).collect();
+        assert_eq!(marks, [Some("A"), None, None, Some("B"), None, None, Some("C")]);
     }
 
     #[test]
