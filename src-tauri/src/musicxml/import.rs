@@ -204,7 +204,7 @@ impl Lost {
             "segno" | "coda" => "segno and coda signs",
             "pedal" => "pedal marks",
             "octave-shift" => "octave lines (8va)",
-            "measure-style" => "multi-bar rests and slash notation",
+            "measure-style" => "slash notation and signs for repeated bars",
             "staff-details" => "staff line settings",
             "print" | "defaults" | "credit" => "page layout and formatting",
             _ => return self.add(format!("{} marks", name.replace('-', " "))),
@@ -749,6 +749,9 @@ impl<'a, 'l> PartReader<'a, 'l> {
                     if other.children().filter(Node::is_element).all(|n| {
                         n.has_tag_name("staff-lines") && text_of(n).trim() == "5"
                     }) => {}
+                // The bars of these rests are all there, and drawn together without being told.
+                "measure-style"
+                    if other.children().filter(Node::is_element).all(|n| n.has_tag_name("multiple-rest")) => {}
                 "divisions" | "staves" | "clef" | "key" | "time" | "transpose" | "instruments"
                 | "part-symbol" | "footnote" | "level" => {}
                 _ => self.lost.add_element(other),
@@ -1195,6 +1198,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 dots: dots as u8,
                 tuplet,
                 fills_bar: None,
+                bars: 1,
             }];
         }
 
@@ -1213,6 +1217,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 dots: 0,
                 tuplet: None,
                 fills_bar: None,
+                bars: 1,
             }];
         }
         pieces
@@ -1661,6 +1666,7 @@ fn decompose(ticks: i64) -> Vec<Duration> {
         dots,
         tuplet,
         fills_bar: None,
+        bars: 1,
     };
     // Dotted triplets are left out: a dotted triplet quarter is just a quarter.
     let single = [(0, None), (1, None), (2, None), (0, Some(Tuplet::TRIPLET))]

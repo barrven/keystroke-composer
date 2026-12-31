@@ -405,6 +405,10 @@
         <span>Rest</span>
         <span class="kc-menu-keys">Space</span>
       </button>
+      <button data-item="barRests" class="kc-menu-item" type="button" role="menuitem" data-key="m">
+        <span>Multi-Measure Rest…</span>
+        <span class="kc-menu-keys">R</span>
+      </button>
       <button class="kc-menu-item" type="button" role="menuitem" data-key="b" data-submenu="submenu-barline" aria-haspopup="menu" aria-expanded="false">
         <span>Barline</span>
         <svg class="kc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -712,6 +716,18 @@
       <span id="ending-error" class="kc-error hidden" role="alert">Type 1, 2 or a list like 1, 2 (up to 8)</span>
       <p class="kc-hint">A 2nd ending also puts the repeat sign before it.</p>
       <p class="kc-hint"><kbd class="kc-kbd">Shift+Tab</kbd> changes the barline at the cursor to other repeat signs.</p>
+    </div>
+
+    <!-- Panel for several bars of rest, run by src/bar-rests.ts -->
+    <div id="panel-bar-rests" class="kc-panel" popover tabindex="-1" aria-label="Multi-measure rest">
+      <form id="bar-rests-form" class="kc-panel-row">
+        <label for="bar-rests-input">Bars of rest</label>
+        <input id="bar-rests-input" class="kc-input" type="text" inputmode="numeric" autocomplete="off" value="4" aria-describedby="bar-rests-error" />
+        <button class="kc-btn" type="submit">Enter</button>
+      </form>
+      <span id="bar-rests-error" class="kc-error hidden" role="alert">Type a number from 1 to 200</span>
+      <p class="kc-hint">They are drawn as one rest where every staff rests, and in printed parts wherever that part does.</p>
+      <p class="kc-hint">Move the cursor into the rest to see its single bars.</p>
     </div>
 
     <!-- D.C., D.S. and coda panel, run by src/jumps.ts -->

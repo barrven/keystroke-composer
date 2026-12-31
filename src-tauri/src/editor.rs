@@ -142,6 +142,8 @@ pub enum EditorCommand {
     InsertNote,
     AddChordNote,
     InsertRest,
+    /// Enters this many bars of rest. See `multi_rests.rs` for how they are drawn.
+    InsertBarRests { bars: u16 },
     InsertBarline,
     DeleteBefore,
     DeleteAt,
@@ -225,6 +227,7 @@ impl EditorCommand {
                 | EditorCommand::SelectVoice { .. }
                 | EditorCommand::AddChordNote
                 | EditorCommand::InsertRest
+                | EditorCommand::InsertBarRests { .. }
                 | EditorCommand::InsertBarline
                 | EditorCommand::DeleteBefore
                 | EditorCommand::DeleteAt
@@ -276,6 +279,9 @@ pub struct EditorState {
     pub lyric_verse: Option<u8>,
     /// The cursor is on its item, a barline, clef or the like, and not before it. See `caret.rs`.
     pub(crate) on_sign: bool,
+    /// Rests for several bars whose bars show because the cursor went into them, by the tick they
+    /// start at. See `multi_rests.rs`.
+    pub(crate) open_rests: Vec<u32>,
     /// The duration to go back to when grace notes are switched on or off.
     other_duration: Duration,
     pub dirty: bool,
@@ -316,6 +322,7 @@ impl EditorState {
             playback_speed: 1.0,
             lyric_verse: None,
             on_sign: false,
+            open_rests: Vec::new(),
             other_duration: Duration { base: DurationBase::Eighth, ..Duration::default() },
             dirty: false,
             file_path: None,
@@ -344,12 +351,39 @@ impl EditorState {
         self.selection = None;
         self.lyric_verse = None;
         self.on_sign = false;
+        self.open_rests.clear();
         self.leave_signs();
         self.dirty = false;
         self.file_path = file_path;
         self.unsupported.clear();
         self.notice = None;
         self.playback_speed = 1.0;
+    }
+
+    /// This editor with a score drawn differently. Has no undo steps.
+    pub(crate) fn with_score(&self, score: Score, cursor: Cursor, selection: Option<Selection>) -> Self {
+        Self {
+            score,
+            cursor,
+            selection,
+            entry: self.entry,
+            view_width: self.view_width,
+            lyric_verse: self.lyric_verse,
+            on_sign: self.on_sign,
+            open_rests: self.open_rests.clone(),
+            staff_ids: self.staff_ids.clone(),
+            next_staff_id: self.next_staff_id,
+            ..Self::new()
+        }
+    }
+
+    /// Takes over where a command moved the cursor in a copy from `with_score`.
+    pub(crate) fn adopt_place(&mut self, copy: Self, cursor: Cursor, selection: Option<Selection>) {
+        self.cursor = cursor;
+        self.selection = selection;
+        self.on_sign = copy.on_sign;
+        self.lyric_verse = copy.lyric_verse;
+        self.notice = copy.notice;
     }
 
     pub fn load_document(&mut self, document: LoadedDocument) {
@@ -481,7 +515,7 @@ impl EditorState {
                 | EditorCommand::EditSetup { .. }
         );
         let place = (self.cursor.staff_index, self.cursor.item_index);
-        self.run(cmd);
+        self.run(cmd.clone());
         let moved = place != (self.cursor.staff_index, self.cursor.item_index);
         if !sets_on_sign && (moves || moved) || self.lyric_verse.is_some() {
             self.on_sign = false;
@@ -491,9 +525,13 @@ impl EditorState {
         if self.selection.is_none() {
             self.leave_signs();
         }
+        self.update_open_rests(&cmd);
     }
 
-    fn run(&mut self, cmd: EditorCommand) {
+    pub(crate) fn run(&mut self, cmd: EditorCommand) {
+        if self.run_in_view(&cmd) {
+            return;
+        }
         self.notice = None;
         let about_lyrics = matches!(
             cmd,
@@ -603,6 +641,12 @@ impl EditorState {
                 self.enter(StaffItem::Rest(self.entry.duration), selected);
                 self.dirty = true;
             }
+            EditorCommand::InsertBarRests { bars } => {
+                if self.takes_no_entry(selected) {
+                    return;
+                }
+                self.insert_bar_rests(self.entry_index(selected), bars);
+            }
             EditorCommand::InsertBarline => {
                 let at = Cursor { item_index: self.entry_index(selected), ..self.cursor };
                 if let Some(next) = voices::shared_barline(&self.score, &at) {
@@ -619,6 +663,10 @@ impl EditorState {
                 self.dirty = true;
             }
             EditorCommand::DeleteBefore => {
+                if let Some(bars) = self.rest_beside_cursor(false) {
+                    self.delete_items(bars);
+                    return;
+                }
                 let items = &self.score.staves[self.cursor.staff_index].items;
                 let mut before = self.current_item();
                 while let Some(sign) = before.filter(|&i| self.is_first_voices(i)) {
@@ -637,6 +685,10 @@ impl EditorState {
                 self.dirty = true;
             }
             EditorCommand::DeleteAt => {
+                if let Some(bars) = self.rest_beside_cursor(true) {
+                    self.delete_items(bars);
+                    return;
+                }
                 let items = &self.score.staves[self.cursor.staff_index].items;
                 let mut idx = hairpins::skip_marks(items, self.cursor.item_index);
                 while self.is_first_voices(idx) {

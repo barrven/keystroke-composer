@@ -66,14 +66,17 @@ pub(crate) fn center(items: &[StaffItem], xs: &[f32], index: usize) -> f32 {
     };
     let before = item_before(items, index);
     let next_left = match is_played(item) {
-        true => head_center(Some(item), xs[index]) - HALF_HEAD,
-        false => item_span(Some(item), xs[index]).0,
+        true if item.multi_rest().is_none() => head_center(Some(item), xs[index]) - HALF_HEAD,
+        _ => item_span(Some(item), xs[index]).0,
     };
     match before {
+        Some(i) if items[i].multi_rest().is_some() => (item_span(Some(&items[i]), xs[i]).1 + next_left) * 0.5,
         Some(i) if is_played(&items[i]) => {
             let head = head_center(Some(&items[i]), xs[i]);
             (head + AFTER_NOTE).min((head + HALF_HEAD + next_left) * 0.5)
         }
+        // Halfway from the barline to a rest for several bars
+        _ if item.multi_rest().is_some() => next_left - BESIDE_SIGN,
         // The first note of a bar
         _ if is_played(item) => next_left - 13.5,
         // An empty bar is entered from its start.

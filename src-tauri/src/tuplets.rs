@@ -169,7 +169,7 @@ mod tests {
     use DurationBase::*;
 
     fn note(base: DurationBase, dots: u8, tuplet: Option<Tuplet>) -> StaffItem {
-        let duration = Duration { base, dots, tuplet, fills_bar: None };
+        let duration = Duration { base, dots, tuplet, fills_bar: None, bars: 1 };
         StaffItem::Note(NoteEvent { duration, ..Default::default() })
     }
 
@@ -274,7 +274,7 @@ mod tests {
             for tuplet in (1..=12).filter_map(|normal| Tuplet::new(actual, normal)) {
                 for dots in 0..3 {
                     let ticks = |tuplet| {
-                        let d = Duration { base: SixtyFourth, dots, tuplet, fills_bar: None };
+                        let d = Duration { base: SixtyFourth, dots, tuplet, fills_bar: None, bars: 1 };
                         d.ticks(TICKS_PER_WHOLE / 4)
                     };
                     let (plain, short) = (ticks(None), ticks(Some(tuplet)));

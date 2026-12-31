@@ -31,6 +31,7 @@ fn duration(base: DurationBase, dots: u8) -> Duration {
         dots,
         tuplet: None,
         fills_bar: None,
+        bars: 1,
     }
 }
 
@@ -547,4 +548,18 @@ fn hidden_rests_leave_the_time_to_other_voices() {
     let import = staff_of("|Rest|Dur:Half|Visibility:Never\n|Note|Dur:Half|Pos:0\n");
     assert!(import.unsupported.is_empty());
     assert_eq!(import.score.staves[0].items[2], StaffItem::Space(duration(DurationBase::Half, 0)));
+}
+
+#[test]
+fn a_rest_for_several_bars_becomes_single_bars() {
+    let import = staff_of("|TimeSig|Signature:3/4\n|RestMultiBar|NumBars:3\n|Bar\n|Note|Dur:4th|Pos:0\n");
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let staff = &import.score.staves[0];
+    let rests = staff.items.iter().filter(|i| matches!(i, StaffItem::Rest(_))).count();
+    let bars = staff.items.iter().filter(|i| matches!(i, StaffItem::Barline(_))).count();
+    // One more ends the music.
+    assert_eq!((rests, bars), (3, 4));
+    assert_eq!(sounding(&import.score), [(9.0, 1.0, 71)]);
+    let unclear = staff_of("|RestMultiBar\n|Note|Dur:4th|Pos:0\n");
+    assert_eq!(unclear.unsupported.len(), 1);
 }

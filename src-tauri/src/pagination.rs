@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::beaming::{beamed_items, item_ticks};
 use crate::fermatas::marks_end;
 use crate::line_breaks;
+use crate::multi_rests;
 use crate::hairpins::is_played;
 use crate::layout::{draw_system, DrawPrimitive, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
@@ -516,6 +517,7 @@ fn bar_number(staff: &Staff, end: usize) -> usize {
             empty = true;
         } else if item_ticks(item) > 0 {
             empty = false;
+            number += usize::from(item.multi_rest().unwrap_or(1)) - 1;
         }
     }
     number
@@ -651,6 +653,7 @@ fn name_indent(staves: &[Staff], width: f32) -> f32 {
 /// Breaks the score into lines of `width` layout units, choosing the breaks that need the least
 /// stretching overall.
 pub(crate) fn layout_systems(score: &Score, width: f32) -> Vec<System> {
+    let score = &multi_rests::collapse(score);
     let staves = &score.staves;
     if staves.is_empty() {
         return Vec::new();

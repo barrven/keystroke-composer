@@ -30,6 +30,7 @@ export type KeyAction =
   | { kind: "signature"; which: SignatureKind }
   | { kind: "text"; below: boolean }
   | { kind: "ending" }
+  | { kind: "barRests" }
   | { kind: "jumps" }
   | { kind: "transpose" }
   | { kind: "play"; fromCursor: boolean }
@@ -215,6 +216,9 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       const key = e.shiftKey ? "MezzoForte" : "Forte";
       return { kind: "editor", cmd: { action: "PressDynamic", key } };
     }
+    case "r":
+    case "R":
+      return { kind: "barRests" };
     case "e":
     case "E":
       return { kind: "ending" };

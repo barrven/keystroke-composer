@@ -132,6 +132,7 @@ export type EditorCommand =
   | { action: "InsertNote" }
   | { action: "AddChordNote" }
   | { action: "InsertRest" }
+  | { action: "InsertBarRests"; bars: number }
   | { action: "InsertBarline" }
   | { action: "DeleteBefore" }
   | { action: "DeleteAt" }
@@ -413,6 +414,8 @@ export interface EditorFrame {
   file_path: string | null;
   /** What the opened file has that the score could not keep, such as "lyrics (12)". */
   unsupported: string[];
+  /** New places for the playheads, when notes have moved on the page while playing. */
+  playhead: PlayheadTrack[] | null;
 }
 
 /** One staff with its sound. */
