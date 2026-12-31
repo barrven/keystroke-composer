@@ -336,15 +336,28 @@ impl PartWriter<'_> {
         let marks = self.marks(start, &items);
         let mut index = 0;
         if number == 0 {
-            index += self.write_attributes(x, &items, true);
+            let mark = usize::from(matches!(items.first(), Some(StaffItem::Rehearsal(_))));
+            index += self.write_attributes(x, &items[mark..], true);
             if let Some(bpm) = base_bpm {
                 x.empty(&format!("sound tempo=\"{bpm}\""));
+            }
+            if mark > 0 {
+                self.write_item(x, items[0], start, marks[0]);
+                index += 1;
             }
         }
         while let Some(item) = items.get(index) {
             index += match item {
                 StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
                     self.write_attributes(x, &items[index..], false)
+                }
+                // Programs expect a clef or key before any directions.
+                StaffItem::Rehearsal(_) if items.get(index + 1).is_some_and(|i| {
+                    matches!(i, StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. })
+                }) => {
+                    let used = self.write_attributes(x, &items[index + 1..], false);
+                    self.write_item(x, item, start + index, marks[index]);
+                    1 + used
                 }
                 StaffItem::Fermata if index > 0 && is_timed(items[index - 1]) => 1,
                 _ => {
@@ -546,6 +559,13 @@ impl PartWriter<'_> {
                 x.empty("print new-system=\"yes\"");
             }
             StaffItem::Flow(mark) => write_flow(x, *mark),
+            StaffItem::Rehearsal(label) => {
+                x.open("direction placement=\"above\"");
+                x.open("direction-type");
+                x.leaf("rehearsal enclosure=\"square\" font-weight=\"bold\"", label);
+                x.close("direction-type");
+                x.close("direction");
+            }
             StaffItem::Clef(_) | StaffItem::KeySignature(_) | StaffItem::TimeSignature { .. } => {
                 unreachable!("handled by write_attributes")
             }

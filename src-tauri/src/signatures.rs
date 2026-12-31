@@ -178,13 +178,14 @@ pub(crate) fn last_time(items: &[StaffItem]) -> Option<(u8, u8)> {
 /// Order of markings that stand at the same place. `None` for anything else.
 fn marking_rank(item: &StaffItem) -> Option<u8> {
     match item {
-        StaffItem::Ending(_) => Some(0),
-        StaffItem::Clef(_) => Some(1),
-        StaffItem::KeySignature(_) => Some(2),
-        StaffItem::TimeSignature { .. } => Some(3),
-        StaffItem::Tempo(_) => Some(4),
-        StaffItem::Dynamic(_) | StaffItem::Text(_) => Some(5),
-        StaffItem::Flow(_) => Some(6),
+        StaffItem::Rehearsal(_) => Some(0),
+        StaffItem::Ending(_) => Some(1),
+        StaffItem::Clef(_) => Some(2),
+        StaffItem::KeySignature(_) => Some(3),
+        StaffItem::TimeSignature { .. } => Some(4),
+        StaffItem::Tempo(_) => Some(5),
+        StaffItem::Dynamic(_) | StaffItem::Text(_) => Some(6),
+        StaffItem::Flow(_) => Some(7),
         _ => None,
     }
 }

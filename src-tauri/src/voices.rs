@@ -86,7 +86,7 @@ pub(crate) fn sync_signs(
             old_clef = *clef;
         }
         // An ending would be a second one next to that of the first voice.
-        if is_shared_sign(item) || matches!(item, StaffItem::Ending(_) | StaffItem::LineBreak) {
+        if is_shared_sign(item) || matches!(item, StaffItem::Ending(_) | StaffItem::LineBreak | StaffItem::Rehearsal(_)) {
             continue;
         }
         if *item == StaffItem::Fermata {

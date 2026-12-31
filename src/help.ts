@@ -51,6 +51,8 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
       ["N", "Print this bar on a new line", "line break system"],
       ["L", "Lyrics. Double-click a word to edit it", "words text verse"],
       ["X / Shift+X", "Text above, below the staff. Double-click a text to edit it", "words box free expression comment"],
+      ["R", "Next rehearsal letter or number, or remove it", "rehearsal mark box section"],
+      ["Shift+R", "Type a rehearsal mark. 1 changes letters to numbers", "rehearsal mark box section name"],
       ["E", "1st, 2nd, ... ending", "first second volta repeat"],
       ["D", "D.C., D.S., Fine and coda", "da capo dal segno jump repeat"],
     ],

@@ -128,7 +128,7 @@ keystroke-composer/
 │   ├── signatures.ts            # Clef, key, time signature and tempo panels
 │   ├── context-menu.ts          # Right-click menu of the score
 │   ├── transpose.ts             # Transpose dialog
-│   ├── names.ts                 # Changing the title and staff names by double-clicking them
+│   ├── names.ts                 # Changing the title, staff names, texts and rehearsal marks where they are
 │   ├── pointer.ts               # Clicking and dragging on the score
 │   ├── page.ts                  # Size and place of the page in the window; score <-> window coordinates
 │   ├── zoom.ts                  # Zooming with the wheel, a pinch or the keyboard
@@ -151,6 +151,7 @@ keystroke-composer/
         ├── texts.rs             # Free text above or below a staff
         ├── lyric_entry.rs       # Typing lyrics: which note each syllable goes to
         ├── endings.rs           # 1st/2nd endings, repeat order and barline changes
+        ├── rehearsal.rs         # Rehearsal letters and numbers: counting on, entry, drawing
         ├── jumps.rs             # D.C., D.S., Fine, segno and coda: where they lead, entry, drawing
         ├── fermatas.rs          # Fermatas: entry, how long they hold, drawing
         ├── dynamics.rs          # ppp to fff: entry, and drawing them in line with the wedges
@@ -222,6 +223,8 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `L` | Type lyrics, from the note after the cursor on |
 | `X` / `Shift+X` | Text above / below the staff, at the note after the cursor |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
+| `R` | The next rehearsal letter or number at the start of the bar with the cursor, or take it away |
+| `Shift+R` | Type a rehearsal mark: a letter, a number or a name |
 | `D` | D.C., D.S., Fine, To Coda, and the segno and coda signs, in the bar with the cursor |
 | `U` | Fermata on or off, on the note after the cursor, or on the last one at the end of a bar |
 | `H` / `Shift+H` | Start or end a crescendo / diminuendo wedge at the cursor |
@@ -342,6 +345,15 @@ To transpose, right-click the selection and choose **Transpose…**, or press `C
 - Double-click a text to edit it. Clear it to remove it.
 - A text belongs to its note: it is copied, cut and deleted with it. Texts that would overlap go on separate lines, and the notes keep their spacing.
 - Text is only printed. It doesn't change playback, also when it says "Fine" or "rit."
+
+## Rehearsal Marks
+
+`R` puts a rehearsal mark in a box at the start of the bar with the cursor, and takes it away again. The first one is `A`, and each further one is the next letter. When you add or remove one in between, the letters after it change to match.
+
+- `Shift+R`, or double-clicking a mark, lets you type it. For numbers, type `1` as the first one: the marks after it become numbers, too. A name such as `Solo` is not counted.
+- Marks are printed above the top staff and on every part.
+- Cutting or deleting a whole bar takes its mark along, and copies have none.
+- MusicXML keeps rehearsal marks. NoteWorthy has nothing like them, so the export writes them as bold text.
 
 ## Repeats and Endings
 

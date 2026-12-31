@@ -107,6 +107,8 @@ const ACTIONS: Record<string, KeyAction> = {
   lyrics: editor({ action: "StartLyrics" }),
   textAbove: { kind: "text", below: false },
   textBelow: { kind: "text", below: true },
+  rehearsal: editor({ action: "ToggleRehearsalMark" }),
+  rehearsalText: { kind: "rehearsal" },
   ending: { kind: "ending" },
   jumps: { kind: "jumps" },
   shortcuts: { kind: "shortcuts" },

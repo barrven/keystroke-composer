@@ -162,6 +162,9 @@ export type EditorCommand =
   | { action: "SetText"; staff: number; index: number; text: string; below: boolean }
   | { action: "ToggleFermata" }
   | { action: "ToggleLineBreak" }
+  | { action: "ToggleRehearsalMark" }
+  /** Bars are counted from 0. An empty text removes the mark. */
+  | { action: "SetRehearsalMark"; bar: number; text: string }
   | { action: "ToggleStem" }
   | { action: "ToggleFlowMark"; mark: FlowMark }
   | { action: "SetBeamMode"; mode: BeamMode }
@@ -272,6 +275,8 @@ export interface LayoutScene {
   names: NameLabel[];
   /** The text above and the one below the staff at the cursor, empty where there is none yet. */
   text_at_cursor: NameLabel[];
+  /** The rehearsal mark of the cursor's bar, empty where there is none yet. */
+  rehearsal_at_cursor: NameLabel | null;
 }
 
 /** What a `NameLabel` names. Staves are counted from the top, from 0. */
@@ -279,9 +284,11 @@ export type Labeled =
   | { kind: "Title" }
   | { kind: "Staff"; staff: number }
   /** With its baseline on either side of the staff. */
-  | { kind: "Text"; staff: number; index: number; below: boolean; above_y: number; below_y: number };
+  | { kind: "Text"; staff: number; index: number; below: boolean; above_y: number; below_y: number }
+  /** Bars are counted from 0. */
+  | { kind: "Rehearsal"; bar: number };
 
-/** The score's title, the name of a staff or a text on it; see `layout.rs`. */
+/** The score's title, the name of a staff, a text on it or a rehearsal mark; see `layout.rs`. */
 export interface NameLabel {
   what: Labeled;
   text: string;
@@ -376,6 +383,8 @@ export interface StatusSnapshot {
   next_ending: number;
   /** Repeat directions of this bar, whichever staff they are on. */
   flow_marks: FlowMark[];
+  /** The label that a new rehearsal mark here would most likely have. */
+  next_rehearsal: string;
   /** Something the user should know about the last command. */
   notice: string | null;
   has_selection: boolean;

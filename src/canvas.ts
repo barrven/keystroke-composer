@@ -244,6 +244,8 @@ export function resolveFont(role: string, size: number, musicFont: MusicFontId):
       return `${size}px Georgia, "Times New Roman", serif`;
     case "italic":
       return `italic ${size}px Georgia, serif`;
+    case "rehearsal":
+      return `700 ${size}px "Inter", "Segoe UI Variable Text", system-ui, sans-serif`;
     case "ui":
     default:
       return `500 ${size}px "Inter", "Segoe UI Variable Text", system-ui, sans-serif`;

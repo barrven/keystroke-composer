@@ -221,7 +221,8 @@ pub(crate) fn item_advance(item: &StaffItem) -> f32 {
         | StaffItem::Dynamic(_)
         | StaffItem::Text(_)
         | StaffItem::Fermata
-        | StaffItem::LineBreak => 0.0,
+        | StaffItem::LineBreak
+        | StaffItem::Rehearsal(_) => 0.0,
         StaffItem::Flow(_) => 14.0,
     }
 }

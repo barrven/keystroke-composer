@@ -175,6 +175,7 @@ function fallbackNoticeFrame(): EditorFrame {
       caret: null,
       names: [],
       text_at_cursor: [],
+      rehearsal_at_cursor: null,
       primitives: [
         {
           type: "Text",
@@ -233,6 +234,7 @@ function fallbackNoticeFrame(): EditorFrame {
       ending: null,
       next_ending: 1,
       flow_marks: [],
+      next_rehearsal: "A",
       notice: null,
       has_selection: false,
       context: "Entry",

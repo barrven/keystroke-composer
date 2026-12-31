@@ -254,7 +254,10 @@ impl EditorState {
             let staff = &self.score.staves[*index];
             // Half a wedge would go on over whatever follows it.
             let (whole, _) = hairpins::marks_in(&staff.items, range);
-            let copied = |i: &usize| !is_hairpin_mark(&staff.items[*i]) || whole.contains(i);
+            let copied = |i: &usize| match &staff.items[*i] {
+                StaffItem::Rehearsal(_) => false, // it is for its bar, not for the notes
+                item => !is_hairpin_mark(item) || whole.contains(i),
+            };
             ClipStaff {
                 staff: group_number(&self.score.staves, *index) - first_staff,
                 voice: if shares_staff(&self.score.staves, *index) { staff.voice } else { Voice::Top },
@@ -552,7 +555,9 @@ fn remove(score: &mut Score, cursor: &mut Cursor, selection: &Selection) {
         let old = active_clef_at(staff, range.end);
         // What is left of a wedge keeps its mark.
         let (_, partial) = hairpins::marks_in(&staff.items, range);
-        let kept: Vec<_> = partial.iter().map(|&i| staff.items[i].clone()).collect();
+        let mut kept: Vec<_> = partial.iter().map(|&i| staff.items[i].clone()).collect();
+        // `rehearsal::settle` finds out which rehearsal marks still have a bar.
+        kept.extend(staff.items[range.clone()].iter().filter(|i| matches!(i, StaffItem::Rehearsal(_))).cloned());
         let mut start = range.start + kept.len();
         staff.items.splice(range.clone(), kept);
         let new = active_clef_at(staff, range.start);

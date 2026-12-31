@@ -18,6 +18,7 @@ use crate::jumps;
 use crate::line_breaks;
 use crate::mixer::{with_instrument, Mixer, MixerStaff, DRUM_CHANNEL};
 use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, StaffJoin, Voice, TempoMark};
+use crate::rehearsal;
 use crate::selection::opening_end;
 use crate::signatures::{self, last_key, last_time, transposed_key};
 use crate::staff_groups;
@@ -207,6 +208,7 @@ pub fn apply(
             let group = groups.remove(index);
             let tempos = tempo_marks(score, group.clone());
             let breaks = line_breaks::of(score);
+            let rehearsals = rehearsal::of(score);
             let removed = score.staves[group.clone()].to_vec();
             if group.contains(&cursor.staff_index) {
                 // To the staff that takes its place, or the one above at the bottom.
@@ -223,6 +225,7 @@ pub fn apply(
             }
             signatures::adopt_tempos(score, cursor, &tempos);
             line_breaks::set(score, cursor, &breaks);
+            rehearsal::set(score, cursor, &rehearsals);
             return Some(match removed[0].name.as_str() {
                 "" => "Staff removed. Undo brings it back".into(),
                 name => format!("{name} removed. Undo brings it back"),

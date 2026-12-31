@@ -757,6 +757,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
     if (!repeat) playbackTempo.toggle();
     return;
   }
+  if (action.kind === "rehearsal") {
+    if (!repeat) names.editRehearsal();
+    return;
+  }
   if (action.kind === "text") {
     if (!repeat) names.addText(action.below);
     return;
