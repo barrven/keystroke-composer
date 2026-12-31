@@ -316,14 +316,15 @@ fn bare_marks(
             marks.push(Mark { text: content.to_string(), left: text.left, right: text.right, middle: y, system });
         }
     }
-    // They follow the alphabet, unlike the names of chords and what only looks like a letter.
+    // They follow the alphabet, unlike the names of chords and what only looks like a letter. One
+    // alone can also be an "F" for forte.
     marks.sort_by(|a, b| (a.system, a.left).partial_cmp(&(b.system, b.left)).unwrap_or(std::cmp::Ordering::Equal));
     let follows = marks.windows(2).all(|pair| {
         let step = pair[1].text.as_bytes()[0] as i32 - pair[0].text.as_bytes()[0] as i32;
         // Often without a J
         step == 1 || (step == 2 && pair[0].text == "I")
     });
-    if follows { marks } else { Vec::new() }
+    if follows && marks.len() > 1 { marks } else { Vec::new() }
 }
 
 #[cfg(test)]
