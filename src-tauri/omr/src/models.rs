@@ -58,6 +58,10 @@ pub struct Models {
     pub encoder: Network,
     /// Tells what is on it, symbol by symbol.
     pub decoder: Decoder,
+    /// Where there is text on a page.
+    pub text_places: Network,
+    /// Reads a line of text.
+    pub text: TextReader,
 }
 
 impl Models {
@@ -76,6 +80,8 @@ impl Models {
                 numbers: Network::load(folder, "numbers.onnx")?,
                 encoder: join(encoder)?,
                 decoder: Decoder::new(join(decoder)?)?,
+                text_places: Network::load(folder, "text_places.onnx")?,
+                text: TextReader::load(folder)?,
             })
         })
     }
@@ -176,6 +182,59 @@ impl Decoder {
             symbols.push(Decoded { branches: last, place });
         }
         Ok(symbols)
+    }
+}
+
+/// Reads pictures of text.
+pub struct TextReader {
+    network: Network,
+    letters: Vec<char>,
+}
+
+/// A letter that was read, or a space.
+pub struct Letter {
+    pub letter: char,
+    /// Its middle, as a share of the picture's width.
+    pub place: f32,
+    pub certainty: f32,
+}
+
+impl TextReader {
+    fn load(folder: &Path) -> Result<Self, Error> {
+        let path = folder.join("letters.txt");
+        let letters = std::fs::read_to_string(&path)
+            .map_err(|e| Error::Model(format!("{}: {e}", path.display())))?;
+        let letters = letters.chars().chain([' ']).collect();
+        Ok(TextReader { network: Network::load(folder, "text.onnx")?, letters })
+    }
+
+    /// The network looks at the picture in narrow steps and gives the likelihood of every letter for
+    /// each. A letter usually takes several steps, and "none" separates equal ones.
+    pub fn read(&self, shape: [usize; 4], input: &[f32], options: &RunOptions) -> Result<Vec<Letter>, Error> {
+        let scores = self.network.run(shape, input, Some(options))?.swap_remove(0);
+        let choices = self.letters.len() + 1;
+        let steps = scores.len() / choices;
+        let mut read: Vec<Letter> = Vec::new();
+        let (mut last, mut first_step) = (0, 0);
+        for (step, scores) in scores.chunks_exact(choices).enumerate() {
+            let best = best_of(scores);
+            if best != last {
+                first_step = step;
+            }
+            if best > 0 {
+                let place = ((first_step + step) as f32 / 2.0 + 0.5) / steps as f32;
+                let letter = Letter { letter: self.letters[best - 1], place, certainty: scores[best] };
+                if best == last {
+                    let certainty = letter.certainty.max(read.last().map_or(0.0, |l| l.certainty));
+                    read.pop();
+                    read.push(Letter { certainty, ..letter });
+                } else {
+                    read.push(letter);
+                }
+            }
+            last = best;
+        }
+        Ok(read)
     }
 }
 

@@ -32,6 +32,7 @@
       "omr/models/": "models/",
       "omr/LICENSE.md": "licenses/homr.md",
       "omr/LICENSE-AGPL.txt": "licenses/LICENSE-AGPL.txt",
+      "omr/LICENSE-APACHE.txt": "licenses/LICENSE-APACHE.txt",
       "omr/LICENSE-EXCEPTION.md": "licenses/LICENSE-EXCEPTION.md",
       "omr/LICENSE-MODELS.md": "licenses/LICENSE-MODELS.md"
     },

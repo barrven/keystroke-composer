@@ -48,9 +48,9 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Settings window (`Ctrl+,`, `settings.rs`, `src/settings.ts`): volume, sound while entering and changing notes, tapping `Alt`, what new scores start with, and autosave (`recovery.rs`)
   - Tuplets of 2 to 9 parts (`tuplets.rs`) on the selection or the next notes: `T`, `Ctrl+4`–`9`, the right-click and Insert menus; drawn, beamed, played, printed and saved
   - Free text above or below a staff (`texts.rs`, typed in the field of `src/names.ts`): `X` / `Shift+X`, the menus, or double-clicking a text
-  - PDF import (`omr/`, `pdf_import.rs`, `src/pdf-import.ts`): notes from printed or scanned sheet music, through Open, with progress and a notice to check the result
+  - PDF import (`omr/`, `pdf_import.rs`, `src/pdf-import.ts`): notes, lyrics, words, tempo marks and wedges from printed or scanned sheet music, through Open, with progress and a notice to check the result
 - **Subtasks / Backlog:**
-  - [ ] **More from PDF files** — lyrics, words and tempo marks (needs text recognition), then crescendo wedges
+  - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
   - [ ] **Print options** — key/time changes announced at the end of the line before
   - [ ] **Model gaps that imports lose** — repeats played more than twice without endings, fermatas with a set length, breath marks, pedal marks, slurs set to go above or below, hidden and muted notes (full list: `Loss` in `nwc/convert.rs`)
@@ -148,6 +148,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-30 | **Each note has its own `Duration::tuplet`; which ones belong together is worked out** (`tuplets::groups`) | Nothing can get out of step when notes are added or removed. A tuplet ends once its notes add up to all parts, so an 8th and a 16th count as a full triplet before another 16th and 8th. |
 | 2026-12-31 | **PDF import is homr rewritten in Rust, with its models, built into the app** (`omr/`) | The user's choice over a separate download: the download grows from about 12 to 82 MB, but there is no extra step. Python and its libraries would have been far larger. On 7 scans with known notes it is level with homr (99% of pitches, 98% with length). |
 | 2026-12-31 | **`omr/` is a crate of its own, under the AGPL** | homr allows its code in apps under other licenses if that part stays AGPL with its source open, and the app names homr (Help > About). Keep code taken from homr inside `omr/`, and the app's own code out of it. The models are CC BY-SA 4.0; see `omr/LICENSE-MODELS.md`, also for the open question about their training images. |
+| 2026-12-31 | **Words in PDF files are read by PaddleOCR's models, not by the operating system** (`omr/src/text.rs`) | 6 MB once other alphabets are taken out, the same result on every system, testable anywhere, and it says where each letter is, which matching syllables to notes needs. Windows' own needs an installed language. |
 
 ## Learnings / Gotchas
 
@@ -183,4 +184,5 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **State kept per staff outside the score** (mute, solo) must follow `EditorState::staff_ids`, because staves can be added, removed and moved, also by undo.
 - **Driving the real app on Linux:** run the debug binary with `npm run dev` under `Xvfb`, and use `xdotool` for keys and mouse. No sound card is needed.
 - **`rten` needs its `contrib` feature** for the PDF models, or loading them fails. It also needs `opt-level = 3` in dev builds, as do the PDF crates.
-- **The PDF models in `omr/models/` are homr's, made smaller** with `tools/shrink_omr_models.py`. Many single-core runs side by side are faster than one run on all cores (`omr/src/workers.rs`).
+- **The PDF models in `omr/models/` were made smaller** with `tools/shrink_omr_models.py` (homr) and `tools/shrink_text_models.py` (PaddleOCR). Many single-core runs side by side are faster than one run on all cores (`omr/src/workers.rs`).
+- **Where the music decoder looks is only roughly where a symbol is.** `omr/src/words.rs` puts the places in order and moves them to the noteheads before it gives out syllables.

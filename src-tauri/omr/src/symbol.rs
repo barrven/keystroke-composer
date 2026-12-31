@@ -122,6 +122,35 @@ pub enum TremoloSide {
     Stop,
 }
 
+/// A syllable of the lyrics.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Syllable {
+    /// Counted from 1.
+    pub verse: usize,
+    pub text: String,
+    /// Whether the word started before it, and goes on after it.
+    pub continues: bool,
+    pub goes_on: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Words {
+    pub text: String,
+    pub is_above: bool,
+    /// Quarter notes per minute, if it is a tempo mark.
+    pub tempo: Option<u16>,
+}
+
+/// The two ends of a crescendo or diminuendo wedge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WedgeEnd {
+    /// At the start of the note.
+    Crescendo,
+    Diminuendo,
+    /// At the end of the note.
+    Stop,
+}
+
 /// A symbol on a staff, or `chord`, which joins the symbols around it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Symbol {
@@ -133,6 +162,10 @@ pub struct Symbol {
     pub position: String,
     /// Roughly where it is on the page, in pixels.
     pub place: Option<(f32, f32)>,
+    pub lyrics: Vec<Syllable>,
+    /// Text that starts here.
+    pub words: Vec<Words>,
+    pub wedges: Vec<WedgeEnd>,
     /// One of the two notes of a tremolo, which sounds half as long as it is written.
     pub tremolo: Option<TremoloSide>,
 }
@@ -163,6 +196,9 @@ impl Symbol {
             slur,
             position,
             place: None,
+            lyrics: Vec::new(),
+            words: Vec::new(),
+            wedges: Vec::new(),
             tremolo: None,
         }
     }

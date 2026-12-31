@@ -139,7 +139,7 @@ keystroke-composer/
     ├── Cargo.toml
     ├── tauri.conf.json
     ├── omr/                     # Reads sheet music in PDF files (own license: AGPL, see LICENSE.md in it)
-    │   ├── models/              # Trained models from homr
+    │   ├── models/              # Trained models from homr and PaddleOCR
     │   └── src/                 # Pages -> staves -> symbols -> MusicXML
     └── src/
         ├── lib.rs               # Tauri command wiring & app builder
@@ -400,15 +400,15 @@ When a file from another program has notation the app doesn't support, opening i
 
 ## Opening PDF Files
 
-`Ctrl+O` also opens sheet music in PDF files, printed or scanned. The app reads it on your computer, without the internet, in about 10 to 20 seconds a page, and opens it as a new unsaved score. `Esc` stops it.
+`Ctrl+O` also opens sheet music in PDF files, printed or scanned. The app reads it on your computer, without the internet, in about 15 to 25 seconds a page, and opens it as a new unsaved score. `Esc` stops it.
 
-- **It reads:** notes, rests, chords, ties, slurs, clefs, key and time signatures, tuplets, repeats and dynamics.
-- **It doesn't read yet:** lyrics, titles and other words, tempo marks, and crescendo wedges.
+- **It reads:** notes, rests, chords, ties, slurs, clefs, key and time signatures, tuplets, repeats, dynamics, crescendo and diminuendo wedges, lyrics of all verses, tempo marks and other words, the title, composer and lyricist.
+- **It doesn't read:** chord names, pedal marks, fingerings, and words that aren't in Latin letters. Tempo marks are taken as quarter notes, or dotted ones.
 - **Check the result.** On clean scans about 98 of 100 notes come out right. Handwritten, torn or skewed pages do much worse.
 
 To read files without the app: `cd src-tauri && cargo run --release -p omr --example read <folder> <file.pdf>`.
 
-The reader in `src-tauri/omr/` is built on [homr](https://github.com/liebharc/homr), rewritten in Rust, and uses its trained models. It has [its own license](src-tauri/omr/LICENSE.md): AGPL-3.0 for the code, with homr's permission to use it in apps under other licenses, and CC BY-SA 4.0 for the models.
+The reader in `src-tauri/omr/` is built on [homr](https://github.com/liebharc/homr), rewritten in Rust, and uses its trained models. Words are read with models by [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). It has [its own license](src-tauri/omr/LICENSE.md): AGPL-3.0 for the code, with homr's permission to use it in apps under other licenses, CC BY-SA 4.0 for homr's models and Apache-2.0 for PaddleOCR's.
 
 ## Roadmap
 

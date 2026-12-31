@@ -113,6 +113,32 @@ impl Image {
     }
 }
 
+/// Groups of neighboring pixels that are marked, as indices.
+pub fn connected(mut free: Vec<bool>, width: usize) -> Vec<Vec<usize>> {
+    let mut areas = Vec::new();
+    for start in 0..free.len() {
+        if !std::mem::take(&mut free[start]) {
+            continue;
+        }
+        let mut area = vec![start];
+        let mut next = 0;
+        while next < area.len() {
+            let (x, y) = (area[next] % width, area[next] / width);
+            next += 1;
+            for ny in y.saturating_sub(1)..=(y + 1).min(free.len() / width - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
+                    let neighbor = ny * width + nx;
+                    if std::mem::take(&mut free[neighbor]) {
+                        area.push(neighbor);
+                    }
+                }
+            }
+        }
+        areas.push(area);
+    }
+    areas
+}
+
 /// Which old pixels each new one covers, and how much of the new one they make up.
 struct Shares {
     shares: Vec<(usize, f32)>,

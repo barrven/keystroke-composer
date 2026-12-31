@@ -2,7 +2,8 @@
 //!
 //! A network marks the staff lines of a page ([`segments`]), which gives the staves ([`staves`]) and
 //! systems ([`systems`]). Another one reads each staff symbol by symbol ([`reading`]). The symbols are
-//! joined into parts ([`parts`]) and written as MusicXML ([`notation`]).
+//! joined with the [`text`] and [`wedges`] around the staves ([`words`]) and into parts ([`parts`]),
+//! and written as MusicXML ([`notation`]).
 //!
 //! The networks and much of the code come from homr, see `LICENSE.md`. This crate is licensed under
 //! the AGPL, unlike the rest of the app, which only passes it a file and gets MusicXML back.
@@ -19,7 +20,10 @@ pub mod staves;
 pub mod strips;
 pub mod symbol;
 pub mod systems;
+pub mod text;
 pub mod triplets;
+pub mod wedges;
+pub mod words;
 mod workers;
 
 use rten::RunOptions;
@@ -75,38 +79,45 @@ pub fn read_pdf(
     let document = pages::Document::open(bytes)?;
     let count = document.page_count();
     let mut read = Vec::new();
+    let mut heading = words::Heading::default();
     for index in 0..count {
         let Some(drawn) = document.draw(index) else {
             continue;
         };
-        let page = read_page(&drawn.equalized(), models, |share| {
+        let page = read_page(&drawn, models, read.is_empty(), |share| {
             let done = (index as f32 + share) / count as f32;
             progress(Progress { page: index + 1, pages: count, done })
         })?;
-        read.push(page);
+        if read.is_empty() {
+            heading = page.1;
+        }
+        read.push(page.0);
     }
     let parts = parts::join(&read);
     if parts.is_empty() {
         return Err(Error::NoMusic);
     }
-    Ok(notation::to_musicxml(&parts, None))
+    Ok(notation::to_musicxml(&parts, &heading))
 }
 
-/// How much of the time for a page goes into finding the staves.
-const SEGMENTING: f32 = 0.5;
+/// How much of the time for a page has passed when the staves are found, and when they are read.
+const SEGMENTED: f32 = 0.4;
+const READ: f32 = 0.8;
 
 fn read_page(
-    page: &Image,
+    drawn: &Image,
     models: &Models,
+    is_first: bool,
     mut progress: impl FnMut(f32) -> bool,
-) -> Result<parts::Page, Error> {
+) -> Result<(parts::Page, words::Heading), Error> {
+    let page = &drawn.equalized();
     let mut goes_on = true;
     let mut report = |share: f32| {
         goes_on = goes_on && progress(share);
         if goes_on { Ok(()) } else { Err(Error::Canceled) }
     };
     report(0.0)?;
-    let classes = segments::segment(page, &models.segmentation, |share| report(share * SEGMENTING))?;
+    let classes = segments::segment(page, &models.segmentation, |share| report(share * SEGMENTED))?;
     let found = staves::find_staves(&classes);
     let systems = systems::find_systems(page, &classes, &found, &models.staff_relations)?;
     let slots: Vec<&Vec<usize>> = systems.iter().flatten().collect();
@@ -117,10 +128,24 @@ fn read_page(
             let symbols = read_line(page, &classes, &staves, &found, models, options)?;
             Ok(parts::Line { is_grand_staff: staves.len() > 1, symbols })
         },
-        |done| report(SEGMENTING + (1.0 - SEGMENTING) * done as f32 / slots.len() as f32),
+        |done| report(SEGMENTED + (READ - SEGMENTED) * done as f32 / slots.len() as f32),
     )?;
     let mut lines = lines.into_iter();
-    Ok(systems.iter().map(|system| lines.by_ref().take(system.len()).collect()).collect())
+    let mut result: parts::Page =
+        systems.iter().map(|system| lines.by_ref().take(system.len()).collect()).collect();
+    let texts = if found.is_empty() {
+        Vec::new()
+    } else {
+        text::read_text(drawn, &models.text_places, &models.text, |share| {
+            report(READ + (1.0 - READ) * share)
+        })?
+    };
+    let unit = found.iter().map(|staff| staff.unit).sum::<f32>() / found.len().max(1) as f32;
+    let heads = segments::find_heads(&classes, unit);
+    let heading = words::add_words(drawn, &heads, &texts, &found, &systems, &mut result, is_first);
+    words::add_wedges(&wedges::find_wedges(drawn, &found), &found, &systems, &mut result);
+    report(1.0)?;
+    Ok((result, heading))
 }
 
 fn read_line(

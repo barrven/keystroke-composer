@@ -20,7 +20,7 @@ What was ported, from homr's commit `196e9a65a5593504c9464aad74afb8abc3599187` (
 | `systems.rs` | `staff_relations.py` |
 | `numbers.rs` | `number_recognition.py` |
 | `segments.rs`, `strips.rs`, `parts.rs` | after `segmentation/`, `staff_parsing.py`, `staff_dewarping.py`, mostly rewritten |
-| `staves.rs`, `pages.rs`, `image.rs`, `workers.rs`, `lib.rs` | new |
+| `staves.rs`, `pages.rs`, `image.rs`, `text.rs`, `words.rs`, `wedges.rs`, `workers.rs`, `lib.rs` | new |
 
 None of homr's training code is used. homr itself builds on [oemer](https://github.com/BreezeWhite/oemer) (MIT) and [Polyphonic-TrOMR](https://github.com/NetEase/Polyphonic-TrOMR) (Apache-2.0).
 
@@ -34,7 +34,7 @@ homr's app permission allows an app to use this code and keep its own license fo
 
 ## The models
 
-The files in `models/` are homr's neural networks. They are not under the AGPL but under CC BY-SA 4.0. See [LICENSE-MODELS.md](LICENSE-MODELS.md).
+The files in `models/` are neural networks by homr and by PaddleOCR. They are not under the AGPL: homr's are under CC BY-SA 4.0, and PaddleOCR's under Apache-2.0. See [LICENSE-MODELS.md](LICENSE-MODELS.md).
 
 ## Other libraries
 

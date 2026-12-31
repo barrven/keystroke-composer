@@ -5,7 +5,7 @@ use crate::segments::{NOTEHEAD, STAFF_LINE, STEM_OR_REST};
 
 pub const LINES: usize = 5;
 /// The lines are followed in columns of this width, in pixels.
-const COLUMN: usize = 10;
+pub const COLUMN: usize = 10;
 /// Distances between two staff lines that are looked for, in pixels.
 const SMALLEST_UNIT: f32 = 5.0;
 const LARGEST_UNIT: f32 = 50.0;

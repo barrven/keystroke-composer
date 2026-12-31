@@ -3,15 +3,23 @@
 use std::fmt::Write;
 
 use super::model::{Barline, Measure, Note, Part, Sign, Tremolo};
-use crate::symbol::TremoloSide;
+use crate::symbol::{TremoloSide, WedgeEnd};
+use crate::words::Heading;
 
-pub fn write(parts: &[Part], title: Option<&str>) -> String {
+pub fn write(parts: &[Part], heading: &Heading) -> String {
     let mut xml = Xml::default();
     xml.text.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.within("score-partwise version=\"4.0\"", |xml| {
-        if let Some(title) = title {
+        if let Some(title) = &heading.title {
             xml.within("work", |xml| xml.leaf("work-title", title));
         }
+        xml.within("identification", |xml| {
+            for (role, name) in [("composer", &heading.composer), ("lyricist", &heading.lyricist)] {
+                if let Some(name) = name {
+                    xml.leaf(&format!("creator type=\"{role}\""), name);
+                }
+            }
+        });
         xml.within("part-list", |xml| {
             for (i, part) in parts.iter().enumerate() {
                 xml.within(&format!("score-part id=\"P{}\"", i + 1), |xml| {
@@ -164,15 +172,38 @@ impl MeasureWriter<'_> {
 
     fn direction(&mut self, sign: &Sign) {
         let (staff, above) = match sign {
-            Sign::Dynamics { staff, .. } | Sign::Words { staff, .. } => (staff, false),
+            Sign::Dynamics { staff, .. } | Sign::Wedge { staff, .. } => (staff, false),
+            Sign::Words { staff, words } => (staff, words.is_above),
             Sign::OctaveShift { staff, kind } => (staff, *kind != "up"),
             _ => return,
         };
         let placement = if above { "above" } else { "below" };
         self.xml.within(&format!("direction placement=\"{placement}\""), |xml| {
+            if let Sign::Words { words, .. } = sign {
+                if !words.text.is_empty() {
+                    xml.within("direction-type", |xml| xml.leaf("words", &words.text));
+                }
+                if let Some(beats) = words.tempo {
+                    xml.within("direction-type", |xml| {
+                        xml.within("metronome", |xml| {
+                            xml.leaf("beat-unit", "quarter");
+                            xml.leaf("per-minute", beats);
+                        });
+                    });
+                }
+                xml.leaf("staff", staff);
+                return;
+            }
             xml.within("direction-type", |xml| match sign {
                 Sign::Dynamics { mark, .. } => xml.within("dynamics", |xml| xml.empty(mark)),
-                Sign::Words { text, .. } => xml.leaf("words", text),
+                Sign::Wedge { end, .. } => {
+                    let kind = match end {
+                        WedgeEnd::Crescendo => "crescendo",
+                        WedgeEnd::Diminuendo => "diminuendo",
+                        WedgeEnd::Stop => "stop",
+                    };
+                    xml.empty(&format!("wedge type=\"{kind}\" number=\"{staff}\""))
+                }
                 Sign::OctaveShift { kind, .. } => {
                     xml.empty(&format!("octave-shift type=\"{kind}\" size=\"8\" number=\"{staff}\""))
                 }
@@ -294,43 +325,59 @@ fn write_note(xml: &mut Xml, note: &Note) {
             xml.leaf(&format!("beam number=\"{}\"", i + 1), beam);
         }
 
-        let slurs = [(note.slur_stop, "stop"), (note.slur_start, "start")];
-        let is_ornament = |mark: &&&str| ["trill-mark", "inverted-turn"].contains(*mark);
-        let is_direct = |mark: &&&str| ["fermata", "arpeggiate"].contains(*mark);
-        let ornaments: Vec<_> = note.marks.iter().filter(is_ornament).collect();
-        let direct: Vec<_> = note.marks.iter().filter(is_direct).collect();
-        let articulations: Vec<_> =
-            note.marks.iter().filter(|m| !is_ornament(m) && !is_direct(m)).collect();
-        if note.marks.is_empty()
-            && note.tremolo.is_none()
-            && !(note.tie_start || note.tie_stop || note.slur_start || note.slur_stop)
-        {
-            return;
+        write_notations(xml, note, ties);
+        for syllable in &note.lyrics {
+            let part = match (syllable.continues, syllable.goes_on) {
+                (false, false) => "single",
+                (false, true) => "begin",
+                (true, true) => "middle",
+                (true, false) => "end",
+            };
+            xml.within(&format!("lyric number=\"{}\"", syllable.verse), |xml| {
+                xml.leaf("syllabic", part);
+                xml.leaf("text", &syllable.text);
+            });
         }
-        xml.within("notations", |xml| {
-            for kind in ties {
-                xml.empty(&format!("tied type=\"{kind}\""));
-            }
-            for (_, kind) in slurs.iter().filter(|(is_slurred, _)| *is_slurred) {
-                xml.empty(&format!("slur type=\"{kind}\" number=\"{}\"", note.staff));
-            }
-            if !ornaments.is_empty() || note.tremolo.is_some() {
-                xml.within("ornaments", |xml| {
-                    ornaments.iter().for_each(|mark| xml.empty(mark));
-                    if let Some(tremolo) = note.tremolo {
-                        let kind = match tremolo {
-                            Tremolo::Single => "single",
-                            Tremolo::Between(TremoloSide::Start) => "start",
-                            Tremolo::Between(TremoloSide::Stop) => "stop",
-                        };
-                        xml.leaf(&format!("tremolo type=\"{kind}\""), 3);
-                    }
-                });
-            }
-            if !articulations.is_empty() {
-                xml.within("articulations", |xml| articulations.iter().for_each(|m| xml.empty(m)));
-            }
-            direct.iter().for_each(|mark| xml.empty(mark));
-        });
+    });
+}
+
+fn write_notations(xml: &mut Xml, note: &Note, ties: impl Iterator<Item = &'static str>) {
+    let slurs = [(note.slur_stop, "stop"), (note.slur_start, "start")];
+    let is_ornament = |mark: &&&str| ["trill-mark", "inverted-turn"].contains(*mark);
+    let is_direct = |mark: &&&str| ["fermata", "arpeggiate"].contains(*mark);
+    let ornaments: Vec<_> = note.marks.iter().filter(is_ornament).collect();
+    let direct: Vec<_> = note.marks.iter().filter(is_direct).collect();
+    let articulations: Vec<_> =
+        note.marks.iter().filter(|m| !is_ornament(m) && !is_direct(m)).collect();
+    if note.marks.is_empty()
+        && note.tremolo.is_none()
+        && !(note.tie_start || note.tie_stop || note.slur_start || note.slur_stop)
+    {
+        return;
+    }
+    xml.within("notations", |xml| {
+        for kind in ties {
+            xml.empty(&format!("tied type=\"{kind}\""));
+        }
+        for (_, kind) in slurs.iter().filter(|(is_slurred, _)| *is_slurred) {
+            xml.empty(&format!("slur type=\"{kind}\" number=\"{}\"", note.staff));
+        }
+        if !ornaments.is_empty() || note.tremolo.is_some() {
+            xml.within("ornaments", |xml| {
+                ornaments.iter().for_each(|mark| xml.empty(mark));
+                if let Some(tremolo) = note.tremolo {
+                    let kind = match tremolo {
+                        Tremolo::Single => "single",
+                        Tremolo::Between(TremoloSide::Start) => "start",
+                        Tremolo::Between(TremoloSide::Stop) => "stop",
+                    };
+                    xml.leaf(&format!("tremolo type=\"{kind}\""), 3);
+                }
+            });
+        }
+        if !articulations.is_empty() {
+            xml.within("articulations", |xml| articulations.iter().for_each(|m| xml.empty(m)));
+        }
+        direct.iter().for_each(|mark| xml.empty(mark));
     });
 }

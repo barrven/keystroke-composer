@@ -2,7 +2,7 @@
 
 use rten::RunOptions;
 
-use crate::image::Image;
+use crate::image::{connected, Image};
 use crate::models::Network;
 use crate::workers::in_parallel;
 use crate::Error;
@@ -66,6 +66,22 @@ fn segment_tile(
         (1..CLASSES).fold(0, |a, b| if score(b) > score(a) { b } else { a }) as u8
     };
     Ok((0..TILE * TILE).map(best).collect())
+}
+
+/// The middles of all noteheads.
+pub fn find_heads(classes: &Image, unit: f32) -> Vec<(f32, f32)> {
+    let is_head: Vec<bool> = classes.pixels.iter().map(|&class| class == NOTEHEAD).collect();
+    let areas = connected(is_head, classes.width).into_iter();
+    let sizes = 0.3 * unit * unit..12.0 * unit * unit;
+    let large = areas.filter(|area| sizes.contains(&(area.len() as f32)));
+    large
+        .map(|area| {
+            let count = area.len() as f32;
+            let x: f32 = area.iter().map(|i| (i % classes.width) as f32).sum();
+            let y: f32 = area.iter().map(|i| (i / classes.width) as f32).sum();
+            (x / count, y / count)
+        })
+        .collect()
 }
 
 /// Whether there is something to see in a tile. Margins are empty.
