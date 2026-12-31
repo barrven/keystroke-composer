@@ -148,6 +148,15 @@ function setBarWarnings(show: boolean): void {
   scheduleRender();
 }
 
+async function setBarNumbers(interval: number): Promise<void> {
+  try {
+    await settings.change({ bar_number_interval: interval });
+  } catch (err) {
+    showToast(String(err)); // not kept for the next start, but in use
+  }
+  updateUI(await getFrame());
+}
+
 function applyMusicFont(next: MusicFontId): void {
   musicFont = next;
   localStorage.setItem(FONT_KEY, next);
@@ -550,6 +559,9 @@ function menuItemState(item: string): ItemState {
     case "grace":
       return { checked: !!status?.[item] && !status.has_selection };
     default:
+      if (item.startsWith("barNumbers")) {
+        return { checked: item === `barNumbers${settings.current().bar_number_interval}` };
+      }
       if (item.startsWith("tuplet")) {
         return { checked: status?.tuplet === Number(item.slice(-1)) && !status.has_selection };
       }
@@ -687,6 +699,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "barWarnings") {
     setBarWarnings(!showBarWarnings);
+    return;
+  }
+  if (action.kind === "barNumbers") {
+    void setBarNumbers(action.interval);
     return;
   }
   if (action.kind === "zoom") {
