@@ -164,6 +164,7 @@ keystroke-composer/
         ├── selected_beams.rs    # Beaming selected notes
         ├── selected_notes.rs    # Transposing selected notes, and their durations, ties, slurs and articulations
         ├── slurs.rs             # Which notes a slur covers, and drawing it
+        ├── bar_numbers.rs       # Counting bars, and the numbers over every so many of them
         ├── line_breaks.rs       # Bars that start a new line in print
         ├── voices.rs            # Up to three voices on one staff: adding them, what they share, stems
         ├── signatures.rs        # Clef, key, time signature and tempo changes
@@ -260,9 +261,13 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 
 The palette button in the title bar and **View > Theme** have three light themes (Light, Sage and Classic) and three dark ones (Dark, Nordic and Synthwave). **System** uses Light or Dark, whichever the computer is set to. Prints and PDFs are always black on white.
 
+## Bar Numbers
+
+**View > Bar Numbers** writes the number over every bar, or every 2nd, 4th, 5th, 8th or 10th, on screen, in print and in PDFs. The choice holds for every score and is kept for the next start. Printed lines always start with their bar number, also when this is off.
+
 ## Settings
 
-`Ctrl+,`, or **File > Settings**, has what holds for the whole app. Changes count at once and are kept for the next start. How the score looks (theme, music font, and the wavy warning on bars with the wrong number of beats) is in the **View** menu.
+`Ctrl+,`, or **File > Settings**, has what holds for the whole app. Changes count at once and are kept for the next start. How the score looks (theme, music font, bar numbers, and the wavy warning on bars with the wrong number of beats) is in the **View** menu.
 
 - **Volume** is for everything you hear, on top of the instruments' own levels. Press `F5` in the window to hear it.
 - **Play notes as I enter or change them** and **Tapping Alt enters a note** can be turned off.

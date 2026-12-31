@@ -616,6 +616,7 @@ mod tests {
             left: 0.0,
             right: 1000.0,
             fillers_of: None,
+            bar_number_interval: 0,
         };
         let lines: Vec<_> = draw_system(&score, &slice)
             .into_iter()

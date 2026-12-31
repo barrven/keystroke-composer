@@ -50,6 +50,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Free text above or below a staff (`texts.rs`, typed in the field of `src/names.ts`): `X` / `Shift+X`, the menus, or double-clicking a text
   - PDF import (`omr/`, `pdf_import.rs`, `src/pdf-import.ts`): notes, lyrics, words, tempo marks and wedges from printed or scanned sheet music, through Open, with progress and a notice to check the result
   - Multi-measure rests (`multi_rests.rs`, `src/bar-rests.ts`): `R` enters several bars; bars that all staves rest are drawn and printed as one, imported from NoteWorthy and marked in MusicXML
+  - Bar numbers over every so many bars (`bar_numbers.rs`, **View > Bar Numbers**), on screen and in print
 - **Subtasks / Backlog:**
   - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -152,9 +153,11 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-31 | **Words in PDF files are read by PaddleOCR's models, not by the operating system** (`omr/src/text.rs`) | 6 MB once other alphabets are taken out, the same result on every system, testable anywhere, and it says where each letter is, which matching syllables to notes needs. Windows' own needs an installed language. |
 | 2026-12-31 | **Multi-measure rests are only a way to draw single bars** (`multi_rests.rs`) | Bar numbers, playback, editing and files stay as they are, and each part gets its own. `find` says which bars go together (what breaks a rest is in `starts_afresh` and `ends_here`), and `collapse` makes a copy to draw where one rest has `Duration::bars`. |
 | 2026-12-31 | **A multi-measure rest opens while the cursor is in it** (`EditorState::open_rests`) | Its bars can be changed without a setting. The mouse never opens or closes one, or the page would move under it. |
+| 2026-12-31 | **The bar number interval is in `settings.json`, but chosen in the View menu** | It is about how scores look, and Rust needs it for the layout. Numbers are multiples of the interval, over the top staff only. Room for them is always kept, so switching them on doesn't move the music. |
 
 ## Learnings / Gotchas
 
+- **Count bars for the reader with `bar_numbers.rs`**, so that the page, the print and the BAR readout agree. A repeat sign right after a barline doesn't open a bar.
 - **Never take the canvas's own position for the page's:** the canvas moves along while scrolling. Go through `src/page.ts` between window and score coordinates.
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.
 - **Item indices on the page are not always those of the score:** while a multi-measure rest is drawn, `build_layout` works on a copy (`EditorState::view`). New commands that take a point on the page go in `goes_by_point`, and new indices in `LayoutScene` must be put back in `draw_page` of `multi_rests.rs`. Code that counts bars while drawing must add `StaffItem::multi_rest`.

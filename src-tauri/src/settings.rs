@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bar_numbers;
 use crate::document::write_replacing;
 use crate::mixer::{with_instrument, DRUM_CHANNEL};
 use crate::model::{ClefType, MidiPatch, Score, Staff, StaffItem, StaffJoin, Voice};
@@ -25,6 +26,8 @@ pub struct Settings {
     pub alt_enters_note: bool,
     /// How often unsaved work is copied, or 0 for never.
     pub autosave_seconds: u32,
+    /// How many bars apart the numbers over the music are, or 0 for none. Chosen in the View menu.
+    pub bar_number_interval: u16,
     pub new_score: NewScore,
 }
 
@@ -35,6 +38,7 @@ impl Default for Settings {
             volume: 100,
             alt_enters_note: true,
             autosave_seconds: 60,
+            bar_number_interval: 0,
             new_score: NewScore::default(),
         }
     }
@@ -59,6 +63,7 @@ impl Settings {
     pub fn checked(mut self) -> Self {
         self.volume = self.volume.min(100);
         self.autosave_seconds = self.autosave_seconds.min(MAX_AUTOSAVE_SECONDS);
+        self.bar_number_interval = self.bar_number_interval.min(bar_numbers::MAX_INTERVAL);
         self.new_score.tempo = self.new_score.tempo.clamp(MIN_TEMPO, MAX_TEMPO);
         self.new_score.composer = self.new_score.composer.trim().to_string();
         self
@@ -218,7 +223,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kc-settings-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert_eq!(Settings::load(&path), Settings::default());
-        let changed = Settings { volume: 30, alt_enters_note: false, ..Settings::default() };
+        let changed = Settings { volume: 30, bar_number_interval: 5, alt_enters_note: false, ..Settings::default() };
         changed.save(&path).unwrap();
         assert_eq!(Settings::load(&path), changed);
         fs::write(&path, r#"{"volume": 200, "new_score": {"tempo": 5}}"#).unwrap();

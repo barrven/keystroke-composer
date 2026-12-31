@@ -677,7 +677,7 @@ mod tests {
         let whole = SetDurationBase { base: DurationBase::Whole };
         run(&mut ed, &[whole, enter(30), InsertNote, InsertBarline, ToggleLineBreak]);
         run(&mut ed, &[InsertNote, InsertBarline]);
-        let lines = layout_systems(&ed.score, 900.0);
+        let lines = layout_systems(&ed.score, 900.0, 0);
         assert_eq!(drawn(&lines[0].primitives), ["30"]);
         let has = |text: &str| {
             lines[1].primitives.iter().any(|p| matches!(p, DrawPrimitive::Text { text: t, .. } if t == text))

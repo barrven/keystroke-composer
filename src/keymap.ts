@@ -18,6 +18,7 @@ export type KeyAction =
   | { kind: "settings" }
   | { kind: "theme"; to: ThemeChoice }
   | { kind: "barWarnings" }
+  | { kind: "barNumbers"; interval: number }
   | { kind: "zoom"; to: ZoomChange }
   | { kind: "font"; font: MusicFontId }
   | { kind: "shortcuts" }

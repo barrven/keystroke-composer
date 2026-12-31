@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::bar_numbers;
 use crate::beaming::{self, item_ticks};
 use crate::caret;
 use crate::context::InputContext;
@@ -272,6 +273,8 @@ pub struct EditorState {
     pub(crate) clipboard: Option<Clip>,
     /// Room for the page in the window. Kept when another score is opened.
     pub view_width: f32,
+    /// As in the settings.
+    pub bar_number_interval: u16,
     /// How fast the score is played, as a part of its written tempo. Not saved, and back to 1 when
     /// another score is opened.
     pub playback_speed: f64,
@@ -319,6 +322,7 @@ impl EditorState {
             selection: None,
             clipboard: None,
             view_width: 960.0,
+            bar_number_interval: 0,
             playback_speed: 1.0,
             lyric_verse: None,
             on_sign: false,
@@ -360,7 +364,8 @@ impl EditorState {
         self.playback_speed = 1.0;
     }
 
-    /// This editor with a score drawn differently. Has no undo steps.
+    /// This editor with a score drawn differently. Has no undo steps. Names every field, so that
+    /// new ones that matter for drawing aren't forgotten.
     pub(crate) fn with_score(&self, score: Score, cursor: Cursor, selection: Option<Selection>) -> Self {
         Self {
             score,
@@ -373,7 +378,17 @@ impl EditorState {
             open_rests: self.open_rests.clone(),
             staff_ids: self.staff_ids.clone(),
             next_staff_id: self.next_staff_id,
-            ..Self::new()
+            bar_number_interval: self.bar_number_interval,
+            playback_speed: self.playback_speed,
+            other_duration: self.other_duration,
+            new_score: NewScore::default(),
+            clipboard: None,
+            dirty: false,
+            file_path: None,
+            unsupported: Vec::new(),
+            notice: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
         }
     }
 
@@ -426,11 +441,7 @@ impl EditorState {
         let staff = &self.score.staves[self.cursor.staff_index];
         let clef = active_clef_at(staff, self.cursor.item_index);
         let end = self.cursor.item_index.min(staff.items.len());
-        let bar_number = staff.items[..end]
-            .iter()
-            .filter(|item| matches!(item, StaffItem::Barline(_)))
-            .count()
-            + 1;
+        let bar_number = bar_numbers::number_at(&staff.items, end);
         let in_effect = signatures::in_effect(&self.score, &self.cursor);
         let pitch_label = pitch_name(clef, self.cursor.pos, self.entry.accidental);
         let accidental_label = match self.entry.accidental {
