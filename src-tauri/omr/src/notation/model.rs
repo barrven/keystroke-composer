@@ -1,6 +1,6 @@
 //! A score between the symbols and MusicXML. Ported from homr's `music_xml/model.py`.
 
-use crate::symbol::TremoloSide;
+use crate::symbol::{Syllable, TremoloSide, WedgeEnd, Words};
 
 #[derive(Clone, Debug, Default)]
 pub struct Note {
@@ -34,6 +34,7 @@ pub struct Note {
     pub slur_stop: bool,
     pub marks: Vec<&'static str>,
     pub tremolo: Option<Tremolo>,
+    pub lyrics: Vec<Syllable>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +70,8 @@ pub enum Sign {
     Key(i32),
     Time(i64, i64),
     Dynamics { staff: usize, mark: String },
-    Words { staff: usize, text: String },
+    Words { staff: usize, words: Words },
+    Wedge { staff: usize, end: WedgeEnd },
     OctaveShift { staff: usize, kind: &'static str },
 }
 
@@ -80,6 +82,7 @@ impl Sign {
             Sign::Clef { staff, .. }
             | Sign::Dynamics { staff, .. }
             | Sign::Words { staff, .. }
+            | Sign::Wedge { staff, .. }
             | Sign::OctaveShift { staff, .. } => Some(*staff),
             Sign::Key(_) | Sign::Time(..) => None,
         }

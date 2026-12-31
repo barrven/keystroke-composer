@@ -2,7 +2,7 @@
 
 use super::model::{BeamState, Measure, Note, Part, Sign, Tremolo};
 use super::timing::{groups_of, measure_lengths, time_signature_of, Group};
-use crate::symbol::{Length, Symbol, EMPTY, NONE};
+use crate::symbol::{Length, Syllable, Symbol, WedgeEnd, EMPTY, NONE};
 
 pub fn build(voice: &[Symbol], has_two_staves: bool) -> Part {
     let groups = groups_of(voice);
@@ -82,6 +82,16 @@ impl Builder {
     }
 
     fn add(&mut self, group: &Group) {
+        for symbol in &group.symbols {
+            for words in &symbol.words {
+                self.sign(Sign::Words { staff: staff_of(symbol), words: words.clone() });
+            }
+            // One that ends before the next starts comes first.
+            for &end in &symbol.wedges {
+                let length = if end == WedgeEnd::Stop { self.divisions(symbol.length(), 0) } else { 0 };
+                self.measure.signs.push((self.time + length, Sign::Wedge { staff: staff_of(symbol), end }));
+            }
+        }
         let rhythm = group.rhythm();
         if group.is_multirest() {
             self.add_multirest(rhythm);
@@ -230,16 +240,6 @@ impl Builder {
         if let Some(mark) = symbol.rhythm.strip_prefix("dynamic_").filter(|m| *m != "empty") {
             self.sign(Sign::Dynamics { staff, mark: mark.to_string() });
         }
-        if let Some(word) = symbol.articulation.strip_prefix("dynamic_") {
-            let text = match word {
-                "piu" => "più",
-                "espress" => "espress.",
-                "atempo" => "a tempo",
-                "pocopiu" => "poco più",
-                word => word,
-            };
-            self.sign(Sign::Words { staff, text: text.to_string() });
-        }
     }
 
     fn add_octave_line(&mut self, symbol: &Symbol) {
@@ -317,8 +317,12 @@ impl Builder {
             let (mut notes, rests): (Vec<_>, Vec<_>) =
                 same.partition(|s| s.pitch != EMPTY && s.pitch != NONE);
             notes.sort_by_key(|s| pitch_of(s).map(|(step, _, octave)| (octave, "CDEFGAB".find(step))));
+            let lyrics: Vec<Syllable> = notes.iter().flat_map(|s| s.lyrics.clone()).collect();
             for (i, symbol) in notes.into_iter().enumerate() {
-                let note = self.note(symbol, layer, start);
+                let mut note = self.note(symbol, layer, start);
+                if i == 0 {
+                    note.lyrics.clone_from(&lyrics);
+                }
                 self.measure.notes.push(Note { is_chord: i > 0, ..note });
             }
             // A grace note without a pitch would be a rest that takes no time.

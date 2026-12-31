@@ -51,6 +51,17 @@ fn reads_a_hymn() {
     };
     assert_eq!(highest(measures[1]), ["G4", "B4", "G4"]);
     assert_eq!(highest(measures[2]), ["B4", "A4"]);
+
+    assert_eq!(texts(&xml, "work-title"), ["Amazing Grace"]);
+    assert_eq!(texts(&xml, "per-minute"), ["100"]);
+    let lyrics = treble.split("<lyric number=\"").skip(1);
+    let verse = |number: &str| -> Vec<&str> {
+        lyrics.clone().filter(|l| l.starts_with(number)).flat_map(|l| texts(l, "text")).collect()
+    };
+    let first = "A maz ing grace! How sweet the sound That saved a wretch like me! I once was lost, but \
+        now am found; Was blind, but now I see.";
+    assert_eq!(verse("1").join(" "), first);
+    assert!(verse("7").join(" ").starts_with("When we've been there ten thou sand years, Bright shin ing"));
 }
 
 #[test]

@@ -63,7 +63,9 @@ mod tests {
     fn a_hymn_opens_as_a_new_score() {
         let file = folder().join("tests/amazing-grace.pdf");
         let loaded = load_pdf(&file, &folder().join("models"), |_| true).unwrap().unwrap();
-        assert_eq!(loaded.score.metadata.title, "amazing-grace");
+        assert_eq!(loaded.score.metadata.title, "Amazing Grace");
+        assert_eq!(loaded.score.metadata.lyricist, "John Newton, 1779");
+        assert_eq!(loaded.unsupported, Vec::<String>::new());
         assert_eq!(loaded.save_path, None, "Save must not replace the PDF file");
         assert_eq!(loaded.score.staves[0].name, "Staff 1");
         let mut staves = loaded.score.staves.iter().filter(|staff| staff.voice == Voice::Top);

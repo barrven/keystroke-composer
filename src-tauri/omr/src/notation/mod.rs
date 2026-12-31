@@ -8,9 +8,10 @@ mod voices;
 mod writer;
 
 use crate::symbol::{Length, Symbol};
+use crate::words::Heading;
 
 /// Writes a score of parts, each with the symbols of all its lines.
-pub fn to_musicxml(voices: &[Vec<Symbol>], title: Option<&str>) -> String {
+pub fn to_musicxml(voices: &[Vec<Symbol>], heading: &Heading) -> String {
     let mut parts: Vec<model::Part> = voices
         .iter()
         .map(|voice| {
@@ -24,7 +25,7 @@ pub fn to_musicxml(voices: &[Vec<Symbol>], title: Option<&str>) -> String {
         })
         .collect();
     passes::shorten_rests_in_pickup(&mut parts);
-    writer::write(&parts, title)
+    writer::write(&parts, heading)
 }
 
 /// The middle value, or the mean of the two middle ones.
