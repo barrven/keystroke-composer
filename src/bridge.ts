@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   EditorCommand,
@@ -6,6 +6,7 @@ import type {
   Exported,
   ExportFormat,
   FoundCopy,
+  ImportProgress,
   InstrumentFamily,
   MixerStaff,
   PaperSize,
@@ -56,6 +57,18 @@ export async function saveScore(path: string, allowLoss: boolean): Promise<SaveO
 
 export async function openScore(path: string): Promise<EditorFrame> {
   return invoke<EditorFrame>("open_score", { path });
+}
+
+/** Reads sheet music from a PDF file. Returns null if `cancelImport` stopped it. */
+export async function importPdf(
+  path: string,
+  onProgress: (progress: ImportProgress) => void,
+): Promise<EditorFrame | null> {
+  return invoke<EditorFrame | null>("import_pdf", { path, onProgress: new Channel(onProgress) });
+}
+
+export async function cancelImport(): Promise<void> {
+  return invoke("cancel_import");
 }
 
 /** Unsaved work that an earlier run of the app left behind, the newest first. */

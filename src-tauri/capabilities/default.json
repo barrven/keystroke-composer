@@ -16,7 +16,12 @@
     "dialog:allow-message",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://github.com/barrven/keystroke-composer" }]
+      "allow": [
+        { "url": "https://github.com/barrven/keystroke-composer" },
+        { "url": "https://github.com/barrven/keystroke-composer/tree/main/src-tauri/omr" },
+        { "url": "https://github.com/liebharc/homr" },
+        { "url": "https://creativecommons.org/licenses/by-sa/4.0/legalcode" }
+      ]
     }
   ]
 }

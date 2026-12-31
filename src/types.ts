@@ -398,6 +398,15 @@ export interface PlaybackStart {
   tracks: PlayheadTrack[];
 }
 
+/** How far reading a PDF file is. */
+export interface ImportProgress {
+  /** Counted from 1. */
+  page: number;
+  pages: number;
+  /** Of the whole file, from 0 to 1. */
+  done: number;
+}
+
 export interface EditorFrame {
   scene: LayoutScene;
   status: StatusSnapshot;

@@ -903,6 +903,16 @@ body {
   padding-left: 18px;
 }
 
+.kc-notice p {
+  margin: 6px 0 10px;
+}
+
+/* ---------- Reading PDF Files ---------- */
+.kc-progress {
+  width: 100%;
+  accent-color: var(--kc-accent);
+}
+
 /* ---------- Settings Panel ---------- */
 .kc-setting {
   display: flex;
@@ -1249,6 +1259,9 @@ button.kc-readout:focus-visible {
   display: grid;
   gap: 14px;
   min-width: 270px;
+}
+#dialog-about form {
+  max-width: 420px;
 }
 .kc-dialog h2 {
   margin: 0;

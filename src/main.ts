@@ -22,6 +22,7 @@ import { createJumpPanel } from "./jumps";
 import { createExportPanel } from "./export";
 import { createFeedbackDialog } from "./feedback";
 import { basename, createFileActions } from "./files";
+import { createPdfImport } from "./pdf-import";
 import { createHelpDialogs } from "./help";
 import { createHintBar } from "./hints";
 import { mapKeyEvent, type KeyAction } from "./keymap";
@@ -87,6 +88,7 @@ const elToast = document.getElementById("toast")!;
 const elImportNotice = document.getElementById("import-notice")!;
 const elImportNoticeTitle = document.getElementById("import-notice-title")!;
 const elImportNoticeList = document.getElementById("import-notice-list")!;
+const elImportNoticeText = document.getElementById("import-notice-text")!;
 const elImportNoticeClose = document.getElementById("import-notice-close")!;
 
 const beamControl = document.getElementById("beam-control")!;
@@ -266,6 +268,7 @@ function showToast(msg: string): void {
 /** Lists what an opened file lost. Stays until closed, without blocking the keyboard. */
 function showImportNotice(fileName: string, unsupported: string[]): void {
   elImportNotice.classList.toggle("hidden", unsupported.length === 0);
+  elImportNoticeText.classList.add("hidden");
   elImportNoticeTitle.textContent = `Not fully kept from ${fileName}`;
   elImportNoticeList.replaceChildren(
     ...unsupported.map((phrase) => {
@@ -274,6 +277,14 @@ function showImportNotice(fileName: string, unsupported: string[]): void {
       return item;
     }),
   );
+}
+
+/** Nothing that was read from a picture is certain. Stays until closed, like the list above. */
+function showProofreadingNotice(fileName: string): void {
+  elImportNotice.classList.remove("hidden");
+  elImportNoticeText.classList.remove("hidden");
+  elImportNoticeTitle.textContent = `Read from ${fileName}`;
+  elImportNoticeList.replaceChildren();
 }
 
 function currentPlayheads(): Playhead[] {
@@ -369,11 +380,14 @@ function handleStop(): void {
   void stopPlayback();
 }
 
+const pdfImport = createPdfImport();
 const files = createFileActions({
   frame: () => currentFrame,
   update: updateUI,
   toast: showToast,
   musicFont: () => musicFont,
+  readPdf: pdfImport.read,
+  showProofreading: showProofreadingNotice,
   showUnsupported: showImportNotice,
 });
 
@@ -631,7 +645,7 @@ window.addEventListener("keydown", (e) => {
   // The score setup window leaves the playback keys alone, to listen while changing sounds.
   if (setup.owns(e.target) && !["F5", "F6"].includes(e.key)) return;
   if (settings.owns(e.target) && e.key !== "F5") return; // to hear the volume
-  if (help.owns(e.target) || feedback.owns(e.target)) return;
+  if (help.owns(e.target) || feedback.owns(e.target) || pdfImport.owns(e.target)) return;
   if (menuBar.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
 
   if (e.key === "Alt") {

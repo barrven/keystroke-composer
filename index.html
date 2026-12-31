@@ -899,9 +899,22 @@
         <h2 id="about-title">Keystroke Composer</h2>
         <p id="about-version" class="kc-hint"></p>
         <p class="kc-hint">Music fonts: Leland, Bravura and Petaluma.<br />Sounds: FluidR3 GM.</p>
+        <p class="kc-hint">Reading PDF files: Uses homr (<a class="kc-link" href="https://github.com/liebharc/homr">https://github.com/liebharc/homr</a>), licensed under AGPL-3.0. homr model weights by the homr contributors, licensed under <a class="kc-link" href="https://creativecommons.org/licenses/by-sa/4.0/legalcode">CC BY-SA 4.0</a>, reduced in size. <a class="kc-link" href="https://github.com/barrven/keystroke-composer/tree/main/src-tauri/omr">Source and licenses</a></p>
         <p class="kc-hint"><a id="about-github" class="kc-link" href="https://github.com/barrven/keystroke-composer">github.com/barrven/keystroke-composer</a></p>
         <div class="kc-panel-row kc-dialog-buttons">
           <button class="kc-btn" type="submit" autofocus>Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Shown while a PDF file is read, by src/pdf-import.ts -->
+    <dialog id="dialog-import" class="kc-panel kc-dialog" aria-labelledby="import-title">
+      <form method="dialog">
+        <h2 id="import-title">Reading sheet music</h2>
+        <p id="import-status" class="kc-hint" role="status"></p>
+        <progress id="import-progress" class="kc-progress" max="1" value="0" aria-labelledby="import-title"></progress>
+        <div class="kc-panel-row kc-dialog-buttons">
+          <button id="import-cancel" class="kc-btn" type="submit" autofocus>Cancel</button>
         </div>
       </form>
     </dialog>
@@ -974,6 +987,7 @@
 
     <aside id="import-notice" class="kc-notice hidden" aria-labelledby="import-notice-title">
       <strong id="import-notice-title"></strong>
+      <p id="import-notice-text" class="hidden">Check it against the PDF. A few notes can be wrong or missing, and lyrics, words, tempo marks and crescendo wedges are not read yet.</p>
       <ul id="import-notice-list"></ul>
       <button id="import-notice-close" class="kc-btn" type="button">Close</button>
     </aside>
