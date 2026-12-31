@@ -1,1 +1,4 @@
 *.sf3 binary
+# Without this, Git takes one of the models for text and changes its line endings on Windows.
+*.onnx binary
+*.pdf binary

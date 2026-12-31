@@ -23,7 +23,9 @@ const SAVE_FILTERS = [
   { name: "Keystroke Composer", extensions: ["ksc"] },
 ];
 const OPEN_FILTERS = [
+  { name: "Scores and PDF", extensions: ["musicxml", "xml", "mxl", "nwc", "nwctxt", "ksc", "pdf"] },
   { name: "Scores", extensions: ["musicxml", "xml", "mxl", "nwc", "nwctxt", "ksc"] },
+  { name: "Sheet music as PDF", extensions: ["pdf"] },
 ];
 const EXPORTS: Record<ExportFormat, { name: string; extension: string }> = {
   NoteWorthy: { name: "NoteWorthy text", extension: "nwctxt" },
@@ -39,6 +41,10 @@ interface FileHost {
   update(frame: EditorFrame): void;
   toast(text: string): void;
   musicFont(): MusicFontId;
+  /** Reads a PDF file and shows how far it is. Returns null if the user canceled it. */
+  readPdf(path: string): Promise<EditorFrame | null>;
+  /** Asks to compare a score with the PDF file that it was read from. */
+  showProofreading(fileName: string): void;
   /** Lists what an opened file had that the score could not keep. Hides the list when empty. */
   showUnsupported(fileName: string, unsupported: string[]): void;
 }
@@ -156,12 +162,15 @@ export function createFileActions(host: FileHost) {
         if (!(await settleUnsaved())) return;
         const path = await open({ title: "Open score", filters: OPEN_FILTERS });
         if (path === null) return;
-        const frame = await openScore(path);
+        const isPdf = /\.pdf$/i.test(path);
+        const frame = isPdf ? await host.readPdf(path) : await openScore(path);
+        if (frame === null) return;
         host.update(frame);
         newName = path.replace(/\.[^./\\]+$/, ".musicxml");
         openedPath = path;
         host.toast(`Opened ${basename(path)}`);
-        host.showUnsupported(basename(path), frame.unsupported);
+        if (isPdf) host.showProofreading(basename(path));
+        else host.showUnsupported(basename(path), frame.unsupported);
       }),
 
     print: (options: PrintOptions) =>

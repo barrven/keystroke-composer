@@ -8,7 +8,7 @@ AI agent instructions (cross-LLM): [AGENTS.md](AGENTS.md)
 
 ## Goals
 
-- Sub-200ms cold startup, minimal memory footprint, and <15 MB bundle (+ SoundFont)
+- Sub-200ms cold startup, minimal memory footprint, and <15 MB bundle (+ SoundFont and the models that read PDF files)
 - Mouse-free, linear stream-based keyboard entry around a persistent staff cursor
 - Strict separation of **data**, **layout**, **rendering**, and **audio**
 
@@ -84,7 +84,7 @@ npm run typecheck   # TypeScript types
 npm run build       # Frontend only
 
 cd src-tauri
-cargo test          # Rust unit tests
+cargo test --workspace   # Rust tests, including the PDF reader in omr/
 ```
 
 ### If something goes wrong
@@ -120,6 +120,7 @@ keystroke-composer/
 │   ├── hints.ts                 # Shortcuts at the bottom of the window, by context
 │   ├── settings.ts              # Settings window: sound, note entry, new scores, autosave
 │   ├── feedback.ts              # Send Feedback page, posts to barrven.com
+│   ├── pdf-import.ts            # Progress of reading a PDF file
 │   ├── export.ts                # Export panel, opened from the File menu
 │   ├── print-panel.ts           # Print panel: part, staff size and paper
 │   ├── score-setup.ts           # Score setup window: title, composer, staves and their sounds
@@ -137,6 +138,9 @@ keystroke-composer/
 └── src-tauri/                   # Rust core + Tauri v2 shell
     ├── Cargo.toml
     ├── tauri.conf.json
+    ├── omr/                     # Reads sheet music in PDF files (own license: AGPL, see LICENSE.md in it)
+    │   ├── models/              # Trained models from homr
+    │   └── src/                 # Pages -> staves -> symbols -> MusicXML
     └── src/
         ├── lib.rs               # Tauri command wiring & app builder
         ├── main.rs              # Desktop binary entry point
@@ -178,6 +182,7 @@ keystroke-composer/
         ├── midi.rs              # MIDI file export, from the playback timeline
         ├── settings.rs          # Settings for the whole app, and what a new score starts with
         ├── recovery.rs          # Copies of unsaved work, offered after a crash
+        ├── pdf_import.rs        # Opens PDF files through omr/
         ├── document.rs          # Opens and saves files, picking the format by extension
         ├── musicxml/            # MusicXML reading and writing (default save format)
         └── ksc.rs               # Older .ksc format (versioned UTF-8 JSON)
@@ -392,6 +397,18 @@ When a file from another program has notation the app doesn't support, opening i
 ## Opening NoteWorthy Files
 
 `Ctrl+O` opens `.nwctxt` text files and `.nwc` files from NoteWorthy Composer 1.55, 1.70, 1.75, 2.00, 2.01, 2.05 and 2.75. The app lists anything it could not keep, such as pedal or breath marks. The import opens as a new unsaved score, so the NoteWorthy file is never overwritten.
+
+## Opening PDF Files
+
+`Ctrl+O` also opens sheet music in PDF files, printed or scanned. The app reads it on your computer, without the internet, in about 10 to 20 seconds a page, and opens it as a new unsaved score. `Esc` stops it.
+
+- **It reads:** notes, rests, chords, ties, slurs, clefs, key and time signatures, tuplets, repeats and dynamics.
+- **It doesn't read yet:** lyrics, titles and other words, tempo marks, and crescendo wedges.
+- **Check the result.** On clean scans about 98 of 100 notes come out right. Handwritten, torn or skewed pages do much worse.
+
+To read files without the app: `cd src-tauri && cargo run --release -p omr --example read <folder> <file.pdf>`.
+
+The reader in `src-tauri/omr/` is built on [homr](https://github.com/liebharc/homr), rewritten in Rust, and uses its trained models. It has [its own license](src-tauri/omr/LICENSE.md): AGPL-3.0 for the code, with homr's permission to use it in apps under other licenses, and CC BY-SA 4.0 for the models.
 
 ## Roadmap
 

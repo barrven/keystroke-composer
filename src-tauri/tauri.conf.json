@@ -28,7 +28,12 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "assets/soundfont/LICENSE.txt": "licenses/FluidR3-GM.txt"
+      "assets/soundfont/LICENSE.txt": "licenses/FluidR3-GM.txt",
+      "omr/models/": "models/",
+      "omr/LICENSE.md": "licenses/homr.md",
+      "omr/LICENSE-AGPL.txt": "licenses/LICENSE-AGPL.txt",
+      "omr/LICENSE-EXCEPTION.md": "licenses/LICENSE-EXCEPTION.md",
+      "omr/LICENSE-MODELS.md": "licenses/LICENSE-MODELS.md"
     },
     "icon": [
       "icons/icon.png",

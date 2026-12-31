@@ -194,14 +194,17 @@ export function createHelpDialogs(host: HelpHost): HelpDialogs {
   const version = document.getElementById("about-version")!;
   const link = document.getElementById("about-github") as HTMLAnchorElement;
 
-  function github(): void {
-    openLink(link.href).catch((err) => host.toast(`Could not open the browser: ${String(err)}`));
+  function show(url: string): void {
+    openLink(url).catch((err) => host.toast(`Could not open the browser: ${String(err)}`));
   }
+  const github = () => show(link.href);
 
-  link.addEventListener("click", (e) => {
-    e.preventDefault(); // would open the page in place of the app
-    github();
-  });
+  for (const page of about.querySelectorAll("a")) {
+    page.addEventListener("click", (e) => {
+      e.preventDefault(); // would open the page in place of the app
+      show(page.href);
+    });
+  }
 
   const searchBox = document.getElementById("shortcut-search") as HTMLInputElement;
   const scroller = document.getElementById("shortcut-scroll")!;

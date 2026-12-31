@@ -26,6 +26,7 @@ pub mod nwc;
 pub mod pagination;
 pub mod parts;
 pub mod pdf;
+pub mod pdf_import;
 pub mod playback;
 pub mod recovery;
 pub mod selected_notes;
@@ -42,16 +43,19 @@ pub mod texts;
 pub mod tuplets;
 pub mod voices;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tauri::ipc::Channel;
+use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use audio::AudioEngine;
-use document::{ExportFormat, Exported};
+use document::{ExportFormat, Exported, LoadedDocument};
 use editor::{EditorCommand, EditorState, StatusSnapshot};
 use gm::InstrumentFamily;
 use mixer::{channel_setups, Mixer, MixerStaff};
@@ -72,6 +76,8 @@ struct AppState {
     settings_path: Option<PathBuf>,
     /// The reason when copies of unsaved work can't be kept.
     recovery: Mutex<Result<Recovery, String>>,
+    /// The user no longer wants the PDF file that is being read.
+    import_canceled: AtomicBool,
 }
 
 /// Everything the canvas needs to follow a playback without further layout calls.
@@ -264,7 +270,10 @@ fn save_score(
 
 #[tauri::command]
 fn open_score(state: State<'_, AppState>, path: String) -> Result<EditorFrame, String> {
-    let loaded = document::load_document(&path)?;
+    show_document(&state, document::load_document(&path)?)
+}
+
+fn show_document(state: &AppState, loaded: LoadedDocument) -> Result<EditorFrame, String> {
     let mut editor = state
         .editor
         .lock()
@@ -275,6 +284,49 @@ fn open_score(state: State<'_, AppState>, path: String) -> Result<EditorFrame, S
     drop(editor);
     state.work_settled();
     Ok(frame)
+}
+
+/// How far reading a PDF file is.
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportProgress {
+    /// Counted from 1.
+    pub page: usize,
+    pub pages: usize,
+    /// Of the whole file, from 0 to 1.
+    pub done: f32,
+}
+
+/// Reads sheet music from a PDF file, which can take a minute or more. Returns nothing if it was
+/// canceled.
+#[tauri::command]
+async fn import_pdf(
+    app: AppHandle,
+    path: String,
+    on_progress: Channel<ImportProgress>,
+) -> Result<Option<EditorFrame>, String> {
+    let models = (app.path())
+        .resolve("models", BaseDirectory::Resource)
+        .map_err(|e| format!("The music recognition is missing: {e}"))?;
+    app.state::<AppState>().import_canceled.store(false, Ordering::Relaxed);
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let loaded = pdf_import::load_pdf(Path::new(&path), &models, |progress| {
+            let _ = on_progress.send(ImportProgress {
+                page: progress.page,
+                pages: progress.pages,
+                done: progress.done,
+            });
+            !state.import_canceled.load(Ordering::Relaxed)
+        })?;
+        loaded.map(|loaded| show_document(&state, loaded)).transpose()
+    })
+    .await
+    .map_err(|e| format!("Reading the PDF file failed: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_import(state: State<'_, AppState>) {
+    state.import_canceled.store(true, Ordering::Relaxed);
 }
 
 /// Unsaved work that an earlier run of the app left behind, the newest first.
@@ -555,6 +607,7 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 settings_path,
                 recovery: Mutex::new(recovery),
+                import_canceled: AtomicBool::new(false),
             });
             let handle = app.handle().clone();
             thread::spawn(move || autosave_loop(handle));
@@ -566,6 +619,8 @@ pub fn run() {
             apply_command,
             save_score,
             open_score,
+            import_pdf,
+            cancel_import,
             find_unsaved_work,
             recover_work,
             discard_work,
