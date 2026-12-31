@@ -14,6 +14,7 @@ use crate::layout::{
 };
 use crate::model::{Staff, StaffItem};
 use crate::pagination::SMALL_TEXT_SCALE;
+use crate::rehearsal;
 use crate::slurs::{self, is_slurred};
 use crate::texts;
 use crate::tuplets::BRACKET_ROOM;
@@ -137,7 +138,10 @@ impl StaffRows {
                 verses += staff.items.iter().flat_map(|i| i.lyrics()).map(|l| l.verse + 1).max().unwrap_or(0);
             }
             let next_texts = groups.peek().map_or(0.0, |next| texts_above(next.0));
-            let words = |item: &StaffItem| matches!(item, StaffItem::Tempo(_) | StaffItem::Ending(_) | StaffItem::Flow(_));
+            let words = |item: &StaffItem| {
+                use StaffItem::{Ending, Flow, Rehearsal, Tempo};
+                matches!(item, Tempo(_) | Ending(_) | Flow(_) | Rehearsal(_))
+            };
             let next_words = groups.peek().is_some_and(|next| next.0.iter().any(|s| s.items.iter().any(words)));
             let above_next = groups.peek().map_or(ROOM_ABOVE, |next| all_above(next.0, next.1));
             let needed = match verses {
@@ -170,7 +174,7 @@ fn tempo_rows(voices: &[Staff]) -> usize {
 }
 
 /// Height of what is drawn over a staff with these voices: the notes, the marks over them, tempo
-/// marks and texts, from the staff up.
+/// marks, texts and rehearsal marks, from the staff up.
 fn all_above(voices: &[Staff], stems: &[StemRoom]) -> f32 {
     ROOM_ABOVE.max(height_above(voices, stems))
 }
@@ -181,7 +185,8 @@ fn height_above(voices: &[Staff], stems: &[StemRoom]) -> f32 {
         0 => marks,
         rows => marks.max(TEMPO_LEAST) + rows as f32 * TEMPO_ROW,
     };
-    tempo + texts_above(voices)
+    let rehearsals = voices.iter().map(|s| rehearsal::room(&s.items)).fold(0.0, f32::max);
+    tempo + texts_above(voices) + rehearsals
 }
 
 /// Room that high notes, marks and texts over the first staff need on top of what is always there.

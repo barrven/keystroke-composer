@@ -1,6 +1,6 @@
 //! Breaks a score into systems and pages for printing and PDF export.
 //!
-//! The music itself is drawn by `layout::draw_system`, the same code the editor uses. This module
+//! The music itself is drawn by `layout::draw_music`, the same code the editor uses. This module
 //! only decides which bars go on which line, repeats the clef and key at the start of each line,
 //! stretches the lines to the page width and stacks them on pages.
 
@@ -13,10 +13,11 @@ use serde::{Deserialize, Serialize};
 use crate::bar_numbers;
 use crate::beaming::{beamed_items, item_ticks};
 use crate::fermatas::marks_end;
+use crate::rehearsal;
 use crate::line_breaks;
 use crate::multi_rests;
 use crate::hairpins::is_played;
-use crate::layout::{draw_system, DrawPrimitive, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
+use crate::layout::{draw_music, DrawPrimitive, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
 use crate::model::{BarlineType, Score, Staff, StaffItem, StaffJoin};
 use crate::parts::{extract, list_parts, part_name};
@@ -454,6 +455,8 @@ fn has_music(staves: &[Staff], from: &Cut, to: &Cut) -> bool {
 
 /// How a line starts on one staff.
 struct Opening {
+    /// First item of the score on this line.
+    start: usize,
     /// Clef and key in force, then whatever comes before the last sign at the start of the line.
     items: Vec<StaffItem>,
     /// First item of the score that is not in `items`.
@@ -497,6 +500,7 @@ fn opening(staff: &Staff, start: usize) -> Opening {
         resume += 1;
     }
     Opening {
+        start,
         items: [clef, key, time, repeat]
             .into_iter()
             .flatten()
@@ -709,16 +713,13 @@ pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16
             if end == last && !closed {
                 line.right = line.right.max(room); // still being written
             }
-            let mut system = draw_line(score, &openings[start], &line, end == last, bar_number_interval);
+            let number = bar_numbers::number_at(&staves[0].items, openings[start][0].resume);
+            let number = (start > 0).then(|| number.to_string());
+            let mut system = draw_line(score, &openings[start], &line, end == last, number, bar_number_interval);
             system.scale = (room / line.right).min(1.0);
             if start == 0 {
                 system.indent = indent;
                 draw_staff_names(&mut system.primitives, staves, indent);
-            } else {
-                let resume = openings[start][0].resume;
-                let number = bar_numbers::number_at(&staves[0].items, resume).to_string();
-                let y = bar_number_y(&system.primitives);
-                system.primitives.push(text(0.0, y, &number, bar_numbers::PRINT_SIZE, "italic", "left"));
             }
             (system.ink_top, system.ink_bottom) = ink_extent(&system.primitives);
             system
@@ -738,7 +739,15 @@ fn bar_number_y(primitives: &[DrawPrimitive]) -> f32 {
     brackets.fold(-22.0, f32::min)
 }
 
-fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool, bar_number_interval: u16) -> System {
+/// `number` is that of the first bar, when it is to be shown.
+fn draw_line(
+    score: &Score,
+    openings: &[Opening],
+    line: &Line,
+    is_last: bool,
+    number: Option<String>,
+    bar_number_interval: u16,
+) -> System {
     // The opening items repeat what is in force, so they are drawn as a small score of their own.
     let only = |items: Vec<Vec<StaffItem>>| Score {
         metadata: score.metadata.clone(),
@@ -747,7 +756,7 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool, ba
     };
     let rows = StaffRows::new(&score.staves);
     let draw = |score: &Score, item_ranges: &[Range<usize>], item_xs: &[Vec<f32>]| {
-        draw_system(
+        draw_music(
             score,
             &SystemSlice {
                 item_ranges,
@@ -763,7 +772,8 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool, ba
     };
     let ranges: Vec<_> = openings.iter().map(|o| 0..o.items.len()).collect();
     let opening_score = only(openings.iter().map(|o| o.items.clone()).collect());
-    let opening = draw(&opening_score, &ranges, &line.xs);
+    let opening_music = draw(&opening_score, &ranges, &line.xs);
+    let opening = &opening_music.primitives;
     let mut primitives = opening.clone();
     // Every part repeats the staff lines; keep one copy.
     let mut add = |part: Vec<DrawPrimitive>| {
@@ -780,7 +790,8 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool, ba
             all
         })
         .collect();
-    add(draw(score, &line.ranges, &xs));
+    let music = draw(score, &line.ranges, &xs);
+    add(music.primitives.clone());
 
     // A line that ends before a repeat sign, or after a staff has run out, still gets a barline.
     if !is_last {
@@ -797,7 +808,7 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool, ba
             .collect();
         let ranges: Vec<_> = closing.iter().map(|c| 0..c.len()).collect();
         let x = line.right - barline_right(BarlineType::Single);
-        add(draw(&only(closing), &ranges, &vec![vec![x; 2]; ranges.len()]));
+        add(draw(&only(closing), &ranges, &vec![vec![x; 2]; ranges.len()]).primitives);
     }
 
     for primitive in &mut primitives {
@@ -806,6 +817,24 @@ fn draw_line(score: &Score, openings: &[Opening], line: &Line, is_last: bool, ba
                 *size *= SMALL_TEXT_SCALE;
             }
         }
+    }
+
+    let number = number.map(|n| text(0.0, bar_number_y(&primitives), &n, bar_numbers::PRINT_SIZE, "italic", "left"));
+    primitives.extend(number.clone());
+    // Above everything else over their staff
+    for (i, staff) in score.staves.iter().enumerate() {
+        let mut drawn = opening.get(opening_music.staves[i].clone()).unwrap_or_default().to_vec();
+        drawn.extend_from_slice(&music.primitives[music.staves[i].clone()]);
+        drawn.extend(number.clone().filter(|_| i == 0));
+        let lane = rehearsal::Lane {
+            drawn: &drawn,
+            items: &staff.items,
+            range: openings[i].start..line.ranges[i].end,
+            xs: &xs[i],
+            edges: (0.0, line.right),
+            staff_top: rows.tops[i],
+        };
+        lane.draw(&mut primitives);
     }
 
     System {

@@ -32,6 +32,7 @@ const FLOW_POS: i32 = 8;
 const FERMATA_POS: i32 = 8;
 const DYNAMIC_POS: i32 = -8;
 const TEXT_ABOVE_POS: i32 = 9;
+const REHEARSAL_POS: i32 = 13;
 const TEXT_BELOW_POS: i32 = -11;
 /// Least room above and below the center line, NoteWorthy's own default.
 const BOUNDARY: i32 = 12;
@@ -384,6 +385,9 @@ impl Writer {
             StaffItem::Fermata => {}   // written before its note
             StaffItem::LineBreak => {} // written with its barline
             StaffItem::Flow(mark) => self.flow(*mark),
+            StaffItem::Rehearsal(label) => {
+                self.line(&format!("|Text|Text:{}|Font:StaffBold|Pos:{REHEARSAL_POS}", quote(label)))
+            }
         }
     }
 
@@ -759,7 +763,7 @@ mod tests {
                 }
                 StaffItem::Tempo(mark) => mark.words = mark.words.split_whitespace().collect::<Vec<_>>().join(" "),
                 StaffItem::Ending(passes) if passes.is_empty() => continue,
-                StaffItem::LineBreak => continue,
+                StaffItem::LineBreak | StaffItem::Rehearsal(_) => continue,
                 _ => {}
             }
             match &mut item {
@@ -935,6 +939,12 @@ mod tests {
             }
         }
         assert!(compared > 2500 && with_wedges > 200, "{compared} {with_wedges}");
+    }
+
+    #[test]
+    fn rehearsal_marks_become_bold_text() {
+        let score = single(vec![StaffItem::Barline(BarlineType::Single), StaffItem::Rehearsal("A".into())]);
+        assert!(lines(&score).contains(&"|Text|Text:\"A\"|Font:StaffBold|Pos:13".to_string()));
     }
 
     #[test]

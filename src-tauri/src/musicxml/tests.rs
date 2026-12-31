@@ -77,7 +77,7 @@ impl Rng {
         use BarlineType::*;
         use ClefType::*;
         use DynamicMarking::*;
-        match self.below(24) {
+        match self.below(25) {
             0 => StaffItem::Clef(self.pick(&[Treble, Bass, Alto, Tenor, Percussion])),
             1 => StaffItem::KeySignature(self.below(15) as i8 - 7),
             2 => StaffItem::TimeSignature {
@@ -122,6 +122,7 @@ impl Rng {
             }),
             20 => StaffItem::Fermata,
             22 => StaffItem::LineBreak,
+            23 => StaffItem::Rehearsal(self.pick(&["A", "12", "Trio <&> 2"]).to_string()),
             21 => StaffItem::Flow(self.pick(&FlowMark::ALL)),
             _ => StaffItem::Text(StaffText {
                 text: self.pick(&["", "dolce", " a < b & \"c\" > d ", "Zoë\n♭7", "]]>"]).to_string(),
@@ -187,6 +188,7 @@ impl Rng {
         if self.chance(50) {
             self.add_voices(&mut score);
         }
+        crate::rehearsal::settle(&mut score, &mut Default::default());
         crate::voices::sync(&mut score, &mut Default::default());
         self.join_staves(&mut score);
         score
@@ -666,6 +668,35 @@ fn words_next_to_a_metronome_mark_describe_the_tempo() {
     let mark = StaffItem::Tempo(TempoMark { bpm: 76, words: "Andante".into() });
     assert!(items.contains(&mark), "{items:?}");
     assert!(!items.iter().any(|i| matches!(i, StaffItem::Text(_))));
+}
+
+#[test]
+fn reads_and_writes_rehearsal_marks() {
+    let mark = |label: &str| {
+        format!("<direction><direction-type><rehearsal>{label}</rehearsal></direction-type></direction>")
+    };
+    let grace = "<note><grace/><pitch><step>B</step><octave>4</octave></pitch><type>eighth</type></note>";
+    let import = foreign(&format!(
+        "<measure>{START}{}{}</measure><measure>{grace}{}{}</measure><measure>{}{}{}</measure>",
+        mark("A"),
+        note("B4", ""),
+        mark(" 12\n"),
+        note("B4", ""),
+        note("B4", ""),
+        mark("late"),
+        note("B4", ""),
+    ));
+    let marks: Vec<_> = crate::rehearsal::of(&import.score).into_iter().collect();
+    assert_eq!(marks, [(0, "A".to_string()), (1, "12".to_string())]);
+    assert_eq!(import.unsupported, ["rehearsal marks inside a bar (kept as text)"]);
+    let items = &import.score.staves[0].items;
+    assert!(items.contains(&StaffItem::Text(StaffText::above("late"))));
+
+    let xml = export_musicxml(&import.score);
+    assert!(xml.contains("<rehearsal enclosure=\"square\" font-weight=\"bold\">12</rehearsal>"));
+    // Other programs look for the clef and key first
+    assert!(xml.find("<clef>") < xml.find("<rehearsal"));
+    assert_eq!(reopen(&import.score).score, import.score);
 }
 
 #[test]

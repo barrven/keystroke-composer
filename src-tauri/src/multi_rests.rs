@@ -21,6 +21,7 @@ use crate::hairpins::{item_before, skip_marks, takes_no_place};
 use crate::layout::{build_playhead, LayoutScene, Labeled, NameLabel, PlayheadTrack};
 use crate::model::{BarlineType, Duration, DurationBase, Score, Staff, StaffItem};
 use crate::playback::build_timeline;
+use crate::rehearsal;
 use crate::selection::Extent;
 use crate::voices::{group, shares_staff};
 
@@ -320,11 +321,19 @@ impl EditorState {
         let Some((view, kept)) = self.view() else { return draw(self) };
         let mut scene = draw(&view);
         let in_score = |label: &mut NameLabel| {
-            if let Labeled::Text { staff, index, .. } = &mut label.what {
-                *index = kept.in_score(*staff, *index);
+            match &mut label.what {
+                Labeled::Text { staff, index, .. } => *index = kept.in_score(*staff, *index),
+                Labeled::Rehearsal { bar } => {
+                    if let Some((staff, at)) = rehearsal::place(&view.score.staves, *bar) {
+                        let before = &self.score.staves[staff].items[..kept.in_score(staff, at)];
+                        *bar = before.iter().filter(|i| matches!(i, StaffItem::Barline(_))).count();
+                    }
+                }
+                _ => {}
             }
         };
-        scene.names.iter_mut().chain(&mut scene.text_at_cursor).for_each(in_score);
+        let at_cursor = scene.text_at_cursor.iter_mut().chain(&mut scene.rehearsal_at_cursor);
+        scene.names.iter_mut().chain(at_cursor).for_each(in_score);
         scene
     }
 
@@ -565,10 +574,30 @@ mod tests {
             StaffItem::TimeSignature { numerator: 3, denominator: 4 },
             StaffItem::Tempo(TempoMark { bpm: 90, words: String::new() }),
             StaffItem::LineBreak,
+            StaffItem::Rehearsal("A".into()),
         ] {
             assert_eq!(rests(&[(2, mark)]), [(0, 2), (2, 4)]);
         }
         assert_eq!(rests(&[(2, StaffItem::Fermata)]), [(0, 2), (3, 3)]);
+    }
+
+    #[test]
+    fn rehearsal_marks_after_a_rest_name_the_bars_of_the_score() {
+        use EditorCommand::*;
+        let mut ed = EditorState::new();
+        run(&mut ed, &[enter(8), InsertNote, JumpStaffStart, SetRehearsalMark { bar: 4, text: "A".into() }]);
+        assert_eq!(on_screen(&ed), ["4", "4"]);
+        let bars = |ed: &EditorState| -> Vec<usize> {
+            let scene = build_layout(ed);
+            let labels = scene.names.iter().chain(&scene.rehearsal_at_cursor);
+            labels.filter_map(|l| match l.what { Labeled::Rehearsal { bar } => Some(bar), _ => None }).collect()
+        };
+        assert_eq!(bars(&ed), [4, 0]);
+        run(&mut ed, &[JumpStaffEnd]);
+        assert_eq!(bars(&ed), [4, 8]);
+        run(&mut ed, &[ToggleRehearsalMark]);
+        assert_eq!(bars(&ed), [4, 8, 8]);
+        assert_eq!(rehearsal::of(&ed.score).into_iter().collect::<Vec<_>>(), [(4, "A".into()), (8, "B".into())]);
     }
 
     #[test]

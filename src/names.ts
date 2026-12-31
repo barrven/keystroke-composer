@@ -5,8 +5,8 @@ import type { ScorePage } from "./page";
 import type { EditorCommand, EditorFrame, Labeled, NameLabel } from "./types";
 
 /**
- * Changing the title, the staff names and the texts where they are, by double-clicking them, and
- * typing new texts above or below a staff.
+ * Changing the title, the staff names, the texts and the rehearsal marks where they are, by
+ * double-clicking them, and typing new texts and rehearsal marks.
  */
 
 interface NameHost {
@@ -29,6 +29,8 @@ export interface NameField {
   typing(): Labeled["kind"] | null;
   /** Opens the field for a text at the cursor, or for the one that is there. */
   addText(below: boolean): void;
+  /** Opens the field for the rehearsal mark of the cursor's bar, with the next one filled in if there is none. */
+  editRehearsal(): void;
   /** Keeps the text and closes the field. */
   finish(): Promise<void>;
   show(frame: EditorFrame): void;
@@ -51,6 +53,7 @@ const FIELD_SHORTCUTS = [...TEXT_SHORTCUTS, "z", "y", "home", "end", "arrowup", 
 /** Whether two labels are the same one, whatever its text is. */
 function same(a: Labeled, b: Labeled): boolean {
   if (a.kind === "Text" && b.kind === "Text") return a.staff === b.staff && a.index === b.index;
+  if (a.kind === "Rehearsal" && b.kind === "Rehearsal") return a.bar === b.bar;
   if (a.kind === "Staff" && b.kind === "Staff") return a.staff === b.staff;
   return a.kind === b.kind;
 }
@@ -58,6 +61,7 @@ function same(a: Labeled, b: Labeled): boolean {
 function describe(what: Labeled): string {
   if (what.kind === "Title") return "Title";
   if (what.kind === "Staff") return `Name of staff ${what.staff + 1}`;
+  if (what.kind === "Rehearsal") return `Rehearsal mark of bar ${what.bar + 1}`;
   return `Text ${what.below ? "below" : "above"} staff ${what.staff + 1}`;
 }
 
@@ -68,6 +72,8 @@ export function createNameField(host: NameHost): NameField {
   let labels: NameLabel[] = [];
   /** The texts above and below the staff at the cursor. */
   let atCursor: NameLabel[] = [];
+  let rehearsal: NameLabel | null = null;
+  let nextRehearsal = "";
   let editing: NameLabel | null = null;
   /** The side that a text being typed is on. */
   let below = false;
@@ -110,17 +116,17 @@ export function createNameField(host: NameHost): NameField {
     input.style.maxWidth = `calc(100% - ${left}px)`;
   }
 
-  function open(label: NameLabel): void {
+  function open(label: NameLabel, value = label.text): void {
     editing = label;
     place(label);
-    input.value = label.text;
+    input.value = value;
     below = label.what.kind === "Text" && label.what.below;
     wasBelow = below;
     input.setAttribute("aria-label", describe(label.what));
     input.classList.remove("hidden");
     input.focus({ preventScroll: true });
     input.select();
-    if (label.what.kind === "Text") input.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (label.what.kind === "Text" || label.what.kind === "Rehearsal") input.scrollIntoView({ block: "nearest", inline: "nearest" });
     host.toggled();
   }
 
@@ -155,6 +161,8 @@ export function createNameField(host: NameHost): NameField {
         return { action: "EditSetup", change: { kind: "Title", value: typed } };
       case "Staff":
         return { action: "EditSetup", change: { kind: "RenameStaff", value: { staff: what.staff, name: typed } } };
+      case "Rehearsal":
+        return { action: "SetRehearsalMark", bar: what.bar, text: typed };
       case "Text":
         return { action: "SetText", staff: what.staff, index: what.index, text: typed, below: what.below };
     }
@@ -216,13 +224,18 @@ export function createNameField(host: NameHost): NameField {
       const label = atCursor[side ? 1 : 0];
       if (label) open(label);
     },
+    editRehearsal: () => {
+      if (rehearsal) open(rehearsal, rehearsal.text || nextRehearsal);
+    },
     finish,
     show: (frame) => {
       labels = frame.scene.names;
       atCursor = frame.scene.text_at_cursor;
+      rehearsal = frame.scene.rehearsal_at_cursor;
+      nextRehearsal = frame.status.next_rehearsal;
       if (!editing) return;
       const { what } = editing;
-      const label = [...labels, ...atCursor].find((l) => same(l.what, what));
+      const label = [...labels, ...atCursor, ...(rehearsal ? [rehearsal] : [])].find((l) => same(l.what, what));
       if (!label) return close();
       editing = onSide(label);
       place(editing);

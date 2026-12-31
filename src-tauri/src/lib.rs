@@ -31,6 +31,7 @@ pub mod pdf;
 pub mod pdf_import;
 pub mod playback;
 pub mod recovery;
+pub mod rehearsal;
 pub mod selected_notes;
 pub mod score_setup;
 pub mod selected_beams;

@@ -18,6 +18,7 @@ use crate::model::{
     Duration, DurationBase, DynamicMarking, NoteEvent, Score, StaffItem, Voice,
 };
 use crate::recovery::UnsavedWork;
+use crate::rehearsal;
 use crate::selected_notes::Interval;
 use crate::score_setup::{self, SetupChange};
 use crate::selection::{music_start, opening_end, staff_above, staff_below, Clip, Extent, Selection};
@@ -98,6 +99,8 @@ pub struct StatusSnapshot {
     pub next_ending: u8,
     /// Segno, D.C. and the like that the bar has.
     pub flow_marks: Vec<FlowMark>,
+    /// The label that a new rehearsal mark here would most likely have.
+    pub next_rehearsal: String,
     /// Something the user should know about the last command.
     pub notice: Option<String>,
     pub has_selection: bool,
@@ -194,6 +197,11 @@ pub enum EditorCommand {
     ToggleFermata,
     /// Starts the bar at the cursor on a new line in print, or no longer does.
     ToggleLineBreak,
+    /// Puts the next rehearsal letter or number at the start of the cursor's bar, or takes it away.
+    ToggleRehearsalMark,
+    /// Writes this rehearsal mark at the start of a bar, counted from 0, or removes it when `text`
+    /// is empty.
+    SetRehearsalMark { bar: usize, text: String },
     /// Turns the stems of the selected notes, or of the one before the cursor, around, or lets them follow the pitch again.
     ToggleStem,
     /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
@@ -488,6 +496,7 @@ impl EditorState {
             ending: endings::ending_at(&self.score, &self.cursor).map(|e| e.list()),
             next_ending: endings::next_ending(&self.score, &self.cursor),
             flow_marks: jumps::marks_at(&self.score, &self.cursor),
+            next_rehearsal: rehearsal::suggestion(&rehearsal::of(&self.score), self.rehearsal_bar()),
             notice: self.notice.clone(),
             has_selection: self.selection.as_ref().is_some_and(|s| !s.is_empty()),
             context: self.input_context(),
@@ -531,6 +540,7 @@ impl EditorState {
         if !sets_on_sign && (moves || moved) || self.lyric_verse.is_some() {
             self.on_sign = false;
         }
+        rehearsal::settle(&mut self.score, &mut self.cursor);
         voices::sync(&mut self.score, &mut self.cursor);
         // A selection can end between two signs.
         if self.selection.is_none() {
@@ -864,6 +874,18 @@ impl EditorState {
                 self.notice = line_breaks::toggle(&mut self.score, &mut self.cursor);
                 self.edited_from(score, cursor);
             }
+            EditorCommand::ToggleRehearsalMark => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let first = Cursor { item_index: first_selected.unwrap_or(cursor.item_index), ..cursor };
+                let bar = rehearsal::cursor_bar(&self.score, &first, self.on_sign);
+                self.notice = rehearsal::toggle(&mut self.score, &mut self.cursor, bar);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::SetRehearsalMark { bar, text } => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                self.notice = rehearsal::put(&mut self.score, &mut self.cursor, bar, &text);
+                self.edited_from(score, cursor);
+            }
             EditorCommand::ToggleStem => {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 let targets = self.chosen_items();
@@ -998,6 +1020,11 @@ impl EditorState {
     pub(crate) fn text_owner(&self) -> usize {
         let items = &self.score.staves[self.cursor.staff_index].items;
         self.first_selected_note().unwrap_or_else(|| texts::owner_at(items, self.cursor.item_index))
+    }
+
+    /// The bar that a new rehearsal mark goes to.
+    pub(crate) fn rehearsal_bar(&self) -> usize {
+        rehearsal::cursor_bar(&self.score, &self.first_selected_or_cursor(), self.on_sign)
     }
 
     fn first_selected_or_cursor(&self) -> Cursor {

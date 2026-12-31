@@ -20,6 +20,7 @@ use crate::model::{
     Accidental, Articulations, BarlineType, BeamMode, ClefType, Duration, DurationBase, DynamicMarking,
     MidiPatch, NoteEvent, Score, Staff, StaffItem, StaffJoin, StemMode, Voice, TempoMark,
 };
+use crate::rehearsal;
 use crate::signatures::last_time;
 use crate::staff_groups;
 use crate::tuplets::Tuplet;
@@ -92,6 +93,8 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
     if let Some(bpm) = base_bpm {
         score.tempo_map.base_bpm = bpm;
     }
+    let marks = rehearsal::of(&score);
+    rehearsal::set(&mut score, &mut Cursor::default(), &marks);
     voices::sync(&mut score, &mut Cursor::default());
     Ok(MusicXmlImport {
         score,
@@ -873,8 +876,18 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 "words" if written.is_some() || of_tempo => None,
                 "segno" | "coda" => None,
                 "words" => text_item(part, self.own, is_below(node, part)),
+                "rehearsal" if onset == 0 => {
+                    let label = text_of(part).split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !label.is_empty() {
+                        // Before any grace notes, but after a repeat sign
+                        let repeat = data.events.iter().rposition(|e| matches!(e.kind, EventKind::LeftRepeat));
+                        let kind = EventKind::Item(StaffItem::Rehearsal(label));
+                        data.events.insert(repeat.map_or(0, |i| i + 1), Event { onset, staff, kind });
+                    }
+                    None
+                }
                 "rehearsal" => {
-                    self.lost.add("rehearsal mark boxes (kept as text)");
+                    self.lost.add("rehearsal marks inside a bar (kept as text)");
                     text_item(part, self.own, is_below(node, part))
                 }
                 "dynamics" => {

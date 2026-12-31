@@ -7,7 +7,9 @@ use serde::Serialize;
 use crate::beaming::item_ticks;
 use crate::endings::endings_to_follow;
 use crate::hairpins::is_played;
+use crate::editor::Cursor;
 use crate::jumps::marks_missing;
+use crate::rehearsal;
 use crate::model::{Score, Staff, StaffItem, StaffJoin, TempoMark};
 use crate::voices::shares_staff;
 
@@ -81,8 +83,8 @@ fn is_unnamed(name: &str) -> bool {
     name.is_empty() || name == "Staff"
 }
 
-/// The score with only these staves, which must exist and be in order. Tempo marks, endings
-/// and marks such as D.C. are written once for all staves, so the part gets those that stand on
+/// The score with only these staves, which must exist and be in order. Tempo marks, endings,
+/// rehearsal marks and marks such as D.C. are written once for all staves, so the part gets those that stand on
 /// the others. Its staves have no names: the name of the part is printed at the top of the page.
 pub fn extract(score: &Score, indices: &[usize]) -> Score {
     let mut staves: Vec<Staff> = indices.iter().map(|&i| score.staves[i].clone()).collect();
@@ -115,6 +117,7 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
             }
         }
     }
+    let marks = rehearsal::of(score);
     let is_whole_score = indices.len() == score.staves.len();
     for staff in &mut staves {
         // A part has fewer notes on a line, so the breaks of the score don't suit it.
@@ -124,11 +127,13 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
     if let Some(first) = staves.first_mut() {
         first.joined = StaffJoin::Apart; // the staff above may be in another part
     }
-    Score {
+    let mut part = Score {
         metadata: score.metadata.clone(),
         staves,
         tempo_map: score.tempo_map.clone(),
-    }
+    };
+    rehearsal::set(&mut part, &mut Cursor::default(), &marks);
+    part
 }
 
 /// Every tempo mark with the time it stands at.

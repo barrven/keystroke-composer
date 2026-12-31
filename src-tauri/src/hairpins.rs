@@ -88,7 +88,8 @@ fn has_music(items: &[StaffItem]) -> bool {
 
 /// Marks that take no place of their own on the staff, which the cursor passes over.
 pub(crate) fn takes_no_place(item: &StaffItem) -> bool {
-    matches!(item, StaffItem::Dynamic(_) | StaffItem::Text(_) | StaffItem::Fermata | StaffItem::LineBreak)
+    use StaffItem::{Dynamic, Fermata, LineBreak, Rehearsal, Text};
+    matches!(item, Dynamic(_) | Text(_) | Fermata | LineBreak | Rehearsal(_))
 }
 
 /// Index of the nearest item before `index` that has a place of its own.
@@ -484,7 +485,7 @@ pub(crate) fn note_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{draw_system, SystemSlice};
+    use crate::layout::{draw_music, SystemSlice};
     use crate::lyrics::StaffRows;
     use crate::model::{BarlineType, Duration, NoteEvent, Score};
     use crate::spacing::system_item_xs;
@@ -618,7 +619,8 @@ mod tests {
             fillers_of: None,
             bar_number_interval: 0,
         };
-        let lines: Vec<_> = draw_system(&score, &slice)
+        let lines: Vec<_> = draw_music(&score, &slice)
+            .primitives
             .into_iter()
             .filter_map(|p| match p {
                 DrawPrimitive::Line { x1, y1, x2, y2, .. } if y1 != y2 && x1 != x2 => Some((x1, y1, x2, y2)),

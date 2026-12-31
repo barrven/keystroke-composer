@@ -42,6 +42,7 @@ const STEM: Hint = ["S", "Stem"];
 const DYNAMICS: Hint = ["P F", "Dynamics"];
 const SIGNATURES: Hint = ["C K M", "Clef, key, time"];
 const TEXT: Hint = ["X", "Text"];
+const REHEARSAL: Hint = ["A", "Rehearsal mark"];
 const JUMPS: Hint = ["D", "D.C., coda"];
 
 /** For a highlighted sign that a key changes. */
@@ -74,9 +75,9 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
         STEM,
       ]);
     case "AfterBarline":
-      return entering(status, altEnters, [["Shift+Tab", "Change barline"], ["R", "Bars of rest"], ["E", "Ending"], SIGNATURES, JUMPS]);
+      return entering(status, altEnters, [["Shift+Tab", "Change barline"], ["R", "Bars of rest"], ["E", "Ending"], SIGNATURES, REHEARSAL, JUMPS]);
     case "Barline":
-      return sign("Barline", ["Shift+Tab", "Change barline"], ["E", "Ending"], JUMPS, ["N", "New line in print"]);
+      return sign("Barline", ["Shift+Tab", "Change barline"], ["E", "Ending"], REHEARSAL, JUMPS, ["N", "New line in print"]);
     case "Clef":
       return sign("Clef", ["C", "Change clef"]);
     case "Key":
@@ -149,6 +150,12 @@ function choose({ frame, naming, altEnters }: HintState): Hints {
     return {
       title: "Text",
       hints: [["↑ ↓", "Above or below the staff"], ["Enter", "Keep"], ["Esc", "Leave as it was"]],
+    };
+  }
+  if (naming === "Rehearsal") {
+    return {
+      title: "Rehearsal mark",
+      hints: [["A 1 Solo", "Letter, number or name"], ["Enter", "Keep"], ["Esc", "Leave as it was"]],
     };
   }
   if (naming) return { title: "Renaming", hints: [["Enter", "Keep"], ["Esc", "Leave as it was"]] };

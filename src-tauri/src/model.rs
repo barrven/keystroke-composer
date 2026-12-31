@@ -244,6 +244,8 @@ pub enum StaffItem {
     Fermata,
     /// Printing starts a new line after the barline before it; see `line_breaks.rs`.
     LineBreak,
+    /// Letter, number or name in a box at the start of a bar; see `rehearsal.rs`.
+    Rehearsal(String),
     /// Segno, coda, Fine, D.C. or D.S.; see `jumps.rs`.
     Flow(FlowMark),
 }
