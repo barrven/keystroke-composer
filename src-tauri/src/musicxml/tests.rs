@@ -31,6 +31,7 @@ impl Rng {
             tuplet: self.chance(30).then(|| self.pick(&[(3, 2), (3, 2), (5, 4), (7, 4), (4, 3), (6, 4), (9, 8), (2, 3)]))
                 .and_then(|(actual, normal)| Tuplet::new(actual, normal)),
             fills_bar: None,
+            bars: 1,
         }
     }
 
@@ -665,4 +666,21 @@ fn words_next_to_a_metronome_mark_describe_the_tempo() {
     let mark = StaffItem::Tempo(TempoMark { bpm: 76, words: "Andante".into() });
     assert!(items.contains(&mark), "{items:?}");
     assert!(!items.iter().any(|i| matches!(i, StaffItem::Text(_))));
+}
+
+#[test]
+fn rests_for_several_bars_are_marked_for_other_programs() {
+    let mut ed = crate::editor::EditorState::new();
+    ed.apply(crate::editor::EditorCommand::InsertBarRests { bars: 4 });
+    let xml = export_musicxml(&ed.score);
+    assert_eq!(xml.matches("<multiple-rest>4</multiple-rest>").count(), 1);
+    let back = reopen(&ed.score);
+    assert_eq!(back.score, ed.score);
+    assert!(back.unsupported.is_empty(), "{:?}", back.unsupported);
+
+    let rest = "<note><rest measure=\"yes\"/><duration>4</duration></note>";
+    let style = "<attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>";
+    let import = foreign(&format!("<measure>{START}{style}{rest}</measure><measure>{rest}</measure>"));
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    assert_eq!(crate::multi_rests::find(&import.score.staves)[0].bars, 2);
 }

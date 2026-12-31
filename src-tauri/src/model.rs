@@ -277,6 +277,14 @@ impl StaffItem {
         self.notes().first().is_some_and(|n| n.grace)
     }
 
+    /// The number of bars, for a rest that stands for several.
+    pub(crate) fn multi_rest(&self) -> Option<u16> {
+        match self {
+            StaffItem::Rest(d) | StaffItem::Space(d) if d.bars > 1 => Some(d.bars),
+            _ => None,
+        }
+    }
+
     /// Syllables under this note or chord.
     pub fn lyrics(&self) -> &[Lyric] {
         let mut notes = self.notes().iter().map(|n| n.lyrics.as_slice());
@@ -410,6 +418,9 @@ pub struct Duration {
     /// The time signature of the bar that a whole rest stands for. Kept up to date by
     /// `bar_rests.rs`; `None` where the written length is right.
     pub fills_bar: Option<(u8, u8)>,
+    /// How many bars a rest stands for. Always 1 in a score; only copies made for drawing have
+    /// more. See `multi_rests.rs`.
+    pub bars: u16,
 }
 
 /// Triplets are saved as they were before there were other tuplets.
@@ -426,7 +437,7 @@ impl From<SavedDuration> for Duration {
     fn from(SavedDuration { base, dots, triplet, tuplet }: SavedDuration) -> Self {
         let other = tuplet.and_then(|t| Tuplet::new(t.actual.into(), t.normal.into()));
         let tuplet = if triplet { Some(Tuplet::TRIPLET) } else { other };
-        Self { base, dots, tuplet, fills_bar: None }
+        Self { base, dots, tuplet, fills_bar: None, bars: 1 }
     }
 }
 
@@ -444,6 +455,7 @@ impl Default for Duration {
             dots: 0,
             tuplet: None,
             fills_bar: None,
+            bars: 1,
         }
     }
 }
@@ -452,12 +464,12 @@ impl Duration {
     /// Length of the bar that a whole rest stands for, given the length of a whole note.
     pub fn bar_length(self, whole: u32) -> Option<u32> {
         let (numerator, denominator) = self.fills_bar?;
-        Some(u32::from(numerator) * (whole / u32::from(denominator)).max(1))
+        Some(u32::from(self.bars) * u32::from(numerator) * (whole / u32::from(denominator)).max(1))
     }
 
     pub fn quarter_units(self) -> f32 {
         if let Some((numerator, denominator)) = self.fills_bar {
-            return 4.0 * f32::from(numerator) / f32::from(denominator);
+            return f32::from(self.bars) * 4.0 * f32::from(numerator) / f32::from(denominator);
         }
         let mut units = self.base.quarter_units();
         let dot_factor = match self.dots {
@@ -469,7 +481,7 @@ impl Duration {
         if let Some(Tuplet { actual, normal }) = self.tuplet {
             units *= f32::from(normal) / f32::from(actual);
         }
-        units
+        units * f32::from(self.bars)
     }
 
     /// Length in ticks, given those of a quarter note.
@@ -491,10 +503,11 @@ impl Duration {
             1 => base * 3 / 2,
             _ => base * 7 / 4,
         };
-        match self.tuplet {
+        let one = match self.tuplet {
             Some(Tuplet { actual, normal }) => dotted * u32::from(normal) / u32::from(actual),
             None => dotted,
-        }
+        };
+        one * u32::from(self.bars)
     }
 }
 

@@ -24,6 +24,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
       ["Enter / tap Alt", "Note", "insert add enter"],
       ["Ctrl+Enter", "Add a note to the chord before the cursor, or to the selected one"],
       ["Space", "Rest"],
+      ["R", "Several bars of rest", "multi-measure multibar multiple measures"],
       ["Tab", "Barline", "bar line measure"],
       ["Shift+Tab", "Change the barline", "bar line repeat sign double final"],
       ["Backspace / Delete", "Delete before or after the cursor", "remove erase"],

@@ -74,7 +74,7 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
         STEM,
       ]);
     case "AfterBarline":
-      return entering(status, altEnters, [["Shift+Tab", "Change barline"], ["E", "Ending"], SIGNATURES, JUMPS]);
+      return entering(status, altEnters, [["Shift+Tab", "Change barline"], ["R", "Bars of rest"], ["E", "Ending"], SIGNATURES, JUMPS]);
     case "Barline":
       return sign("Barline", ["Shift+Tab", "Change barline"], ["E", "Ending"], JUMPS, ["N", "New line in print"]);
     case "Clef":

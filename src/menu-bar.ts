@@ -72,6 +72,7 @@ const ACTIONS: Record<string, KeyAction> = {
   note: editor({ action: "InsertNote" }),
   chordNote: editor({ action: "AddChordNote" }),
   rest: editor({ action: "InsertRest" }),
+  barRests: { kind: "barRests" },
   barline: editor({ action: "InsertBarline" }),
   RepeatStart: barline("RepeatStart"),
   RepeatEnd: barline("RepeatEnd"),

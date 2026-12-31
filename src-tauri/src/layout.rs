@@ -22,6 +22,7 @@ use crate::pagination::SMALL_TEXT_SCALE;
 use crate::playback::{Timeline, TrackStep};
 use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
 use crate::signatures::key_signature_marks;
+use crate::multi_rests;
 use crate::slurs::{draw_slurs, NoteInk};
 use crate::staff_groups;
 use crate::texts::{self, draw_texts, ink_bottom, DrawnText, StaffText};
@@ -288,13 +289,19 @@ pub(crate) fn first_staff_top(score: &Score) -> f32 {
 }
 
 /// Pairs a compiled timeline with positions on the page. Staves can be at different places in a
-/// repeat, so each has its own playhead, which its voices share.
-pub fn build_playhead(score: &Score, timeline: &Timeline) -> Vec<PlayheadTrack> {
+/// repeat, so each has its own playhead, which its voices share. `place` has the item of `score`
+/// for one in the timeline, and how far from its center the playhead is.
+pub(crate) fn build_playhead(
+    score: &Score,
+    timeline: &Timeline,
+    place: impl Fn(usize, usize) -> (usize, f32),
+) -> Vec<PlayheadTrack> {
     let rows = StaffRows::new(&score.staves);
     let xs = system_item_xs(&score.staves, first_item_x(score));
-    let step = |staff: usize, s: &TrackStep| PlayheadStep {
-        seconds: s.seconds,
-        x: head_center(score.staves[staff].items.get(s.item_index), xs[staff][s.item_index]),
+    let step = |staff: usize, s: &TrackStep| {
+        let (item, dx) = place(staff, s.item_index);
+        let x = head_center(score.staves[staff].items.get(item), xs[staff][item]) + dx;
+        PlayheadStep { seconds: s.seconds, x }
     };
     let voices = groups(&score.staves).into_iter();
     voices
@@ -321,6 +328,7 @@ pub(crate) fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
         Some(item) if item.is_grace() => {
             x + grace_head_offset(item) + NOTEHEAD_HALF_WIDTH * GRACE_SCALE
         }
+        Some(item) if item.multi_rest().is_some() => x + multi_rests::LENGTH * 0.5,
         _ => x + 16.0,
     }
 }
@@ -328,6 +336,7 @@ pub(crate) fn head_center(item: Option<&StaffItem>, x: f32) -> f32 {
 /// Left and right edge of an item at `x`, for selecting it; `None` is the trailing slot.
 pub(crate) fn item_span(item: Option<&StaffItem>, x: f32) -> (f32, f32) {
     let width = match item {
+        Some(item) if item.multi_rest().is_some() => multi_rests::LENGTH,
         Some(StaffItem::Barline(_)) => return (x + 4.0, x + 12.0),
         Some(StaffItem::Clef(_)) => 32.0,
         Some(StaffItem::KeySignature(fifths)) => f32::from(fifths.unsigned_abs()) * 11.0,
@@ -363,7 +372,7 @@ fn head_left(item: &StaffItem, x: f32) -> f32 {
     head_center(Some(item), x) - NOTEHEAD_HALF_WIDTH * scale
 }
 
-fn time_sig_glyphs(n: u8) -> String {
+fn time_sig_glyphs(n: u16) -> String {
     n.to_string()
         .chars()
         .filter_map(|c| c.to_digit(10))
@@ -382,6 +391,10 @@ fn accidental_glyph(acc: Accidental) -> &'static str {
 }
 
 pub fn build_layout(editor: &EditorState) -> LayoutScene {
+    editor.draw_page(draw_page)
+}
+
+fn draw_page(editor: &EditorState) -> LayoutScene {
     let score = &editor.score;
     let margin_left = score.metadata.margin_left;
     let margin_right = score.metadata.margin_right;
@@ -579,6 +592,12 @@ pub fn build_layout(editor: &EditorState) -> LayoutScene {
             let words = drawn.iter().filter_map(|p| match p {
                 DrawPrimitive::Text { x, y, size, font, .. } if font != "smufl" && *x < end && *y < staff_top => {
                     Some((*y, *size))
+                }
+                // The number of a rest for several bars, which `y` is the middle of
+                DrawPrimitive::Text { x, y, text, .. }
+                    if *x < end + 14.0 && *y < staff_top && text.starts_with(|c| ('\u{E080}'..='\u{E089}').contains(&c)) =>
+                {
+                    Some((y + STAFF_LINE_SPACING, 2.0 * STAFF_LINE_SPACING))
                 }
                 _ => None,
             });
@@ -889,7 +908,7 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                     primitives.push(DrawPrimitive::Text {
                         x: x + 10.0,
                         y: staff_top + 1.0 * STAFF_LINE_SPACING,
-                        text: time_sig_glyphs(*numerator),
+                        text: time_sig_glyphs((*numerator).into()),
                         size: SMUF_EM,
                         color: "ink".to_string(),
                         font: "smufl".to_string(),
@@ -898,7 +917,7 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                     primitives.push(DrawPrimitive::Text {
                         x: x + 10.0,
                         y: staff_top + 3.0 * STAFF_LINE_SPACING,
-                        text: time_sig_glyphs(*denominator),
+                        text: time_sig_glyphs((*denominator).into()),
                         size: SMUF_EM,
                         color: "ink".to_string(),
                         font: "smufl".to_string(),
@@ -916,6 +935,14 @@ fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                     draw_note_stack(&mut primitives, center, center_y, item.notes(), stem, placed[item_idx]);
                     let center = center + placed[item_idx].head_dx;
                     note_inks.insert(item_idx, NoteInk::of(&primitives[before..], center));
+                }
+                // The first voice shows it for all, as in `multi_rests::find`.
+                StaffItem::Rest(dur) | StaffItem::Space(dur) if dur.bars > 1 => {
+                    if !shares_lines {
+                        let barline = (item_idx..range.end).find(|&i| matches!(staff.items[i], StaffItem::Barline(_)));
+                        let end = barline.map_or(x + multi_rests::LENGTH, |i| xs[i] - multi_rests::GAP);
+                        draw_multi_rest(&mut primitives, (x, end), staff_top, dur.bars);
+                    }
                 }
                 StaffItem::Rest(dur) | StaffItem::Space(dur) => {
                     let Placement { filler, rest_steps, head_dx, .. } = placed[item_idx];
@@ -1521,6 +1548,29 @@ fn draw_note_stack(
     }
 }
 
+/// Draws the thick bar of a rest for several bars, with their number above the staff.
+fn draw_multi_rest(out: &mut Vec<DrawPrimitive>, (left, right): (f32, f32), staff_top: f32, bars: u16) {
+    const THICKNESS: f32 = STAFF_LINE_SPACING * 0.8;
+    const END_WIDTH: f32 = 2.0;
+    let middle = staff_top + 2.0 * STAFF_LINE_SPACING;
+    let mut line = |x1: f32, y1: f32, x2: f32, y2: f32, width: f32| {
+        out.push(DrawPrimitive::Line { x1, y1, x2, y2, color: "ink".to_string(), width });
+    };
+    line(left, middle, right, middle, THICKNESS);
+    for x in [left + END_WIDTH * 0.5, right - END_WIDTH * 0.5] {
+        line(x, middle - STAFF_LINE_SPACING, x, middle + STAFF_LINE_SPACING, END_WIDTH);
+    }
+    out.push(DrawPrimitive::Text {
+        x: (left + right) * 0.5,
+        y: staff_top - 1.6 * STAFF_LINE_SPACING,
+        text: time_sig_glyphs(bars),
+        size: SMUF_EM,
+        color: "ink".to_string(),
+        font: "smufl".to_string(),
+        align: "center".to_string(),
+    });
+}
+
 /// Draws a rest, moved up by `steps` lines and spaces to make way for another voice.
 fn draw_rest(
     out: &mut Vec<DrawPrimitive>,
@@ -1645,7 +1695,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let tracks = build_playhead(&ed.score, &crate::playback::build_timeline(&ed.score));
+        let tracks = ed.playhead();
         let xs: Vec<f32> = tracks[0].steps.iter().map(|s| s.x).collect();
         assert_eq!(xs, heads);
         assert!(xs[1] - xs[0] >= 4.0 * 34.0);
@@ -1935,7 +1985,19 @@ mod overlaps {
             let reach = 3 + self.roll(8) as i32;
             let mut items = Vec::new();
             let mut slurred = false;
-            for bar in 0..4 {
+            for bar in 0..6 {
+                if bar >= 4 {
+                    // A rest for several bars on some, with marks over it
+                    if bar == 4 && self.one_in(2) {
+                        items.push(StaffItem::Tempo(TempoMark { bpm: 96, words: self.words() }));
+                    }
+                    if bar == 4 && self.one_in(2) {
+                        items.push(StaffItem::Text(StaffText { text: self.words(), below: self.one_in(2) }));
+                    }
+                    items.push(StaffItem::Rest(Duration { base: Whole, ..Default::default() }));
+                    items.push(StaffItem::Barline(BarlineType::Single));
+                    continue;
+                }
                 if bar == 2 && self.one_in(2) {
                     items.push(StaffItem::Ending(EndingPasses::from_numbers([1])));
                 }

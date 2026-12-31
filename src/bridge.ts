@@ -242,5 +242,6 @@ function fallbackNoticeFrame(): EditorFrame {
     },
     file_path: null,
     unsupported: [],
+    playhead: null,
   };
 }
