@@ -9,6 +9,7 @@
 //! The networks and much of the code come from homr, see `LICENSE.md`. This crate is licensed under
 //! the AGPL, unlike the rest of the app, which only passes it a file and gets MusicXML back.
 
+pub mod bars;
 mod cues;
 pub mod image;
 pub mod instruments;
@@ -99,10 +100,12 @@ pub fn read_pdf(
         match sections.last_mut() {
             Some(last) if !(page.is_start && last.ends_before(&page.lines, page.part.as_ref())) => {
                 last.pages.push(page.lines);
+                last.numbers.extend(page.numbers);
             }
-            _ => sections.push(parts::Section { label: page.part, pages: vec![page.lines] }),
+            _ => sections.push(parts::Section { label: page.part, pages: vec![page.lines], numbers: page.numbers }),
         }
     }
+    bars::align(&mut sections);
     let parts = parts::join_sections(&sections);
     if parts.is_empty() {
         return Err(Error::NoMusic);
@@ -116,6 +119,8 @@ const READ: f32 = 0.8;
 
 struct Page {
     lines: parts::Page,
+    /// The number printed at the start of each system.
+    numbers: Vec<Option<usize>>,
     heading: words::Heading,
     /// It has the title of the score.
     is_start: bool,
@@ -164,6 +169,7 @@ fn read_page(
     let unit = found.iter().map(|staff| staff.unit).sum::<f32>() / found.len().max(1) as f32;
     let heads = segments::find_heads(&classes, unit);
     let firsts: Vec<usize> = systems.iter().map(|system| system[0][0]).collect();
+    let numbers = bars::find_numbers(&texts, &found, &firsts);
     cues::mark_cues(&mut result, &systems, &found, &heads);
     let marks = marks::find_marks(drawn, &found, &firsts, &texts, &models.text)?;
     let texts = marks::without_marks(texts, &marks, unit);
@@ -174,7 +180,7 @@ fn read_page(
     let heading = words::add_words(drawn, &heads, &texts, &found, &systems, &mut result, is_start);
     words::add_wedges(&wedges::find_wedges(drawn, &found), &found, &systems, &mut result);
     report(1.0)?;
-    Ok(Page { lines: result, heading, is_start, part })
+    Ok(Page { lines: result, numbers, heading, is_start, part })
 }
 
 fn read_line(
