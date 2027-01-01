@@ -1,7 +1,12 @@
 //! Cuts out one staff, or the two of a grand staff, as the straight picture that the encoder reads.
 
+use rten::RunOptions;
+
 use crate::image::Image;
+use crate::models::Network;
+use crate::signs::{find_signs, Sign};
 use crate::staves::{Staff, LINES};
+use crate::Error;
 
 /// The size of the picture that the encoder reads.
 pub const WIDTH: usize = 1280;
@@ -119,6 +124,25 @@ impl Strip {
             bent(next - 1) + (bent(next) - bent(next - 1)) * share
         };
         (page_x, page_y)
+    }
+
+    /// The distance between two staff lines in the picture.
+    pub fn unit(&self) -> f32 {
+        let (top, bottom) = self.staves[0];
+        (bottom - top) / (LINES - 1) as f32
+    }
+
+    /// The signs on a staff, with their places in the picture.
+    pub fn find_signs(
+        &self,
+        page: &Image,
+        staff: &Staff,
+        network: &Network,
+        options: &RunOptions,
+    ) -> Result<Vec<Sign>, Error> {
+        let mut signs = find_signs(page, staff, network, options)?;
+        signs.iter_mut().for_each(|sign| sign.x = self.from_page(sign.x));
+        Ok(signs)
     }
 
     /// Where something at `x` on the page is in the picture.

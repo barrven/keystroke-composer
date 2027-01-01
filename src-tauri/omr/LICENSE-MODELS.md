@@ -1,6 +1,6 @@
 # Licenses of the recognition models
 
-The files in `models/` (in the installed app, the folder `models`) are neural networks from two projects: homr reads the music and PaddleOCR the words.
+The files in `models/` (in the installed app, the folder `models`) are neural networks from two projects, homr for the music and PaddleOCR for the words, and a small one of this project's own.
 
 ## homr
 
@@ -43,3 +43,7 @@ They were changed with `tools/shrink_text_models.py`: the weights are 8-bit numb
 | `text_places.onnx` | `PP-OCRv6_det_small.onnx` |
 | `text.onnx` | `PP-OCRv6_rec_small.onnx` |
 | `letters.txt` | the list of characters in `PP-OCRv6_rec_small.onnx` |
+
+## This project's own
+
+`signs.onnx` finds clefs and accidentals. It was trained from nothing with `tools/train_signs.py`, only on pictures which that script draws: no sheet music, no other model and nothing from homr went into it. It has the same license as the folder `omr`. The pictures were drawn with the music fonts Bravura, Leland, Petaluma and Emmentaler, which are under the SIL Open Font License; the file contains none of them.
