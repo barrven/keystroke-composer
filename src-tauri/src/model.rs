@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{HeadingMove, StaffLayout};
 use crate::endings::EndingPasses;
 use crate::jumps::FlowMark;
 use crate::lyrics::Lyric;
@@ -34,6 +35,7 @@ impl Score {
                 margin_left: 48.0,
                 margin_right: 48.0,
                 margin_bottom: 48.0,
+                heading_moves: Vec::new(),
             },
             staves: vec![
                 Staff {
@@ -42,6 +44,7 @@ impl Score {
                     transposition: 0,
                     voice: Voice::Top,
                     joined: StaffJoin::Apart,
+                    layout: StaffLayout::default(),
                     items: vec![
                         StaffItem::Clef(ClefType::Treble),
                         StaffItem::KeySignature(0),
@@ -61,6 +64,7 @@ impl Score {
                     transposition: 0,
                     voice: Voice::Top,
                     joined: StaffJoin::Apart,
+                    layout: StaffLayout::default(),
                     items: vec![
                         StaffItem::Clef(ClefType::Bass),
                         StaffItem::KeySignature(0),
@@ -90,6 +94,9 @@ pub struct ScoreMetadata {
     pub margin_left: f32,
     pub margin_right: f32,
     pub margin_bottom: f32,
+    /// How far the title and the like were moved on the page. See `arrange.rs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heading_moves: Vec<HeadingMove>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -182,6 +189,9 @@ pub struct Staff {
     /// How this staff is joined to the one drawn above it. See `staff_groups.rs`.
     #[serde(default, skip_serializing_if = "StaffJoin::is_apart")]
     pub joined: StaffJoin,
+    /// What was moved by hand on the page. See `arrange.rs`.
+    #[serde(default, skip_serializing_if = "StaffLayout::is_empty")]
+    pub layout: StaffLayout,
     pub items: Vec<StaffItem>,
 }
 

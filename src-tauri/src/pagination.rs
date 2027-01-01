@@ -10,6 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{self, bounds_of, Column, Element, Heading, Movable, Part, Tag, Tags};
 use crate::bar_numbers;
 use crate::beaming::{beamed_items, item_ticks};
 use crate::fermatas::marks_end;
@@ -40,6 +41,8 @@ const MAX_EXTRA_GAP: f32 = 40.0;
 const LAST_PAGE_EXTRA_GAP: f32 = 12.0;
 /// Kept free in the editor after the last barline, for the cursor in the next bar.
 const CURSOR_ROOM: f32 = 36.0;
+/// Lines that are moved by hand stay this far from the edge of the paper.
+const PAPER_EDGE: f32 = 12.0;
 /// A last line is stretched to the full width only up to this factor.
 const MAX_LAST_STRETCH: f32 = 1.5;
 /// Layout units from the left end of the staff lines to the first item, as in the editor.
@@ -115,6 +118,8 @@ pub(crate) struct Pages {
     pub pages: Vec<Page>,
     /// The title as drawn. It has its place also when it is empty.
     pub title: TitlePlace,
+    /// The texts around the music that can be moved.
+    pub headings: Vec<Movable>,
 }
 
 /// A text that is centered at `x`.
@@ -139,6 +144,8 @@ pub(crate) struct PlacedSystem {
     pub y: f32,
     pub scale: f32,
     pub system: System,
+    /// What moves the whole line, for the mouse. In the line's own coordinates.
+    pub handle: Movable,
 }
 
 /// Primitives with their own origin and scale: one system, or the text around the music.
@@ -221,7 +228,7 @@ pub(crate) fn page_out(
     let (width, height) = paper.points();
     let content_width = width - 2.0 * MARGIN;
     let bottom = height - MARGIN - FOOTER;
-    let (heading, title, first_top) = draw_heading(score, title, part, (width, height));
+    let (heading, mut title, first_top, headings) = draw_heading(score, title, part, (width, height));
 
     // Scores with many staves are drawn smaller, so that a system always fits on a page.
     let mut scale = scale_for(staff_mm);
@@ -261,11 +268,23 @@ pub(crate) fn page_out(
         for system in on_page {
             let block_scale = scale * system.scale;
             let (ink_top, ink_bottom) = system.ink;
+            // Moving a line by hand leaves the others where they are.
+            let starts = system.music.ranges.iter().map(|r| r.start);
+            let (holder, by) = arrange::line_offset(&score.staves, starts);
+            let highest = PAPER_EDGE - y;
+            let lowest = height - PAPER_EDGE - (y + (ink_bottom - ink_top) * block_scale);
+            let dy = (by.units().1 * scale).min(lowest).max(highest);
+            let index = system.music.ranges.get(holder).map_or(0, |r| r.start);
+            let element = Element::Item { staff: holder, index, part: Part::Line };
+            let area = (0.0, 0.0, system.music.right, 4.0 * STAFF_LINE_SPACING);
+            let by = arrange::Offset { dx: 0, dy: arrange::to_tenths(dy / scale) };
             page.systems.push(PlacedSystem {
                 x: MARGIN + system.indent * scale,
-                y: y - ink_top * block_scale,
+                y: y - ink_top * block_scale + dy,
                 scale: block_scale,
                 system,
+                // Counts in units of the page, whatever the scale of the line.
+                handle: Movable { scale: scale / block_scale, ..Movable::new(element, "Line of music", area, by) },
             });
             y += (ink_bottom - ink_top) * block_scale + gap;
         }
@@ -283,7 +302,27 @@ pub(crate) fn page_out(
         }
     }
 
-    Pages { width, height, scale, pages, title }
+    let moves = &score.metadata.heading_moves;
+    let mut movable = Vec::new();
+    for (heading, at) in headings {
+        let by = arrange::heading_offset(moves, heading);
+        let (dx, dy) = by.units();
+        let moved = (dx * scale, dy * scale);
+        let text = &mut pages[0].texts[at..at + 1];
+        arrange::shift(text, moved);
+        if heading == Heading::Title {
+            title.x += moved.0;
+            title.y += moved.1;
+        }
+        let name = match heading {
+            Heading::Title => "Title",
+            Heading::Composer => "Composer",
+            Heading::Lyricist => "Lyricist",
+            Heading::Copyright => "Copyright",
+        };
+        movable.push(Movable::new(Element::Heading { heading }, name, bounds_of(&*text), by));
+    }
+    Pages { width, height, scale, pages, title, headings: movable }
 }
 
 /// Points per layout unit that make a staff this high.
@@ -323,9 +362,10 @@ fn draw_heading(
     title: &str,
     part: Option<&str>,
     (width, height): (f32, f32),
-) -> (Vec<DrawPrimitive>, TitlePlace, f32) {
+) -> (Vec<DrawPrimitive>, TitlePlace, f32, Vec<(Heading, usize)>) {
     let content = width - 2.0 * MARGIN;
     let mut primitives = Vec::new();
+    let mut headings = Vec::new();
     let mut y = MARGIN;
     let title = TitlePlace {
         text: title.to_string(),
@@ -334,6 +374,7 @@ fn draw_heading(
         size: fitting_size(title, 22.0, content),
     };
     if !title.text.is_empty() {
+        headings.push((Heading::Title, primitives.len()));
         primitives.push(text(title.x, title.y, &title.text, title.size, "title", "center"));
         y += 32.0;
     }
@@ -347,6 +388,7 @@ fn draw_heading(
     }
     if !composer.is_empty() {
         let size = fitting_size(composer, 11.0, side);
+        headings.push((Heading::Composer, primitives.len()));
         primitives.push(text(width - MARGIN, y + 8.0, composer, size, "serif", "right"));
     }
     if part.is_some() || !composer.is_empty() {
@@ -359,14 +401,16 @@ fn draw_heading(
         y += if below { 15.0 } else { 0.0 };
         let words = format!("Words: {lyricist}");
         let size = fitting_size(&words, 11.0, content * 0.48);
+        headings.push((Heading::Lyricist, primitives.len()));
         primitives.push(text(MARGIN, y - 10.0, &words, size, "serif", "left"));
     }
     let copyright = score.metadata.copyright.trim();
     if !copyright.is_empty() {
         let size = fitting_size(copyright, 8.5, content);
+        headings.push((Heading::Copyright, primitives.len()));
         primitives.push(text(width / 2.0, height - MARGIN + 4.0, copyright, size, "serif", "center"));
     }
-    (primitives, title, y + 6.0)
+    (primitives, title, y + 6.0, headings)
 }
 
 /// One line of music, drawn with its first staff's top line at y = 0.
@@ -382,6 +426,9 @@ pub(crate) struct System {
     /// The names before the first line.
     pub names: Vec<NameLabel>,
     pub music: LineMusic,
+    tags: Vec<Tag>,
+    /// What can be moved on the line, apart from the line itself.
+    pub movables: Vec<Movable>,
 }
 
 /// What is where on a line, for the editor.
@@ -400,6 +447,43 @@ pub(crate) struct LineMusic {
 }
 
 impl System {
+    /// Moves what was moved by hand, and finds what can be.
+    fn arrange(&mut self, staves: &[Staff], tops: &[f32], columns: &[Column]) {
+        for Tag { staff, index, part, drawn } in &self.tags {
+            let (staff, index, part) = (*staff, *index, *part);
+            let item = &staves[staff].items[index];
+            let drawn = &mut self.primitives[drawn.clone()];
+            let (element, by) = if part == Part::Column {
+                let Some(column) = columns.iter().find(|c| c.items.contains(&(staff, index))) else { continue };
+                let (staff, index) = column.holder;
+                let by = arrange::Offset { dx: arrange::to_tenths(column.dx), dy: 0 };
+                (Element::Item { staff, index, part }, by)
+            } else {
+                let by = staves[staff].layout.of(index, part);
+                let (dx, dy) = by.units();
+                arrange::shift(drawn, (dx, dy));
+                let texts = self.music.texts.iter_mut().filter(|t| (t.staff, t.index) == (staff, index));
+                texts.for_each(|t| (t.x, t.y) = (t.x + dx, t.y + dy));
+                let marks = self.music.rehearsals.iter_mut().filter(|(s, m)| (*s, m.index) == (staff, index));
+                marks.for_each(|(_, m)| (m.x, m.y) = (m.x + dx, m.y + dy));
+                (Element::Item { staff, index, part }, by)
+            };
+            // Notes are where their heads are. The beat can be wide enough without the stems.
+            let heads = |p: &&DrawPrimitive| item.notes().is_empty() || matches!(p, DrawPrimitive::Text { .. });
+            let area = match part {
+                Part::Column => bounds_of(drawn.iter().filter(heads)),
+                _ => bounds_of(&*drawn),
+            };
+            self.movables.push(Movable::new(element, arrange::name_of(item, part), area, by));
+        }
+        for voices in voices::groups(staves).into_iter().skip(1) {
+            let staff = voices.start;
+            let by = arrange::Offset { dx: 0, dy: staves[staff].layout.gap };
+            let area = (0.0, tops[staff], self.music.right, tops[staff] + 4.0 * STAFF_LINE_SPACING);
+            self.movables.push(Movable::new(Element::Gap { staff }, "Distance between staves", area, by));
+        }
+    }
+
     fn height(&self) -> f32 {
         (self.ink.1 - self.ink.0) * self.scale
     }
@@ -478,6 +562,7 @@ fn with_items(staff: &Staff, items: Vec<StaffItem>) -> Staff {
         transposition: staff.transposition,
         voice: staff.voice,
         joined: staff.joined,
+        layout: Default::default(), // what was moved is moved once all is drawn
         items,
     }
 }
@@ -689,7 +774,7 @@ fn barline_right(kind: BarlineType) -> f32 {
 /// The names to write before the first line, what each names, and the middle of the staff or staves
 /// that it is for. Staves of one instrument that are joined have their name between them.
 fn staff_labels(staves: &[Staff]) -> Vec<(&str, Labeled, f32)> {
-    let tops = StaffRows::new(staves).tops;
+    let tops = StaffRows::on_paper(staves).tops;
     let rows: Vec<usize> = voices::groups(staves).iter().map(|voices| voices.start).collect();
     let middle = |row: usize| tops[rows[row]] + 2.0 * STAFF_LINE_SPACING;
     let mut labels = Vec::new();
@@ -787,7 +872,7 @@ fn layout_lines(score: &Score, width: f32, options: &PageOptions) -> Vec<System>
     }
     breaks.reverse();
 
-    let drawing = Drawing { score, rows: StaffRows::new(staves), placements: placements(staves), options };
+    let drawing = Drawing { score, rows: StaffRows::on_paper(staves), placements: placements(staves), options };
     let mut previous_stretch = 1.0;
     breaks
         .windows(2)
@@ -805,6 +890,9 @@ fn layout_lines(score: &Score, width: f32, options: &PageOptions) -> Vec<System>
             }
             previous_stretch = stretch.min(MAX_LAST_STRETCH);
             line.stretch(stretch);
+            let first: Vec<usize> = openings[start].iter().map(|o| o.items.len()).collect();
+            let mut xs: Vec<&mut [f32]> = line.xs.iter_mut().zip(first).map(|(xs, n)| &mut xs[n..]).collect();
+            let columns = arrange::move_columns(staves, &line.ranges, &mut xs);
             let closed = staves
                 .iter()
                 .any(|s| s.items.last().is_some_and(|i| is_barline(i) && !goes_on(i)));
@@ -821,6 +909,7 @@ fn layout_lines(score: &Score, width: f32, options: &PageOptions) -> Vec<System>
                 system.primitives.extend(system.names.iter().map(|name| name.draw("ink")));
             }
             system.ink = ink_extent(&system.primitives);
+            system.arrange(staves, &drawing.rows.tops, &columns);
             system
         })
         .collect()
@@ -883,10 +972,21 @@ fn draw_line(
     let opening = &opening_music.primitives;
     let mut primitives = opening.clone();
     // Every part repeats the staff lines; keep one copy.
-    let mut add = |part: Vec<DrawPrimitive>| {
-        let new: Vec<_> = part.into_iter().filter(|p| !opening.contains(p)).collect();
-        primitives.extend(new);
+    let mut add = |part: Vec<DrawPrimitive>| -> Vec<usize> {
+        // Where each of them is now
+        let mut places = vec![primitives.len()];
+        for primitive in part {
+            if !opening.contains(&primitive) {
+                primitives.push(primitive);
+            }
+            places.push(primitives.len());
+        }
+        places
     };
+    let opening_tags = opening_music.tags.iter().filter(|t| t.part != Part::Column);
+    let mut tags: Vec<Tag> = opening_tags
+        .filter_map(|t| Some(Tag { index: openings[t.staff].sources[t.index]?, ..t.clone() }))
+        .collect();
 
     let xs: Vec<Vec<f32>> = (score.staves.iter().zip(openings))
         .zip(line.ranges.iter().zip(&line.xs))
@@ -898,7 +998,9 @@ fn draw_line(
         })
         .collect();
     let music = draw(score, placements, &line.ranges, &xs);
-    add(music.primitives.clone());
+    let now_at = add(music.primitives.clone());
+    let new_tags = music.tags.into_iter().map(|t| Tag { drawn: now_at[t.drawn.start]..now_at[t.drawn.end], ..t });
+    tags.extend(new_tags.filter(|t| !t.drawn.is_empty()));
 
     // A line that ends before a repeat sign, or after a staff has run out, still gets a barline.
     if !is_last {
@@ -944,7 +1046,9 @@ fn draw_line(
             edges: (0.0, line.right),
             staff_top: rows.tops[i],
         };
-        rehearsals.extend(lane.draw(&mut primitives).into_iter().map(|mark| (i, mark)));
+        let mut marks = Tags { staff: i, list: Vec::new() };
+        rehearsals.extend(lane.draw(&mut primitives, &mut marks).into_iter().map(|mark| (i, mark)));
+        tags.append(&mut marks.list);
         staff_ink.push(drawn);
     }
 
@@ -969,6 +1073,8 @@ fn draw_line(
         ink: (0.0, 0.0),
         names: Vec::new(),
         music,
+        tags,
+        movables: Vec::new(),
     }
 }
 

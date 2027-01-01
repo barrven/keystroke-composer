@@ -37,12 +37,15 @@ export async function getFrame(): Promise<EditorFrame> {
   return invoke<EditorFrame>("get_frame");
 }
 
-/** Lays the score out for a window with this much room, on one line or, with `pages`, on pages. */
-export async function setView(width: number, pages: PageSetup | null): Promise<EditorFrame> {
+/**
+ * Lays the score out for a window with this much room, on one line or, with `pages`, on pages,
+ * where `arranging` asks for what can be moved by hand.
+ */
+export async function setView(width: number, pages: PageSetup | null, arranging: boolean): Promise<EditorFrame> {
   if (!isTauriRuntime()) {
     return fallbackNoticeFrame();
   }
-  return invoke<EditorFrame>("set_view", { width, pages });
+  return invoke<EditorFrame>("set_view", { width, pages, arranging });
 }
 
 export async function applyCommand(cmd: EditorCommand): Promise<EditorFrame> {
@@ -179,6 +182,7 @@ function fallbackNoticeFrame(): EditorFrame {
       names: [],
       text_at_cursor: [],
       rehearsal_at_cursor: null,
+      movables: [],
       primitives: [
         {
           type: "Text",
@@ -241,6 +245,7 @@ function fallbackNoticeFrame(): EditorFrame {
       notice: null,
       has_selection: false,
       context: "Entry",
+      arranged: false,
       dirty: false,
       can_undo: false,
       can_redo: false,

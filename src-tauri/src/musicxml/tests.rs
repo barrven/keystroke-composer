@@ -221,6 +221,32 @@ fn random_scores_survive_a_save_and_reopen() {
     });
 }
 
+#[test]
+fn what_was_moved_by_hand_survives_a_save_and_reopen() {
+    use crate::arrange::{Heading, HeadingMove, Move, Offset, Part};
+    for seed in 0..300 {
+        let mut rng = Rng(seed);
+        let mut score = rng.score();
+        let by = Offset { dx: -35, dy: 120 };
+        score.metadata.heading_moves = vec![HeadingMove { heading: Heading::Title, by }];
+        for staff in &mut score.staves {
+            staff.layout.gap = 50;
+            let parts = [Part::Mark, Part::Column, Part::Slur, Part::Wedge, Part::Syllable(1), Part::Line];
+            let indices = (0..staff.items.len()).step_by(3);
+            staff.layout.moves = indices.zip(parts).map(|(index, part)| Move { index, part, by }).collect();
+        }
+        let back = reopen(&score);
+        assert_eq!(back.score, score, "seed {seed}");
+        assert!(back.unsupported.is_empty());
+        // Another program may have changed the notes.
+        let other = export_musicxml(&score).replace(APP_NAME, "Something Else");
+        let other = import_musicxml(other.as_bytes()).unwrap().score;
+        assert!(!crate::arrange::is_arranged(&other));
+        let json = crate::ksc::serialize_ksc(&score).unwrap();
+        assert_eq!(crate::ksc::deserialize_ksc(&json).unwrap(), score);
+    }
+}
+
 /// Writes sample files for checking against the official schema and other readers:
 /// `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored`
 #[test]

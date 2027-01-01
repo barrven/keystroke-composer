@@ -15,6 +15,7 @@ import {
   playbackPosition,
   stopPlayback,
 } from "./bridge";
+import { createArranger } from "./arrange";
 import { renderClefPreview, renderNotePreview, renderScene, type Playhead } from "./canvas";
 import { createContextMenu } from "./context-menu";
 import { createBarRestPanel } from "./bar-rests";
@@ -159,10 +160,34 @@ function setBarWarnings(show: boolean): void {
 /** Shows the score on pages or on one long line, with the cursor in view. */
 function setPageView(pages: boolean): void {
   if (pages === pageView) return;
+  if (arranger.state()) endArranging();
   pageView = pages;
   localStorage.setItem(PAGE_VIEW_KEY, pages ? "on" : "off");
   showToast(pages ? "Page view" : "Continuous view");
   void fitToStage();
+}
+
+/** Which view to go back to when the layout is adjusted. */
+let pagesBefore = pageView;
+
+/** Starts or ends moving things on the page, which needs page view. */
+function toggleArranging(): void {
+  if (arranger.state()) {
+    endArranging();
+    setPageView(pagesBefore);
+  } else {
+    pagesBefore = pageView;
+    setPageView(true);
+    arranger.set(true);
+    showToast("Drag anything on the page to move it");
+  }
+  showHints();
+  void fitToStage();
+}
+
+function endArranging(): void {
+  arranger.set(false);
+  showHints();
 }
 
 async function setBarNumbers(interval: number): Promise<void> {
@@ -191,7 +216,7 @@ function scheduleRender(): void {
       renderScene(
         canvas,
         context,
-        currentFrame.scene,
+        { ...currentFrame.scene, primitives: [...currentFrame.scene.primitives, ...arranger.marks()] },
         page.place(),
         themes.current(),
         musicFont,
@@ -199,7 +224,7 @@ function scheduleRender(): void {
         showBarWarnings,
       );
       // The playhead, the lyrics field and the mouse each keep their own place in view.
-      cursorView.follow(playback !== null || lyrics.active() || pointer.active());
+      cursorView.follow(playback !== null || lyrics.active() || pointer.active() || arranger.state() !== null);
       renderNotePreview(previewCanvas, pCtx, currentFrame.status, themes.current(), musicFont);
       renderClefPreview(clefCanvas, cCtx, currentFrame.status.clef, themes.current(), musicFont);
     }
@@ -225,6 +250,7 @@ function describeEntry(frame: EditorFrame): string {
 
 function updateUI(frame: EditorFrame): void {
   currentFrame = frame;
+  arranger.show(frame.scene);
   if (playback && frame.playhead) playback.tracks = frame.playhead;
   cursorView.show(frame);
   caret.show(frame.scene);
@@ -277,6 +303,7 @@ function showHints(): void {
     frame: currentFrame,
     naming: names.typing(),
     playing: playback !== null,
+    arranging: arranger.state(),
     altEnters: settings.current().alt_enters_note,
   });
 }
@@ -523,6 +550,19 @@ const names = createNameField({
   focusScore: () => canvas.focus(),
 });
 
+// Before `createScorePointer`, as it takes the mouse while the layout is adjusted.
+const arranger = createArranger({
+  canvas,
+  stage,
+  page,
+  update: updateUI,
+  toast: showToast,
+  changed: () => {
+    showHints();
+    scheduleRender();
+  },
+});
+
 /** Keeps what is being typed on the score. */
 async function finishTyping(): Promise<void> {
   await lyrics.finish();
@@ -584,6 +624,10 @@ function menuItemState(item: string): ItemState {
       return { checked: !pageView };
     case "pages":
       return { checked: pageView };
+    case "arrange":
+      return { checked: arranger.state() !== null };
+    case "resetArrangement":
+      return { disabled: !status?.arranged };
     case "barWarnings":
       return { checked: showBarWarnings };
     case "Leland":
@@ -723,6 +767,11 @@ window.addEventListener("keydown", (e) => {
     altTapArmed = false;
   }
 
+  if (arranger.key(e)) {
+    e.preventDefault();
+    return;
+  }
+
   const action = mapKeyEvent(e);
   if (!action) return;
   e.preventDefault();
@@ -732,7 +781,29 @@ window.addEventListener("keydown", (e) => {
   else void finishTyping().then(() => runAction(action, e.repeat));
 });
 
+/** What changes the notes would do so at a cursor that doesn't show while the layout is adjusted. */
+function needsCursor(action: KeyAction): boolean {
+  const kinds = ["text", "rehearsal", "signature", "ending", "barRests", "jumps", "transpose"];
+  if (action.kind !== "editor") return kinds.includes(action.kind);
+  return !["Undo", "Redo", "ResetArrangement"].includes(action.cmd.action);
+}
+
 function runAction(action: KeyAction, repeat: boolean): void {
+  if (arranger.state()) {
+    if (arranger.dragging()) return;
+    if (needsCursor(action)) {
+      if (!repeat) showToast("To edit notes, leave Adjust Layout with Esc");
+      return;
+    }
+    if (action.kind === "stop" && !playback) {
+      toggleArranging();
+      return;
+    }
+  }
+  if (action.kind === "arrange") {
+    if (!repeat) toggleArranging();
+    return;
+  }
   if (action.kind === "menu") {
     if (!repeat) menuBar.toggle(action.which);
     return;
@@ -873,7 +944,7 @@ window.addEventListener("keyup", (e) => {
   if (e.key === "Alt" && altTapArmed) {
     altTapArmed = false;
     e.preventDefault();
-    if (!settings.current().alt_enters_note) return;
+    if (!settings.current().alt_enters_note || arranger.state()) return;
     void applyCommand({ action: "InsertNote" })
       .then(updateUI)
       .catch((err) => showToast(String(err)));
@@ -883,7 +954,7 @@ window.addEventListener("keyup", (e) => {
 window.addEventListener("resize", () => scheduleRender());
 
 /** Room for the page in the stage; `sent` and `pages` are what the score was last laid out for. */
-const view = { now: 0, sent: 0, pages: null as PageSetup | null, sending: false };
+const view = { now: 0, sent: 0, pages: null as PageSetup | null, arranging: false, sending: false };
 
 /** What stays in place when zooming: what the mouse points at, or else the cursor if it shows. */
 function zoomAnchor(frame: EditorFrame): { x: number; y: number } {
@@ -926,12 +997,14 @@ async function fitToStage(): Promise<void> {
       const level = zoom.level();
       // Pages don't depend on the window.
       const width = pages ? view.sent : Math.floor(view.now / level);
+      const arranging = arranger.state() !== null;
       const same =
-        width === view.sent && pages?.paper === view.pages?.paper && pages?.staff_mm === view.pages?.staff_mm;
+        arranging === view.arranging && width === view.sent && pages?.paper === view.pages?.paper && pages?.staff_mm === view.pages?.staff_mm;
       if (same && level === page.level() && currentFrame) break;
       view.sent = width;
       view.pages = pages;
-      const frame = same && currentFrame ? currentFrame : await setView(width, pages);
+      view.arranging = arranging;
+      const frame = same && currentFrame ? currentFrame : await setView(width, pages, arranging);
       if (fit) zoom.start(levelToFit(frame.scene));
       const next = fit ? zoom.level() : level;
       if (next !== page.level()) page.zoomTo(next, frame.scene, zoomAnchor(frame));
@@ -950,6 +1023,7 @@ async function fitToStage(): Promise<void> {
 /** Shows the same score laid out differently. */
 function showPage(frame: EditorFrame): void {
   currentFrame = frame;
+  arranger.show(frame.scene);
   if (playback && frame.playhead) playback.tracks = frame.playhead;
   cursorView.show(frame);
   caret.show(frame.scene);

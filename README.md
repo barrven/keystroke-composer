@@ -209,6 +209,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Ctrl` + mouse wheel | Zoom in or out at the mouse pointer (also a pinch on a touchpad) |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / zoom out / normal size, keeping the cursor in place |
 | `V` | Switch between page view and continuous view |
+| `Shift+V` | Adjust the layout of the pages with the mouse, or stop adjusting it |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave), or only the picked note of a chord |
@@ -269,6 +270,18 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 **View > Page View**, or `V`, shows the score on pages while you edit, with the title, line breaks and page breaks it has in print. **View > Continuous View**, or `V` again, goes back to one long line. Everything works the same in both, and the app opens in the view you used last.
 
 The pages have the paper and staff size last chosen in the print panel (`Ctrl+P`). Each view keeps its own zoom. In page view, 100% is the size on paper.
+
+### Adjusting the layout
+
+**View > Adjust Layout**, or `Shift+V`, lets you move things on the pages. Notes can't be changed by accident there. `Esc` ends it.
+
+- **Drag** dynamics, wedges, slurs, texts, tempo marks, endings, rehearsal marks, fermatas, lyrics, rests, the title and the credits anywhere.
+- **Drag a note** sideways to change the spacing. Everything on that beat goes along. **Drag a barline** to make one bar wider and the other narrower.
+- **Drag the lines of the top staff** up or down to move that line of music, and the lines of a lower staff to change its distance from the one above, which is the same on every line.
+- `Shift+Click`, or dragging over an empty place, selects several things. `Tab` goes from one to the next, the arrow keys move what is selected a little, and `Shift` with them moves it further.
+- `Delete` puts what is selected back where it goes by itself. **View > Reset Layout** does that for everything.
+
+What you move keeps its distance from its note when the music changes. It is undone with `Ctrl+Z`, saved with the score (MusicXML and `.ksc`, for this app only), and printed with the full score. Single parts and continuous view keep the automatic layout.
 
 ## Color Themes
 

@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::arrange::{Part, Tags};
 use crate::fermatas::ink_top;
 use crate::hairpins::note_bottom;
 use crate::layout::{DrawPrimitive, STEP_Y};
@@ -66,6 +67,7 @@ pub(crate) fn draw_slurs(
     inks: &HashMap<usize, NoteInk>,
     placements: &[Placement],
     (left, right): (f32, f32),
+    tags: &mut Tags,
 ) {
     for (notes, closed) in slurs(items) {
         let here: Vec<&NoteInk> = notes.iter().filter_map(|i| inks.get(i)).collect();
@@ -99,6 +101,8 @@ pub(crate) fn draw_slurs(
         let lift = inner().map(|(short, share)| short - bend * share).fold(0.0, f32::max);
         y1 += dir * lift;
         y2 += dir * lift;
+        let start = notes.iter().copied().find(|i| inks.contains_key(i)).unwrap_or(notes[0]);
+        tags.add(Part::Slur, start, out.len()..out.len() + 1);
         out.push(DrawPrimitive::ArcCurve {
             x1,
             y1,

@@ -3,11 +3,12 @@ use std::fmt::Write;
 use std::ops::Range;
 
 use super::{
-    AccidentalState, AppExtras, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
+    AccidentalState, AppExtras, SavedLayout, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
     AFTER_VOICES_INSTRUCTION, COMMENTS_FIELD, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
     LINE_BREAK_INSTRUCTION, REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, SPACE_INSTRUCTION,
     STEM_INSTRUCTIONS, TEXT_INSTRUCTION, VOICE_INSTRUCTIONS,
 };
+use crate::arrange::is_arranged;
 use crate::beaming::beamed_items;
 use crate::endings::{ending_spans, EndingSpan};
 use crate::jumps::FlowMark;
@@ -102,6 +103,10 @@ fn write_header(x: &mut Xml, score: &Score) {
             meta.margin_bottom,
         ],
         tempo_changes: score.tempo_map.changes.clone(),
+        layout: is_arranged(score).then(|| SavedLayout {
+            headings: meta.heading_moves.clone(),
+            staves: score.staves.iter().map(|s| s.layout.clone()).collect(),
+        }),
     };
     if let Ok(json) = serde_json::to_string(&extras) {
         x.open("miscellaneous");

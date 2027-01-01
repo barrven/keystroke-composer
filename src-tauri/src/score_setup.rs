@@ -315,6 +315,7 @@ fn new_staff(score: &Score, beside: usize, clef: ClefType) -> Staff {
         transposition: 0,
         voice: Voice::Top,
         joined: StaffJoin::Apart,
+        layout: Default::default(),
         items: vec![
             StaffItem::Clef(clef),
             StaffItem::KeySignature(transposed_key(key, neighbor.transposition, 0)),

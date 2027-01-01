@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod arrange;
 mod bar_numbers;
 mod bar_rests;
 pub mod accidentals;
@@ -180,15 +181,17 @@ fn moved_frame(state: &AppState, editor: &EditorState) -> EditorFrame {
     EditorFrame { playhead, ..frame_from(editor) }
 }
 
-/// Lays the score out for a window with this much room, on one line or on pages.
+/// Lays the score out for a window with this much room, on one line or on pages, where
+/// `arranging` tells what can be moved by hand.
 #[tauri::command]
-fn set_view(state: State<'_, AppState>, width: f32, pages: Option<PageSetup>) -> Result<EditorFrame, String> {
+fn set_view(state: State<'_, AppState>, width: f32, pages: Option<PageSetup>, arranging: bool) -> Result<EditorFrame, String> {
     let mut editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
     editor.view_width = width;
     editor.page_view = pages;
+    editor.arranging = arranging;
     Ok(moved_frame(&state, &editor))
 }
 

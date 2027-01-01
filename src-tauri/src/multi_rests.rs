@@ -13,6 +13,7 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use crate::arrange::Element;
 use crate::bar_rests::bar_rest;
 use crate::beaming::item_ticks;
 use crate::endings::new_barline;
@@ -194,6 +195,7 @@ fn collapse_rests(staves: &[Staff], rests: &[MultiRest]) -> (Vec<Staff>, Kept) {
         }
         items.extend_from_slice(&staff.items[from..]);
         kept.extend(from..=staff.items.len());
+        let layout = staff.layout.with_places(|index| kept.binary_search(&index).ok());
         indices.push(kept);
         Staff {
             name: staff.name.clone(),
@@ -201,6 +203,7 @@ fn collapse_rests(staves: &[Staff], rests: &[MultiRest]) -> (Vec<Staff>, Kept) {
             transposition: staff.transposition,
             voice: staff.voice,
             joined: staff.joined,
+            layout,
             items,
         }
     });
@@ -334,6 +337,11 @@ impl EditorState {
         };
         let at_cursor = scene.text_at_cursor.iter_mut().chain(&mut scene.rehearsal_at_cursor);
         scene.names.iter_mut().chain(at_cursor).for_each(in_score);
+        for movable in &mut scene.movables {
+            if let Element::Item { staff, index, .. } = &mut movable.element {
+                *index = kept.in_score(*staff, *index);
+            }
+        }
         scene
     }
 

@@ -174,6 +174,9 @@ export type EditorCommand =
   | { action: "CycleBeamMode" }
   | { action: "SetInstrument"; staff_index: number; program: number; drums: boolean }
   | { action: "SetSignature"; change: SignatureChange; at_start: boolean; all_staves: boolean }
+  /** Distances from where things go by themselves, in tenths of a unit of the scene. */
+  | { action: "Arrange"; moves: { element: LayoutElement; dx: number; dy: number }[]; goes_on: boolean }
+  | { action: "ResetArrangement" }
   | { action: "EditSetup"; change: SetupChange }
   | { action: "Undo" }
   | { action: "Redo" }
@@ -261,6 +264,33 @@ export type DrawPrimitive =
       scale: number;
     };
 
+/** Something on the page that can be moved by hand; see `arrange.rs`. */
+export type LayoutElement =
+  | { kind: "Heading"; heading: "Title" | "Composer" | "Lyricist" | "Copyright" }
+  | {
+      kind: "Item";
+      staff: number;
+      index: number;
+      part: "Mark" | "Column" | "Slur" | "Wedge" | "Line" | { Syllable: number };
+    }
+  | { kind: "Gap"; staff: number };
+
+/** Where an element is. Notes on one beat are one element in several places. */
+export interface Movable {
+  element: LayoutElement;
+  axis: "Both" | "Sideways" | "Upright";
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Units of the scene that it goes for each unit it is moved by. */
+  scale: number;
+  /** How far it was moved, in tenths of a unit. */
+  dx: number;
+  dy: number;
+}
+
 /** Paper and staff size of the page view; see `page_view.rs`. */
 export interface PageSetup {
   paper: PaperSize;
@@ -290,6 +320,8 @@ export interface LayoutScene {
   text_at_cursor: NameLabel[];
   /** The rehearsal mark of the cursor's bar, empty where there is none yet. */
   rehearsal_at_cursor: NameLabel | null;
+  /** What can be moved, while the layout is adjusted. */
+  movables: Movable[];
 }
 
 /** What a `NameLabel` names. Staves are counted from the top, from 0. */
@@ -406,6 +438,8 @@ export interface StatusSnapshot {
   notice: string | null;
   has_selection: boolean;
   context: InputContext;
+  /** Whether anything on the page was moved by hand. */
+  arranged: boolean;
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;

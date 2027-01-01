@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+use crate::arrange::{Part, Tags};
 use crate::beaming::item_ticks;
 use crate::hairpins::{is_hairpin_mark, is_played};
 use crate::layout::{head_center, DrawPrimitive, SMUF_EM, STAFF_LINE_SPACING, STEP_Y};
@@ -103,6 +104,7 @@ pub(crate) fn draw_fermatas(
     range: Range<usize>,
     xs: &[f32],
     staff_top: f32,
+    tags: &mut Tags,
 ) {
     for i in range.filter(|&i| fermata_on(items, i).is_some()) {
         let x = match &items[i] {
@@ -118,6 +120,9 @@ pub(crate) fn draw_fermatas(
             continue;
         }
         let top = ink_top(&out[drawn..], x - HALF_WIDTH, x + HALF_WIDTH).unwrap_or(staff_top);
+        // `i` is what the fermata is on.
+        let sign = (i..items.len()).find(|&at| items[at] == StaffItem::Fermata).unwrap_or(i);
+        tags.add(Part::Mark, sign, out.len()..out.len() + 1);
         out.push(DrawPrimitive::Text {
             x,
             y: top.min(staff_top) - 6.0,

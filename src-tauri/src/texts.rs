@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{Part, Tags};
 use crate::dynamics::owner;
 use crate::fermatas::ink_top;
 use crate::hairpins::{is_played, note_bottom};
@@ -218,6 +219,7 @@ pub(crate) struct DrawnText {
 
 /// Draws the texts in `range` clear of `out[drawn..]`, which is what has been drawn of this staff
 /// so far. A text that would go past the end of the line at `right` begins earlier.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_texts(
     out: &mut Vec<DrawPrimitive>,
     drawn: usize,
@@ -226,6 +228,7 @@ pub(crate) fn draw_texts(
     xs: &[f32],
     (left, right): (f32, f32),
     staff_ys: (f32, f32),
+    tags: &mut Tags,
 ) -> Vec<DrawnText> {
     let mut texts = Vec::new();
     for index in range {
@@ -235,6 +238,7 @@ pub(crate) fn draw_texts(
         }
         let x = left_edge(items, xs, index).min(right - width(text)).max(left);
         let y = baseline(&out[drawn..], x, x + width(text), staff_ys, *below);
+        tags.add(Part::Mark, index, out.len()..out.len() + 1);
         out.push(DrawPrimitive::Text {
             x,
             y,

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::arrange;
 use crate::beaming::item_ticks;
 use crate::endings::endings_to_follow;
 use crate::hairpins::is_played;
@@ -132,6 +133,8 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
         staves,
         tempo_map: score.tempo_map.clone(),
     };
+    // A part has other lines, so what was moved in the score doesn't fit it.
+    arrange::clear(&mut part);
     rehearsal::set(&mut part, &mut Cursor::default(), &marks);
     part
 }

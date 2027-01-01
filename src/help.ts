@@ -101,6 +101,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
       ["Ctrl+E", "Export", "pdf midi noteworthy"],
       ["Ctrl+I", "Score setup: staves, groups, transposition", "title composer staff part"],
       ["V", "Page view, continuous view", "pages paper print layout switch"],
+      ["Shift+V", "Adjust the layout of the pages", "arrange move position drag mouse spacing print engraving"],
       ["Ctrl+,", "Settings", "options preferences theme font"],
       ["F1", "This list", "help keyboard shortcuts"],
     ],
