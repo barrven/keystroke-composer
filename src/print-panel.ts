@@ -1,5 +1,5 @@
 import { getParts, isTauriRuntime, printLayout } from "./bridge";
-import type { PaperSize, PrintOptions } from "./types";
+import type { PageSetup, PaperSize, PrintOptions } from "./types";
 
 /** The panel that sets what to print and how large, for printing and for PDF export. */
 
@@ -23,6 +23,8 @@ const STAFF_SIZES: { mm: number; note?: string }[] = [
 export type PrintTarget = "print" | "pdf";
 
 interface PrintHost {
+  /** Paper or staff size has changed, which the page view uses too. */
+  changed(): void;
   print(options: PrintOptions): void;
   pdf(options: PrintOptions): void;
   toast(message: string): void;
@@ -46,6 +48,11 @@ function loadPaper(): PaperSize {
 function loadStaffSize(): number {
   const saved = Number(localStorage.getItem(STAFF_KEY));
   return STAFF_SIZES.some(({ mm }) => mm === saved) ? saved : COMMON_STAFF_MM;
+}
+
+/** Paper and staff size as last chosen in the panel. */
+export function loadPageSetup(): PageSetup {
+  return { paper: loadPaper(), staff_mm: loadStaffSize() };
 }
 
 export function createPrintPanel(host: PrintHost): PrintPanel {
@@ -114,6 +121,7 @@ export function createPrintPanel(host: PrintHost): PrintPanel {
     localStorage.setItem(PAPER_KEY, paper.value);
     localStorage.setItem(STAFF_KEY, staff.value);
     void summarize();
+    host.changed();
   });
   panel.addEventListener("submit", (e) => {
     e.preventDefault();

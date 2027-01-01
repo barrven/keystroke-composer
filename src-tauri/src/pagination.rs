@@ -13,20 +13,21 @@ use serde::{Deserialize, Serialize};
 use crate::bar_numbers;
 use crate::beaming::{beamed_items, item_ticks};
 use crate::fermatas::marks_end;
-use crate::rehearsal;
+use crate::rehearsal::{self, DrawnMark};
 use crate::line_breaks;
 use crate::multi_rests;
 use crate::hairpins::is_played;
-use crate::layout::{draw_music, DrawPrimitive, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
+use crate::layout::{draw_music, item_span, DrawPrimitive, Labeled, NameLabel, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
 use crate::model::{BarlineType, Score, Staff, StaffItem, StaffJoin};
 use crate::parts::{extract, list_parts, part_name};
 use crate::spacing::system_item_xs;
+use crate::texts::DrawnText;
 use crate::staff_groups;
-use crate::voices::{self, shares_staff};
+use crate::voices::{self, placements, shares_staff, Placement};
 
 /// Staff heights that can be asked for, in millimeters.
-const STAFF_HEIGHTS: RangeInclusive<f32> = 3.0..=15.0;
+pub(crate) const STAFF_HEIGHTS: RangeInclusive<f32> = 3.0..=15.0;
 const POINTS_PER_MM: f32 = 72.0 / 25.4;
 /// Height at which `SYSTEM_GAP` applies; other sizes get gaps in proportion.
 const COMMON_STAFF_MM: f32 = 7.0;
@@ -37,6 +38,8 @@ const FOOTER: f32 = 12.0;
 const SYSTEM_GAP: f32 = 16.0;
 const MAX_EXTRA_GAP: f32 = 40.0;
 const LAST_PAGE_EXTRA_GAP: f32 = 12.0;
+/// Kept free in the editor after the last barline, for the cursor in the next bar.
+const CURSOR_ROOM: f32 = 36.0;
 /// A last line is stretched to the full width only up to this factor.
 const MAX_LAST_STRETCH: f32 = 1.5;
 /// Layout units from the left end of the staff lines to the first item, as in the editor.
@@ -92,6 +95,52 @@ pub struct PrintPage {
     pub blocks: Vec<PrintBlock>,
 }
 
+/// How to lay out pages, for printing or the editor.
+pub(crate) struct PageOptions {
+    pub paper: PaperSize,
+    pub staff_mm: f32,
+    pub bar_number_interval: u16,
+    /// As in `SystemSlice`: only the editor shows any.
+    pub fillers_of: Option<usize>,
+}
+
+/// A score laid out on pages, with what the editor needs to find its way on them. Sizes are in
+/// points.
+#[derive(Debug)]
+pub(crate) struct Pages {
+    pub width: f32,
+    pub height: f32,
+    /// Points per layout unit.
+    pub scale: f32,
+    pub pages: Vec<Page>,
+    /// The title as drawn. It has its place also when it is empty.
+    pub title: TitlePlace,
+}
+
+/// A text that is centered at `x`.
+#[derive(Debug)]
+pub(crate) struct TitlePlace {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Page {
+    /// The heading, or the page number.
+    pub texts: Vec<DrawPrimitive>,
+    pub systems: Vec<PlacedSystem>,
+}
+
+#[derive(Debug)]
+pub(crate) struct PlacedSystem {
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    pub system: System,
+}
+
 /// Primitives with their own origin and scale: one system, or the text around the music.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PrintBlock {
@@ -140,27 +189,55 @@ fn paginate(
     options: &PrintOptions,
 ) -> PrintLayout {
     let PrintOptions { paper, staff_mm, bar_number_interval, .. } = *options;
+    let options = PageOptions { paper, staff_mm, bar_number_interval, fillers_of: None };
+    let pages = page_out(&multi_rests::collapse(score), title, part, &options);
+    let print_page = |page: Page| {
+        let texts = PrintBlock { x: 0.0, y: 0.0, scale: 1.0, primitives: page.texts };
+        let systems = page.systems.into_iter().map(|placed| PrintBlock {
+            x: placed.x,
+            y: placed.y,
+            scale: placed.scale,
+            primitives: placed.system.primitives,
+        });
+        PrintPage { blocks: std::iter::once(texts).chain(systems).collect() }
+    };
+    PrintLayout {
+        width: pages.width,
+        height: pages.height,
+        staff_mm: pages.scale / scale_for(1.0),
+        staff_space: STAFF_LINE_SPACING,
+        pages: pages.pages.into_iter().map(print_page).collect(),
+    }
+}
+
+/// Lays out a score in which the rests to be drawn together are joined already.
+pub(crate) fn page_out(
+    score: &Score,
+    title: &str,
+    part: Option<&str>,
+    options: &PageOptions,
+) -> Pages {
+    let PageOptions { paper, staff_mm, .. } = *options;
     let (width, height) = paper.points();
     let content_width = width - 2.0 * MARGIN;
     let bottom = height - MARGIN - FOOTER;
-    let (heading, first_top) = draw_heading(score, title, part, (width, height));
+    let (heading, title, first_top) = draw_heading(score, title, part, (width, height));
 
     // Scores with many staves are drawn smaller, so that a system always fits on a page.
     let mut scale = scale_for(staff_mm);
     let system_gap = SYSTEM_GAP * staff_mm / COMMON_STAFF_MM;
-    let mut systems = layout_systems(score, content_width / scale, bar_number_interval);
+    let layout = |scale: f32| layout_lines(score, content_width / scale, options);
+    let mut systems = layout(scale);
     for _ in 0..4 {
         let tallest = systems.iter().map(|s| s.height() * scale).fold(0.0, f32::max);
         if tallest <= bottom - first_top {
             break;
         }
         scale *= 0.98 * (bottom - first_top) / tallest;
-        systems = layout_systems(score, content_width / scale, bar_number_interval);
+        systems = layout(scale);
     }
 
-    let mut pages = vec![PrintPage {
-        blocks: vec![heading],
-    }];
+    let mut pages = vec![Page { texts: heading, systems: Vec::new() }];
     let mut top = first_top;
     let mut rest = systems.into_iter().peekable();
     while rest.peek().is_some() {
@@ -183,13 +260,14 @@ fn paginate(
         let mut y = top;
         for system in on_page {
             let block_scale = scale * system.scale;
-            page.blocks.push(PrintBlock {
+            let (ink_top, ink_bottom) = system.ink;
+            page.systems.push(PlacedSystem {
                 x: MARGIN + system.indent * scale,
-                y: y - system.ink_top * block_scale,
+                y: y - ink_top * block_scale,
                 scale: block_scale,
-                primitives: system.primitives,
+                system,
             });
-            y += (system.ink_bottom - system.ink_top) * block_scale + gap;
+            y += (ink_bottom - ink_top) * block_scale + gap;
         }
         if rest.peek().is_some() {
             let mut number = (pages.len() + 1).to_string();
@@ -197,25 +275,15 @@ fn paginate(
                 number = format!("{part} \u{2013} {number}"); // loose pages of several parts
             }
             let size = fitting_size(&number, 10.0, content_width);
-            pages.push(PrintPage {
-                blocks: vec![PrintBlock {
-                    x: 0.0,
-                    y: 0.0,
-                    scale: 1.0,
-                    primitives: vec![text(width / 2.0, height - MARGIN + 4.0, &number, size, "serif", "center")],
-                }],
+            pages.push(Page {
+                texts: vec![text(width / 2.0, height - MARGIN + 4.0, &number, size, "serif", "center")],
+                systems: Vec::new(),
             });
             top = MARGIN;
         }
     }
 
-    PrintLayout {
-        width,
-        height,
-        staff_mm: scale / scale_for(1.0),
-        staff_space: STAFF_LINE_SPACING,
-        pages,
-    }
+    Pages { width, height, scale, pages, title }
 }
 
 /// Points per layout unit that make a staff this high.
@@ -255,13 +323,18 @@ fn draw_heading(
     title: &str,
     part: Option<&str>,
     (width, height): (f32, f32),
-) -> (PrintBlock, f32) {
+) -> (Vec<DrawPrimitive>, TitlePlace, f32) {
     let content = width - 2.0 * MARGIN;
     let mut primitives = Vec::new();
     let mut y = MARGIN;
-    if !title.is_empty() {
-        let size = fitting_size(title, 22.0, content);
-        primitives.push(text(width / 2.0, y + 18.0, title, size, "title", "center"));
+    let title = TitlePlace {
+        text: title.to_string(),
+        x: width / 2.0,
+        y: y + 18.0,
+        size: fitting_size(title, 22.0, content),
+    };
+    if !title.text.is_empty() {
+        primitives.push(text(title.x, title.y, &title.text, title.size, "title", "center"));
         y += 32.0;
     }
     let composer = score.metadata.composer.trim();
@@ -293,29 +366,42 @@ fn draw_heading(
         let size = fitting_size(copyright, 8.5, content);
         primitives.push(text(width / 2.0, height - MARGIN + 4.0, copyright, size, "serif", "center"));
     }
-    let heading = PrintBlock {
-        x: 0.0,
-        y: 0.0,
-        scale: 1.0,
-        primitives,
-    };
-    (heading, y + 6.0)
+    (primitives, title, y + 6.0)
 }
 
 /// One line of music, drawn with its first staff's top line at y = 0.
+#[derive(Debug)]
 pub(crate) struct System {
     pub primitives: Vec<DrawPrimitive>,
     /// Space left of the staff lines, for the staff names.
     indent: f32,
     /// Below 1 only when a single bar is wider than the page.
     scale: f32,
-    ink_top: f32,
-    ink_bottom: f32,
+    /// Highest and lowest point of what is drawn.
+    pub ink: (f32, f32),
+    /// The names before the first line.
+    pub names: Vec<NameLabel>,
+    pub music: LineMusic,
+}
+
+/// What is where on a line, for the editor.
+#[derive(Debug)]
+pub(crate) struct LineMusic {
+    /// Items of each staff on this line.
+    pub ranges: Vec<Range<usize>>,
+    /// X of every item of the score and the trailing slots. What is on other lines is at the ends
+    /// of this one.
+    pub xs: Vec<Vec<f32>>,
+    pub right: f32,
+    /// What is drawn of each staff.
+    pub staff_ink: Vec<Vec<DrawPrimitive>>,
+    pub texts: Vec<DrawnText>,
+    pub rehearsals: Vec<(usize, DrawnMark)>,
 }
 
 impl System {
     fn height(&self) -> f32 {
-        (self.ink_bottom - self.ink_top) * self.scale
+        (self.ink.1 - self.ink.0) * self.scale
     }
 }
 
@@ -459,6 +545,8 @@ struct Opening {
     start: usize,
     /// Clef and key in force, then whatever comes before the last sign at the start of the line.
     items: Vec<StaffItem>,
+    /// Which items of the score on this line those in `items` are. The others repeat earlier ones.
+    sources: Vec<Option<usize>>,
     /// First item of the score that is not in `items`.
     resume: usize,
 }
@@ -466,10 +554,10 @@ struct Opening {
 fn opening(staff: &Staff, start: usize) -> Opening {
     let mut clef = None;
     let mut key = None;
-    for item in &staff.items[..start] {
+    for (i, item) in staff.items[..start].iter().enumerate() {
         match item {
-            StaffItem::Clef(_) => clef = Some(item),
-            StaffItem::KeySignature(_) => key = Some(item),
+            StaffItem::Clef(_) => clef = Some((i, item)),
+            StaffItem::KeySignature(_) => key = Some((i, item)),
             _ => {}
         }
     }
@@ -486,29 +574,22 @@ fn opening(staff: &Staff, start: usize) -> Opening {
     };
     // Marks after the last sign are drawn with the music, to keep clear of its notes.
     let signs_end = start + upcoming.enumerate().filter(|(_, i)| is_sign(i)).last().map_or(0, |(i, _)| i + 1);
-    for item in &staff.items[start..signs_end] {
+    for (i, item) in staff.items[..signs_end].iter().enumerate().skip(start) {
         match item {
-            StaffItem::Clef(_) => clef = Some(item),
-            StaffItem::KeySignature(_) => key = Some(item),
-            StaffItem::TimeSignature { .. } => time = Some(item),
-            StaffItem::Barline(BarlineType::RepeatStart) if repeat.is_none() => repeat = Some(item),
+            StaffItem::Clef(_) => clef = Some((i, item)),
+            StaffItem::KeySignature(_) => key = Some((i, item)),
+            StaffItem::TimeSignature { .. } => time = Some((i, item)),
+            StaffItem::Barline(BarlineType::RepeatStart) if repeat.is_none() => repeat = Some((i, item)),
             // An ending's bracket is drawn from its place in the score.
             StaffItem::Ending(_) => break,
             _ if is_barline(item) || is_played(item) => break,
-            _ => others.push(item),
+            _ => others.push((i, item)),
         }
         resume += 1;
     }
-    Opening {
-        start,
-        items: [clef, key, time, repeat]
-            .into_iter()
-            .flatten()
-            .chain(others)
-            .cloned()
-            .collect(),
-        resume,
-    }
+    let signs = [clef, key, time, repeat].into_iter().flatten().chain(others);
+    let (sources, items) = signs.map(|(i, item)| ((i >= start).then_some(i), item.clone())).unzip();
+    Opening { start, items, sources, resume }
 }
 
 /// Positions of the items on one line before it is stretched. Each staff holds its opening items
@@ -605,9 +686,9 @@ fn barline_right(kind: BarlineType) -> f32 {
     }
 }
 
-/// The names to write before the first line, and the middle of the staff or staves that each is
-/// for. Staves of one instrument that are joined have their name between them.
-fn staff_labels(staves: &[Staff]) -> Vec<(&str, f32)> {
+/// The names to write before the first line, what each names, and the middle of the staff or staves
+/// that it is for. Staves of one instrument that are joined have their name between them.
+fn staff_labels(staves: &[Staff]) -> Vec<(&str, Labeled, f32)> {
     let tops = StaffRows::new(staves).tops;
     let rows: Vec<usize> = voices::groups(staves).iter().map(|voices| voices.start).collect();
     let middle = |row: usize| tops[rows[row]] + 2.0 * STAFF_LINE_SPACING;
@@ -616,12 +697,13 @@ fn staff_labels(staves: &[Staff]) -> Vec<(&str, f32)> {
         let name = |row: usize| staves[rows[row]].name.trim();
         let first = part_name(name(group.start));
         if group.len() > 1 && group.clone().all(|row| part_name(name(row)) == first) {
-            labels.push((first, (middle(group.start) + middle(group.end - 1)) * 0.5));
+            let middle = (middle(group.start) + middle(group.end - 1)) * 0.5;
+            labels.push((first, Labeled::Group { staff: group.start }, middle));
         } else {
-            labels.extend(group.map(|row| (name(row), middle(row))));
+            labels.extend(group.map(|row| (name(row), Labeled::Staff { staff: row }, middle(row))));
         }
     }
-    labels.retain(|(name, _)| !name.is_empty());
+    labels.retain(|(name, ..)| !name.is_empty());
     labels
 }
 
@@ -634,14 +716,25 @@ fn name_gap(staves: &[Staff]) -> f32 {
 /// Staff names, right-aligned before the first line, and the room they take.
 fn name_indent(staves: &[Staff], width: f32) -> f32 {
     let labels = staff_labels(staves);
-    let widest = labels.iter().map(|(name, _)| text_width(name, STAFF_NAME_SIZE)).fold(0.0, f32::max);
+    let widest = labels.iter().map(|(name, ..)| text_width(name, STAFF_NAME_SIZE)).fold(0.0, f32::max);
     if widest == 0.0 { 0.0 } else { (widest + name_gap(staves)).min(width * 0.25) }
+}
+
+/// Breaks a score into lines as they are printed.
+#[cfg(test)]
+pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16) -> Vec<System> {
+    let options = PageOptions {
+        paper: PaperSize::Letter,
+        staff_mm: COMMON_STAFF_MM,
+        bar_number_interval,
+        fillers_of: None,
+    };
+    layout_lines(&multi_rests::collapse(score), width, &options)
 }
 
 /// Breaks the score into lines of `width` layout units, choosing the breaks that need the least
 /// stretching overall. Every line but the first starts with its bar number.
-pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16) -> Vec<System> {
-    let score = &multi_rests::collapse(score);
+fn layout_lines(score: &Score, width: f32, options: &PageOptions) -> Vec<System> {
     let staves = &score.staves;
     if staves.is_empty() {
         return Vec::new();
@@ -694,6 +787,7 @@ pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16
     }
     breaks.reverse();
 
+    let drawing = Drawing { score, rows: StaffRows::new(staves), placements: placements(staves), options };
     let mut previous_stretch = 1.0;
     breaks
         .windows(2)
@@ -701,7 +795,11 @@ pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16
             let (start, end) = (w[0], w[1]);
             let room = room(start);
             let mut line = Line::new(staves, &openings[start], &cuts[end]);
-            let mut stretch = line.stretch_to(room).max(1.0);
+            // In the editor, a plain barline is followed by the bar to enter next.
+            let goes_on = |i: &StaffItem| options.fillers_of.is_some() && *i == StaffItem::Barline(BarlineType::Single);
+            let next_bar = end == last && staves.iter().any(|s| s.items.last().is_some_and(goes_on));
+            let (filled, tightest) = if next_bar { (room - CURSOR_ROOM, 0.9) } else { (room, 1.0) };
+            let mut stretch = line.stretch_to(filled).max(tightest);
             if end == last && stretch > MAX_LAST_STRETCH {
                 stretch = previous_stretch;
             }
@@ -709,19 +807,20 @@ pub(crate) fn layout_systems(score: &Score, width: f32, bar_number_interval: u16
             line.stretch(stretch);
             let closed = staves
                 .iter()
-                .any(|s| s.items.last().is_some_and(is_barline));
+                .any(|s| s.items.last().is_some_and(|i| is_barline(i) && !goes_on(i)));
             if end == last && !closed {
                 line.right = line.right.max(room); // still being written
             }
             let number = bar_numbers::number_at(&staves[0].items, openings[start][0].resume);
             let number = (start > 0).then(|| number.to_string());
-            let mut system = draw_line(score, &openings[start], &line, end == last, number, bar_number_interval);
+            let mut system = draw_line(&drawing, &openings[start], &line, end == last, number);
             system.scale = (room / line.right).min(1.0);
             if start == 0 {
                 system.indent = indent;
-                draw_staff_names(&mut system.primitives, staves, indent);
+                system.names = staff_names(staves, indent);
+                system.primitives.extend(system.names.iter().map(|name| name.draw("ink")));
             }
-            (system.ink_top, system.ink_bottom) = ink_extent(&system.primitives);
+            system.ink = ink_extent(&system.primitives);
             system
         })
         .collect()
@@ -739,14 +838,21 @@ fn bar_number_y(primitives: &[DrawPrimitive]) -> f32 {
     brackets.fold(-22.0, f32::min)
 }
 
+/// What all lines of a score are drawn with.
+struct Drawing<'a> {
+    score: &'a Score,
+    rows: StaffRows,
+    placements: Vec<Vec<Placement>>,
+    options: &'a PageOptions,
+}
+
 /// `number` is that of the first bar, when it is to be shown.
 fn draw_line(
-    score: &Score,
+    Drawing { score, rows, placements, options }: &Drawing,
     openings: &[Opening],
     line: &Line,
     is_last: bool,
     number: Option<String>,
-    bar_number_interval: u16,
 ) -> System {
     // The opening items repeat what is in force, so they are drawn as a small score of their own.
     let only = |items: Vec<Vec<StaffItem>>| Score {
@@ -754,25 +860,26 @@ fn draw_line(
         staves: score.staves.iter().zip(items).map(|(s, i)| with_items(s, i)).collect(),
         tempo_map: score.tempo_map.clone(),
     };
-    let rows = StaffRows::new(&score.staves);
-    let draw = |score: &Score, item_ranges: &[Range<usize>], item_xs: &[Vec<f32>]| {
+    let draw = |score: &Score, placements: &[Vec<Placement>], item_ranges: &[Range<usize>], item_xs: &[Vec<f32>]| {
         draw_music(
             score,
             &SystemSlice {
                 item_ranges,
                 item_xs,
                 top_y: 0.0,
-                rows: &rows,
+                rows,
+                placements,
                 left: 0.0,
                 right: line.right,
-                fillers_of: None,
-                bar_number_interval,
+                fillers_of: options.fillers_of,
+                on_paper: true,
+                bar_number_interval: options.bar_number_interval,
             },
         )
     };
     let ranges: Vec<_> = openings.iter().map(|o| 0..o.items.len()).collect();
     let opening_score = only(openings.iter().map(|o| o.items.clone()).collect());
-    let opening_music = draw(&opening_score, &ranges, &line.xs);
+    let opening_music = draw(&opening_score, &self::placements(&opening_score.staves), &ranges, &line.xs);
     let opening = &opening_music.primitives;
     let mut primitives = opening.clone();
     // Every part repeats the staff lines; keep one copy.
@@ -790,7 +897,7 @@ fn draw_line(
             all
         })
         .collect();
-    let music = draw(score, &line.ranges, &xs);
+    let music = draw(score, placements, &line.ranges, &xs);
     add(music.primitives.clone());
 
     // A line that ends before a repeat sign, or after a staff has run out, still gets a barline.
@@ -808,7 +915,8 @@ fn draw_line(
             .collect();
         let ranges: Vec<_> = closing.iter().map(|c| 0..c.len()).collect();
         let x = line.right - barline_right(BarlineType::Single);
-        add(draw(&only(closing), &ranges, &vec![vec![x; 2]; ranges.len()]).primitives);
+        let closing = only(closing);
+        add(draw(&closing, &self::placements(&closing.staves), &ranges, &vec![vec![x; 2]; ranges.len()]).primitives);
     }
 
     for primitive in &mut primitives {
@@ -822,6 +930,8 @@ fn draw_line(
     let number = number.map(|n| text(0.0, bar_number_y(&primitives), &n, bar_numbers::PRINT_SIZE, "italic", "left"));
     primitives.extend(number.clone());
     // Above everything else over their staff
+    let mut staff_ink = Vec::new();
+    let mut rehearsals = Vec::new();
     for (i, staff) in score.staves.iter().enumerate() {
         let mut drawn = opening.get(opening_music.staves[i].clone()).unwrap_or_default().to_vec();
         drawn.extend_from_slice(&music.primitives[music.staves[i].clone()]);
@@ -834,24 +944,69 @@ fn draw_line(
             edges: (0.0, line.right),
             staff_top: rows.tops[i],
         };
-        lane.draw(&mut primitives);
+        rehearsals.extend(lane.draw(&mut primitives).into_iter().map(|mark| (i, mark)));
+        staff_ink.push(drawn);
     }
 
+    let opening_texts = opening_music.texts.into_iter().filter_map(|text| {
+        let index = openings[text.staff].sources[text.index]?;
+        Some(DrawnText { index, ..text })
+    });
+    let music = LineMusic {
+        ranges: openings.iter().zip(&line.ranges).map(|(o, range)| o.start..range.end).collect(),
+        xs: (score.staves.iter().zip(openings).zip(&line.ranges).zip(line.xs.iter().zip(xs)))
+            .map(|(((staff, opening), range), (line_xs, xs))| places(staff, opening, range, line_xs, xs))
+            .collect(),
+        right: line.right,
+        staff_ink,
+        texts: opening_texts.chain(music.texts).collect(),
+        rehearsals,
+    };
     System {
         primitives,
         indent: 0.0,
         scale: 1.0,
-        ink_top: 0.0,
-        ink_bottom: 0.0,
+        ink: (0.0, 0.0),
+        names: Vec::new(),
+        music,
     }
 }
 
-fn draw_staff_names(out: &mut Vec<DrawPrimitive>, staves: &[Staff], indent: f32) {
-    let gap = name_gap(staves);
-    for (name, middle) in staff_labels(staves) {
-        let size = fitting_size(name, STAFF_NAME_SIZE, indent - gap);
-        out.push(text(-gap, middle + size * 0.33, name, size, "serif", "right"));
+/// Where the editor finds the items of a staff on a line. `xs` has those in `range`, and `line_xs`
+/// also those in the opening.
+fn places(staff: &Staff, opening: &Opening, range: &Range<usize>, line_xs: &[f32], mut xs: Vec<f32>) -> Vec<f32> {
+    let signs = opening.items.iter().zip(line_xs);
+    let end = signs.map(|(item, &x)| item_span(Some(item), x).1).fold(0.0, f32::max);
+    // Items before this line end where its opening signs do, as if the music went on from there.
+    let barline_end = item_span(Some(&StaffItem::Barline(BarlineType::Single)), 0.0).1;
+    xs[..range.start].fill(end - barline_end);
+    for (source, &x) in opening.sources.iter().zip(line_xs) {
+        if let Some(index) = source {
+            xs[*index] = x;
+        }
     }
+    if range.end == staff.items.len() {
+        xs[range.end] = line_xs[line_xs.len() - 1];
+    }
+    xs
+}
+
+fn staff_names(staves: &[Staff], indent: f32) -> Vec<NameLabel> {
+    let gap = name_gap(staves);
+    let label = |(name, what, middle): (&str, Labeled, f32)| {
+        let size = fitting_size(name, STAFF_NAME_SIZE, indent - gap);
+        NameLabel {
+            what,
+            text: name.to_string(),
+            drawn: name.to_string(),
+            x: -gap,
+            y: middle + size * 0.33,
+            size,
+            font: "serif".to_string(),
+            align: "right".to_string(),
+        }
+    };
+    staff_labels(staves).into_iter().map(label).collect()
 }
 
 /// Highest and lowest point that the primitives reach.

@@ -9,7 +9,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   applyCommand,
   getFrame,
-  setViewWidth,
+  setView,
   isTauriRuntime,
   play,
   playbackPosition,
@@ -33,7 +33,7 @@ import { createPlaybackTempo } from "./playback-tempo";
 import { createScorePointer } from "./pointer";
 import { createNameField } from "./names";
 import { createScorePage } from "./page";
-import { createPrintPanel } from "./print-panel";
+import { createPrintPanel, loadPageSetup } from "./print-panel";
 import { createSetupWindow } from "./score-setup";
 import { createSettingsWindow } from "./settings";
 import { createSignaturePanels } from "./signatures";
@@ -41,6 +41,7 @@ import type {
   BeamMode,
   EditorFrame,
   MusicFontId,
+  PageSetup,
   PlayheadTrack,
   Voice,
 } from "./types";
@@ -51,6 +52,7 @@ import { createCursorView } from "./viewport";
 import { createZoom } from "./zoom";
 
 const FONT_KEY = "kc.musicFont";
+const PAGE_VIEW_KEY = "kc.pageView";
 const BAR_WARNINGS_KEY = "kc.barWarnings";
 
 const canvas = document.getElementById("score-canvas") as HTMLCanvasElement;
@@ -101,13 +103,15 @@ const voiceButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-voice]"),
 );
 
+let pageView = localStorage.getItem(PAGE_VIEW_KEY) === "on";
+
 const zoom = createZoom({
   stage,
   changed: () => {
     showToast(`Zoom ${Math.round(zoom.level() * 100)}%`);
     void fitToStage();
   },
-});
+}, pageView ? "pages" : "strip");
 const page = createScorePage(stage, canvas, zoom.level());
 const cursorView = createCursorView(stage, page);
 const caret = createCaret();
@@ -125,6 +129,9 @@ interface Playback {
   /** Index of the current step in each track, -1 when that staff is not sounding. */
   active: number[];
 }
+
+/** Room over the line that is played, when the page scrolls to it. */
+const LINE_MARGIN = 48;
 
 /** How often to re-sync with the audio engine; positions in between are extrapolated. */
 const POSITION_POLL_MS = 100;
@@ -147,6 +154,15 @@ function setBarWarnings(show: boolean): void {
   showBarWarnings = show;
   localStorage.setItem(BAR_WARNINGS_KEY, show ? "on" : "off");
   scheduleRender();
+}
+
+/** Shows the score on pages or on one long line, with the cursor in view. */
+function setPageView(pages: boolean): void {
+  if (pages === pageView) return;
+  pageView = pages;
+  localStorage.setItem(PAGE_VIEW_KEY, pages ? "on" : "off");
+  showToast(pages ? "Page view" : "Continuous view");
+  void fitToStage();
 }
 
 async function setBarNumbers(interval: number): Promise<void> {
@@ -303,7 +319,7 @@ function currentPlayheads(): Playhead[] {
   const heads: Playhead[] = [];
   playback.tracks.forEach((track, i) => {
     const step = track.steps[playback!.active[i]];
-    if (step) heads.push({ x: step.x, y: track.y, height: track.height });
+    if (step) heads.push({ x: step.x, y: step.y, height: track.height });
   });
   return heads;
 }
@@ -323,12 +339,31 @@ function activeStep(track: PlayheadTrack, seconds: number): number {
 /** Scrolls the stage when the playhead gets close to its right edge or is out of view. */
 function followPlayhead(heads: Playhead[]): void {
   if (heads.length === 0) return;
-  const x = Math.max(...heads.map((h) => h.x));
   const view = stage.getBoundingClientRect();
+  if (currentFrame?.scene.pages.length) {
+    followDownThePage(heads, view);
+    return;
+  }
+  const x = Math.max(...heads.map((h) => h.x));
   const onScreen = page.toWindow(x, 0).x;
   if (onScreen > view.right - 120 || onScreen < view.left + 40) {
     stage.scrollBy({ left: onScreen - view.left - view.width * 0.25, behavior: "smooth" });
   }
+}
+
+/** On pages, brings the line that is played to the top once it isn't all in view. */
+function followDownThePage(heads: Playhead[], view: DOMRect): void {
+  const { x, y } = page.toWindow(Math.max(...heads.map((h) => h.x)), Math.min(...heads.map((h) => h.y)));
+  const bottom = page.toWindow(0, Math.max(...heads.map((h) => h.y + h.height))).y;
+  const fits = bottom - y < view.height - 2 * LINE_MARGIN;
+  const outside = y < view.top || (fits ? bottom > view.bottom : y > view.top + LINE_MARGIN + 1);
+  const aside = x > view.right - 40 || x < view.left + 40;
+  if (!outside && !aside) return;
+  stage.scrollBy({
+    left: aside ? x - view.left - view.width * 0.25 : 0,
+    top: outside ? y - view.top - LINE_MARGIN : 0,
+    behavior: "smooth",
+  });
 }
 
 function setPlayback(next: Playback | null): void {
@@ -449,6 +484,7 @@ const exportPanel = createExportPanel({
 });
 
 const printPanel = createPrintPanel({
+  changed: () => void fitToStage(),
   print: (options) => void files.print(options),
   pdf: (options) => void files.exportPdf(options),
   toast: showToast,
@@ -544,6 +580,10 @@ function menuItemState(item: string): ItemState {
     case "nordic":
     case "synthwave":
       return { checked: themes.choice() === item };
+    case "strip":
+      return { checked: !pageView };
+    case "pages":
+      return { checked: pageView };
     case "barWarnings":
       return { checked: showBarWarnings };
     case "Leland":
@@ -705,6 +745,10 @@ function runAction(action: KeyAction, repeat: boolean): void {
     themes.choose(action.to);
     return;
   }
+  if (action.kind === "view") {
+    if (!repeat) setPageView(action.pages ?? !pageView);
+    return;
+  }
   if (action.kind === "barWarnings") {
     setBarWarnings(!showBarWarnings);
     return;
@@ -838,8 +882,8 @@ window.addEventListener("keyup", (e) => {
 
 window.addEventListener("resize", () => scheduleRender());
 
-/** Room for the page in the stage; `sent` is what the score was last laid out for. */
-const viewWidth = { now: 0, sent: 0, sending: false };
+/** Room for the page in the stage; `sent` and `pages` are what the score was last laid out for. */
+const view = { now: 0, sent: 0, pages: null as PageSetup | null, sending: false };
 
 /** What stays in place when zooming: what the mouse points at, or else the cursor if it shows. */
 function zoomAnchor(frame: EditorFrame): { x: number; y: number } {
@@ -853,35 +897,65 @@ function zoomAnchor(frame: EditorFrame): { x: number; y: number } {
   return shows ? cursor : { x: view.left + view.width / 2, y: view.top + view.height / 2 };
 }
 
+/** The level at which a page fills the width of the window, unless that would be very large. */
+function levelToFit({ width, scale }: EditorFrame["scene"]): number {
+  return Math.min(MAX_FIRST_LEVEL, Math.floor(((view.now - SCROLL_BAR) / (width * scale)) * 100) / 100);
+}
+
+/** Room for the scroll bar that pages need. */
+const SCROLL_BAR = 18;
+
+/** Page view starts no larger than this in a wide window. */
+const MAX_FIRST_LEVEL = 1.5;
+
 /**
- * Has the staves drawn as wide as the stage at the current zoom. The zoom changes together with the
- * layout for it. Widths and levels passed while a call is on its way are skipped.
+ * Has the score laid out for the view and, on one line, with staves as wide as the stage at the
+ * current zoom. The zoom changes together with the layout for it. Widths and levels passed while a
+ * call is on its way are skipped.
  */
 async function fitToStage(): Promise<void> {
-  if (viewWidth.sending) return;
-  viewWidth.sending = true;
+  if (view.sending) return;
+  view.sending = true;
   try {
     for (;;) {
+      const pages = pageView ? loadPageSetup() : null;
+      const switched = (pages === null) !== (view.pages === null);
+      const seen = switched ? zoom.use(pages ? "pages" : "strip") : true;
+      // One long line starts at the normal size, pages at the width of the window.
+      const fit = pages !== null && !seen;
       const level = zoom.level();
-      const width = Math.floor(viewWidth.now / level);
-      if (width === viewWidth.sent && level === page.zoom()) break;
-      viewWidth.sent = width;
-      const frame = await setViewWidth(width);
-      if (level !== page.zoom()) page.zoomTo(level, frame.scene, zoomAnchor(frame));
+      // Pages don't depend on the window.
+      const width = pages ? view.sent : Math.floor(view.now / level);
+      const same =
+        width === view.sent && pages?.paper === view.pages?.paper && pages?.staff_mm === view.pages?.staff_mm;
+      if (same && level === page.level() && currentFrame) break;
+      view.sent = width;
+      view.pages = pages;
+      const frame = same && currentFrame ? currentFrame : await setView(width, pages);
+      if (fit) zoom.start(levelToFit(frame.scene));
+      const next = fit ? zoom.level() : level;
+      if (next !== page.level()) page.zoomTo(next, frame.scene, zoomAnchor(frame));
+      if (switched) cursorView.jump();
       // Only the page has changed, so messages in the status must not show again.
-      if (currentFrame) {
-        currentFrame = frame;
-        caret.show(frame.scene);
-        scheduleRender();
-      } else {
-        updateUI(frame);
-      }
+      if (currentFrame) showPage(frame);
+      else updateUI(frame);
     }
   } catch (err) {
     showToast(String(err));
   } finally {
-    viewWidth.sending = false;
+    view.sending = false;
   }
+}
+
+/** Shows the same score laid out differently. */
+function showPage(frame: EditorFrame): void {
+  currentFrame = frame;
+  if (playback && frame.playhead) playback.tracks = frame.playhead;
+  cursorView.show(frame);
+  caret.show(frame.scene);
+  lyrics.show(frame);
+  names.show(frame);
+  scheduleRender();
 }
 
 stage.addEventListener("scroll", () => {
@@ -892,7 +966,7 @@ stage.addEventListener("scroll", () => {
 new ResizeObserver(([entry]) => {
   const paper = canvas.parentElement!;
   const border = paper.offsetWidth - paper.clientWidth;
-  viewWidth.now = Math.max(0, Math.floor(entry.contentRect.width) - border);
+  view.now = Math.max(0, Math.floor(entry.contentRect.width) - border);
   void fitToStage();
   if (!page.covered()) scheduleRender();
 }).observe(stage);

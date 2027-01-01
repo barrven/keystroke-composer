@@ -66,6 +66,7 @@ export type SetupChange =
   | { kind: "RemoveStaff"; value: number }
   | { kind: "MoveStaff"; value: { staff: number; up: boolean } }
   | { kind: "RenameStaff"; value: { staff: number; name: string } }
+  | { kind: "RenameGroup"; value: { staff: number; name: string } }
   | { kind: "JoinStaff"; value: { staff: number; joined: boolean } }
   | { kind: "SetGroupStyle"; value: { staff: number; style: StaffJoin } }
   | { kind: "SetTransposition"; value: { staff: number; semitones: number } };
@@ -259,9 +260,19 @@ export type DrawPrimitive =
       scale: number;
     };
 
+/** Paper and staff size of the page view; see `page_view.rs`. */
+export interface PageSetup {
+  paper: PaperSize;
+  staff_mm: number;
+}
+
 export interface LayoutScene {
   width: number;
   height: number;
+  /** How large the scene is shown when it isn't zoomed. */
+  scale: number;
+  /** The sheets of paper in page view. Without any, the scene is one sheet. */
+  pages: { x: number; y: number; width: number; height: number }[];
   staff_space: number;
   primitives: DrawPrimitive[];
   /** Marks at the start of bars with the wrong number of beats. */
@@ -284,6 +295,8 @@ export interface LayoutScene {
 export type Labeled =
   | { kind: "Title" }
   | { kind: "Staff"; staff: number }
+  /** The one name for all staves of a group, in page view. */
+  | { kind: "Group"; staff: number }
   /** With its baseline on either side of the staff. */
   | { kind: "Text"; staff: number; index: number; below: boolean; above_y: number; below_y: number }
   /** Bars are counted from 0. */
@@ -300,6 +313,8 @@ export interface NameLabel {
   y: number;
   size: number;
   font: string;
+  /** Which end of the text is at `x`. */
+  align: "left" | "center" | "right";
 }
 
 /** Primitives with their own origin and scale: one system, or the text around the music. */
@@ -397,9 +412,8 @@ export interface StatusSnapshot {
 
 /** Where and when to draw the playhead on one staff. */
 export interface PlayheadTrack {
-  y: number;
   height: number;
-  steps: { seconds: number; x: number }[];
+  steps: { seconds: number; x: number; y: number }[];
   end_seconds: number;
 }
 

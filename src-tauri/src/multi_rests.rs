@@ -342,7 +342,8 @@ impl EditorState {
         let rests = self.closed_rests();
         let (staves, kept) = collapse_rests(&self.score.staves, &rests);
         let score = Score { staves, ..self.score.clone() };
-        build_playhead(&score, &build_timeline(&self.score), |staff, index| {
+        let view = self.with_score(score, self.cursor, None);
+        build_playhead(&view.score, &view.page_map(), &build_timeline(&self.score), |staff, index| {
             let inside = |r: &&MultiRest| r.rests[staff].is_some_and(|(a, b)| (a..=b).contains(&index));
             match rests.iter().find(inside).and_then(|r| Some((r.bars, r.rests[staff]?.0))) {
                 // A rest and a barline for every bar

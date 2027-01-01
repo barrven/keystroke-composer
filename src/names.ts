@@ -50,17 +50,22 @@ const FIELD_INSET = 6;
 /** Ctrl shortcuts that stay in the field, besides those of the lyrics. */
 const FIELD_SHORTCUTS = [...TEXT_SHORTCUTS, "z", "y", "home", "end", "arrowup", "arrowdown", "control", "meta"];
 
+/** How much of a text is to the left of its label's `x`. */
+const BEFORE_X = { left: 0, center: 0.5, right: 1 };
+
 /** Whether two labels are the same one, whatever its text is. */
 function same(a: Labeled, b: Labeled): boolean {
   if (a.kind === "Text" && b.kind === "Text") return a.staff === b.staff && a.index === b.index;
   if (a.kind === "Rehearsal" && b.kind === "Rehearsal") return a.bar === b.bar;
   if (a.kind === "Staff" && b.kind === "Staff") return a.staff === b.staff;
+  if (a.kind === "Group" && b.kind === "Group") return a.staff === b.staff;
   return a.kind === b.kind;
 }
 
 function describe(what: Labeled): string {
   if (what.kind === "Title") return "Title";
   if (what.kind === "Staff") return `Name of staff ${what.staff + 1}`;
+  if (what.kind === "Group") return `Name of the staves from staff ${what.staff + 1}`;
   if (what.kind === "Rehearsal") return `Rehearsal mark of bar ${what.bar + 1}`;
   return `Text ${what.below ? "below" : "above"} staff ${what.staff + 1}`;
 }
@@ -91,9 +96,10 @@ export function createNameField(host: NameHost): NameField {
     const { x, y } = page.toScene(clientX, clientY);
     return labels.find((label) => {
       const width = label.drawn.trim() ? metrics(label).width : EMPTY_WIDTH;
+      const left = label.x - width * BEFORE_X[label.align];
       return (
-        x >= label.x - REACH &&
-        x <= label.x + width + REACH &&
+        x >= left - REACH &&
+        x <= left + width + REACH &&
         y >= label.y - label.size - REACH &&
         y <= label.y + label.size * 0.25 + REACH
       );
@@ -106,14 +112,18 @@ export function createNameField(host: NameHost): NameField {
     const text = metrics(label, size);
     const height = Math.ceil(size * 1.5) + 2;
     const baseline = (height + text.fontBoundingBoxAscent - text.fontBoundingBoxDescent) / 2;
-    const left = label.x - FIELD_INSET;
+    const before = BEFORE_X[label.align];
+    const left = label.x - FIELD_INSET * (1 - 2 * before);
     input.style.font = resolveFont(label.font, size, "Leland");
     input.style.height = `${height}px`;
     input.style.left = `${left}px`;
     input.style.top = `${label.y - baseline}px`;
     // Never narrower than the drawn name, which would show beside it.
     input.style.minWidth = `${Math.max(EMPTY_WIDTH, text.width + 2 * FIELD_INSET)}px`;
-    input.style.maxWidth = `calc(100% - ${left}px)`;
+    // The field grows away from the end that stays in place.
+    input.style.textAlign = label.align;
+    input.style.transform = before ? `translateX(${-100 * before}%)` : "";
+    input.style.maxWidth = before ? "" : `calc(100% - ${left}px)`;
   }
 
   function open(label: NameLabel, value = label.text): void {
@@ -161,6 +171,8 @@ export function createNameField(host: NameHost): NameField {
         return { action: "EditSetup", change: { kind: "Title", value: typed } };
       case "Staff":
         return { action: "EditSetup", change: { kind: "RenameStaff", value: { staff: what.staff, name: typed } } };
+      case "Group":
+        return { action: "EditSetup", change: { kind: "RenameGroup", value: { staff: what.staff, name: typed } } };
       case "Rehearsal":
         return { action: "SetRehearsalMark", bar: what.bar, text: typed };
       case "Text":

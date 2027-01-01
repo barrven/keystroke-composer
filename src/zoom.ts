@@ -1,6 +1,6 @@
 /** How large the score is shown: Ctrl with the mouse wheel, a pinch on a touchpad, or the keyboard. */
 
-const ZOOM_KEY = "kc.zoom";
+const ZOOM_KEYS = { strip: "kc.zoom", pages: "kc.pageZoom" };
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 const MIN = STEPS[0];
 const MAX = STEPS[STEPS.length - 1];
@@ -11,6 +11,9 @@ const NOTCH = 30;
 const LINE = 33;
 
 export type ZoomChange = "in" | "out" | "reset";
+
+/** One long line of music, or pages. Each keeps its own level. */
+export type ViewKind = keyof typeof ZOOM_KEYS;
 
 interface ZoomHost {
   stage: HTMLElement;
@@ -24,21 +27,26 @@ export interface Zoom {
   /** The place in the window to keep still: the mouse, or null after a change by keyboard. */
   anchor(): { x: number; y: number } | null;
   change(to: ZoomChange): void;
+  /** Goes to the level of a view. Returns whether that view has had one before. */
+  use(view: ViewKind): boolean;
+  /** Sets the level without telling the user. */
+  start(level: number): void;
 }
 
-function loadLevel(): number {
-  const saved = Number(localStorage.getItem(ZOOM_KEY));
-  return saved >= MIN && saved <= MAX ? saved : 1;
+function loadLevel(view: ViewKind): number | null {
+  const saved = Number(localStorage.getItem(ZOOM_KEYS[view]));
+  return saved >= MIN && saved <= MAX ? saved : null;
 }
 
-export function createZoom(host: ZoomHost): Zoom {
-  let level = loadLevel();
+export function createZoom(host: ZoomHost, initialView: ViewKind): Zoom {
+  let view = initialView;
+  let level = loadLevel(view) ?? 1;
   let anchor: { x: number; y: number } | null = null;
 
   function set(next: number, at: { x: number; y: number } | null): void {
     anchor = at;
     level = Math.max(MIN, Math.min(MAX, next));
-    localStorage.setItem(ZOOM_KEY, String(level));
+    localStorage.setItem(ZOOM_KEYS[view], String(level));
     host.changed();
   }
 
@@ -68,5 +76,16 @@ export function createZoom(host: ZoomHost): Zoom {
     level: () => level,
     anchor: () => anchor,
     change: (to) => set(to === "reset" ? 1 : step(to), null),
+    use: (next) => {
+      view = next;
+      const saved = loadLevel(view);
+      level = saved ?? 1;
+      anchor = null;
+      return saved !== null;
+    },
+    start: (next) => {
+      level = Math.max(MIN, Math.min(MAX, next));
+      localStorage.setItem(ZOOM_KEYS[view], String(level));
+    },
   };
 }

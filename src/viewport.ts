@@ -13,6 +13,8 @@ export interface CursorView {
   show(frame: EditorFrame): void;
   /** Scrolls if the cursor has moved since the last call; with `hold`, only takes note. */
   follow(hold: boolean): void;
+  /** Goes to the cursor at once the next time, wherever it is. */
+  jump(): void;
 }
 
 export function createCursorView(stage: HTMLElement, page: ScorePage): CursorView {
@@ -20,6 +22,7 @@ export function createCursorView(stage: HTMLElement, page: ScorePage): CursorVie
   let place = "";
   let moved = false;
   let lastScroll = 0;
+  let jumps = false;
 
   function show(next: EditorFrame): void {
     const { staff_index, item_index, pos } = next.status;
@@ -33,6 +36,8 @@ export function createCursorView(stage: HTMLElement, page: ScorePage): CursorVie
   function follow(hold: boolean): void {
     if (!frame || !moved) return;
     moved = false;
+    const jumping = jumps;
+    jumps = false;
     if (hold) return;
 
     const cursor = frame.scene.cursor;
@@ -60,10 +65,15 @@ export function createCursorView(stage: HTMLElement, page: ScorePage): CursorVie
     ];
     if (Math.abs(target[0] - before[0]) < 1 && Math.abs(target[1] - before[1]) < 1) return;
     const now = performance.now();
-    const behavior = now - lastScroll > GLIDE_AFTER_MS ? "smooth" : "instant";
+    const behavior = now - lastScroll > GLIDE_AFTER_MS && !jumping ? "smooth" : "instant";
     lastScroll = now;
     stage.scrollTo({ left: target[0], top: target[1], behavior });
   }
 
-  return { show, follow };
+  function jump(): void {
+    jumps = true;
+    moved = true;
+  }
+
+  return { show, follow, jump };
 }

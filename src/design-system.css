@@ -698,6 +698,26 @@ body {
   transition: background var(--kc-dur-med) var(--kc-ease), border-color var(--kc-dur-med) var(--kc-ease);
 }
 
+/* In page view it is only the place for the sheets of paper, in the middle of the window. */
+.kc-paper.pages {
+  min-width: 0;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.kc-sheet {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--kc-border);
+  background: var(--kc-bg-paper);
+  box-shadow: var(--kc-shadow-paper);
+  transition: background var(--kc-dur-med) var(--kc-ease), border-color var(--kc-dur-med) var(--kc-ease);
+}
+
 /* Covers only the part of the page that shows; page.ts moves it along. */
 #score-canvas {
   position: absolute;
