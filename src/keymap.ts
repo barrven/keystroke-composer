@@ -17,6 +17,8 @@ export type KeyAction =
   | { kind: "export" }
   | { kind: "settings" }
   | { kind: "theme"; to: ThemeChoice }
+  /** One long line or pages; the other one when left out. */
+  | { kind: "view"; pages?: boolean }
   | { kind: "barWarnings" }
   | { kind: "barNumbers"; interval: number }
   | { kind: "zoom"; to: ZoomChange }
@@ -252,6 +254,9 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "n":
     case "N":
       return { kind: "editor", cmd: { action: "ToggleLineBreak" } };
+    case "v":
+    case "V":
+      return { kind: "view" };
     case "7":
       return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Sharp" } };
     case "8":

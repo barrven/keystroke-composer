@@ -10,6 +10,7 @@ use crate::editor::{Cursor, EditorState, MAX_CURSOR_POS, MIN_CURSOR_POS};
 use crate::hairpins::{is_played, skip_marks};
 use crate::layout::{head_center, NOTEHEAD_HALF_WIDTH};
 use crate::model::StaffItem;
+use crate::page_view::MusicLine;
 use crate::selected_notes::{notes_mut, transpose, Interval};
 use crate::selection::Selection;
 
@@ -83,11 +84,12 @@ impl EditorState {
     }
 
     /// Picks the note of a chord that was clicked on, if any.
-    pub(crate) fn pick_at(&mut self, xs: &[Vec<f32>], x: f32) {
+    pub(crate) fn pick_at(&mut self, line: &MusicLine, x: f32) {
         let Cursor { staff_index: staff, pos, .. } = self.cursor;
         let items = &self.score.staves[staff].items;
-        let Some(item) = caret::item_at(items, &xs[staff], x) else { return };
-        let on_head = (head_center(Some(&items[item]), xs[staff][item]) - x).abs() <= NOTEHEAD_HALF_WIDTH + 1.0;
+        let xs = &line.xs[staff];
+        let Some(item) = caret::item_at(items, xs, &line.ranges[staff], x) else { return };
+        let on_head = (head_center(Some(&items[item]), xs[item]) - x).abs() <= NOTEHEAD_HALF_WIDTH + 1.0;
         let notes = items[item].notes();
         if on_head && notes.len() > 1 && notes.iter().any(|n| n.pos == pos) {
             let anchor = Cursor { item_index: item, ..self.cursor };

@@ -614,9 +614,11 @@ mod tests {
             item_xs: &system_item_xs(&score.staves, 0.0),
             top_y: 0.0,
             rows: &StaffRows::new(&score.staves),
+            placements: &crate::voices::placements(&score.staves),
             left: 0.0,
             right: 1000.0,
             fillers_of: None,
+            on_paper: true,
             bar_number_interval: 0,
         };
         let lines: Vec<_> = draw_music(&score, &slice)

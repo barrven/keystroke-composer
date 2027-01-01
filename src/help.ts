@@ -99,6 +99,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
       ["Ctrl+P / Ctrl+Shift+P", "Print, export as PDF"],
       ["Ctrl+E", "Export", "pdf midi noteworthy"],
       ["Ctrl+I", "Score setup: staves, groups, transposition", "title composer staff part"],
+      ["V", "Page view, continuous view", "pages paper print layout switch"],
       ["Ctrl+,", "Settings", "options preferences theme font"],
       ["F1", "This list", "help keyboard shortcuts"],
     ],

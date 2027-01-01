@@ -208,6 +208,7 @@ pub(crate) fn ink_bottom(primitive: &DrawPrimitive, x1: f32, x2: f32) -> Option<
 }
 
 /// Where a text was drawn.
+#[derive(Debug, Clone)]
 pub(crate) struct DrawnText {
     pub staff: usize,
     pub index: usize,

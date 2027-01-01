@@ -280,8 +280,12 @@ export function renderScene(
   canvas.style.height = `${view.height}px`;
 
   ctx.save();
-  ctx.fillStyle = palette.paper;
-  ctx.fillRect(0, 0, targetW, targetH);
+  if (scene.pages.length > 0) {
+    ctx.clearRect(0, 0, targetW, targetH); // the sheets of paper are behind the canvas
+  } else {
+    ctx.fillStyle = palette.paper;
+    ctx.fillRect(0, 0, targetW, targetH);
+  }
   ctx.translate(-Math.round(view.left * dpr), -Math.round(view.top * dpr));
   ctx.scale(dpr * view.zoom, dpr * view.zoom);
 

@@ -20,13 +20,16 @@ export interface PageView {
 }
 
 export interface ScorePage {
+  /** Pixels per unit of the scene. */
   zoom(): number;
+  /** The zoom level the user has chosen, which the page is shown at now. */
+  level(): number;
   toScene(clientX: number, clientY: number): Point;
   toWindow(x: number, y: number): Point;
   /** Gives the page the size of the scene. */
   fit(scene: LayoutScene): void;
   /** Changes the size, keeping what is at `anchor` in the window there. */
-  zoomTo(zoom: number, scene: LayoutScene, anchor: Point): void;
+  zoomTo(level: number, scene: LayoutScene, anchor: Point): void;
   /** Moves the canvas to the part of the page that shows. It must be drawn right after. */
   place(): PageView;
   /** Whether the canvas still covers what shows, with some room to scroll. */
@@ -39,11 +42,14 @@ const OVERSCAN = 0.5;
 export function createScorePage(
   stage: HTMLElement,
   canvas: HTMLCanvasElement,
-  initialZoom: number,
+  initialLevel: number,
 ): ScorePage {
   const paper = canvas.parentElement!;
-  let zoom = initialZoom;
+  let level = initialLevel;
+  /** The level together with the scale of the scene. */
+  let zoom = level;
   let placed: PageView | null = null;
+  const sheets: HTMLElement[] = [];
   paper.style.setProperty("--kc-zoom", String(zoom));
 
   /** The corner of the page in the window, inside its border. */
@@ -63,9 +69,31 @@ export function createScorePage(
   }
 
   function fit(scene: LayoutScene): void {
+    zoom = level * scene.scale;
+    paper.style.setProperty("--kc-zoom", String(zoom));
+    paper.classList.toggle("pages", scene.pages.length > 0);
+    showSheets(scene);
     const border = 2 * paper.clientLeft;
     paper.style.width = `${Math.round(scene.width * zoom) + border}px`;
     paper.style.height = `${Math.round(scene.height * zoom) + border}px`;
+  }
+
+  /** In page view, the sheets of paper are behind the canvas, which is clear then. */
+  function showSheets({ pages }: LayoutScene): void {
+    while (sheets.length > pages.length) sheets.pop()!.remove();
+    while (sheets.length < pages.length) {
+      const sheet = document.createElement("div");
+      sheet.className = "kc-sheet";
+      paper.insertBefore(sheet, canvas);
+      sheets.push(sheet);
+    }
+    pages.forEach(({ x, y, width, height }, i) => {
+      const { style } = sheets[i];
+      style.left = `${Math.round(x * zoom)}px`;
+      style.top = `${Math.round(y * zoom)}px`;
+      style.width = `${Math.round(width * zoom)}px`;
+      style.height = `${Math.round(height * zoom)}px`;
+    });
   }
 
   /** What shows of the page, going on past each side by `overscan`, in CSS pixels. */
@@ -103,13 +131,13 @@ export function createScorePage(
 
   return {
     zoom: () => zoom,
+    level: () => level,
     toScene,
     toWindow,
     fit,
     zoomTo: (next, scene, anchor) => {
       const held = toScene(anchor.x, anchor.y);
-      zoom = next;
-      paper.style.setProperty("--kc-zoom", String(zoom));
+      level = next;
       fit(scene);
       const now = toWindow(held.x, held.y);
       stage.scrollBy({ left: now.x - anchor.x, top: now.y - anchor.y, behavior: "instant" });
