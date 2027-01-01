@@ -204,6 +204,8 @@ pub enum EditorCommand {
     SetRehearsalMark { bar: usize, text: String },
     /// Turns the stems of the selected notes, or of the one before the cursor, around, or lets them follow the pitch again.
     ToggleStem,
+    /// Makes the selected notes, or the one before the cursor, cue notes, or normal ones again.
+    ToggleCue,
     /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
     ToggleFlowMark { mark: FlowMark },
     SetBeamMode { mode: BeamMode },
@@ -254,6 +256,7 @@ impl EditorCommand {
                 | EditorCommand::SetDynamic { .. }
                 | EditorCommand::SetText { .. }
                 | EditorCommand::ToggleFermata
+                | EditorCommand::ToggleCue
                 | EditorCommand::ToggleFlowMark { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
@@ -892,6 +895,19 @@ impl EditorState {
                 self.notice = beaming::toggle_stems(&mut self.score, &targets);
                 self.edited_from(score, cursor);
             }
+            EditorCommand::ToggleCue => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let mut targets = self.chosen_items();
+                targets.retain(|&(staff, i)| !self.score.staves[staff].items[i].notes().is_empty());
+                let to_cue = targets.iter().any(|&(staff, i)| !self.score.staves[staff].items[i].is_cue());
+                for &(staff, i) in &targets {
+                    self.score.staves[staff].items[i].set_cue(to_cue);
+                }
+                if targets.is_empty() {
+                    self.notice = Some("Only notes can be cue notes".into());
+                }
+                self.edited_from(score, cursor);
+            }
             EditorCommand::ToggleFlowMark { mark } => {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 jumps::toggle(&mut self.score, &mut self.cursor, mark);
@@ -1123,6 +1139,7 @@ impl EditorState {
         let mut notes = item.notes().to_vec();
         note.beam = notes[0].beam;
         note.grace = notes[0].grace;
+        note.cue = notes[0].cue;
         if note.grace != self.entry.grace {
             note.duration = notes[0].duration;
         }
@@ -1517,6 +1534,30 @@ mod tests {
         });
         assert!(ed.dirty);
         assert_eq!(ed.file_path, None);
+    }
+
+    #[test]
+    fn cue_notes_go_on_and_off() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::ToggleCue);
+        assert!(ed.status().notice.is_some());
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::ToggleCue);
+        ed.apply(EditorCommand::MoveUp);
+        ed.apply(EditorCommand::AddChordNote);
+        ed.apply(EditorCommand::InsertNote);
+        let cues = |ed: &EditorState| -> Vec<bool> {
+            let items = ed.score.staves[0].items.iter().filter(|i| !i.notes().is_empty());
+            items.map(|i| i.notes().iter().all(|n| n.cue)).collect()
+        };
+        assert_eq!(cues(&ed), [true, false], "the next note is a normal one");
+        ed.apply(EditorCommand::SelectAll);
+        ed.apply(EditorCommand::ToggleCue);
+        assert_eq!(cues(&ed), [true, true]);
+        ed.apply(EditorCommand::ToggleCue);
+        assert_eq!(cues(&ed), [false, false]);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(cues(&ed), [true, true]);
     }
 
     #[test]

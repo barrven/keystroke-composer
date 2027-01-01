@@ -12,6 +12,8 @@ pub struct Note {
     pub is_hidden: bool,
     pub is_chord: bool,
     pub is_grace: bool,
+    /// Small, and not to be played.
+    pub is_cue: bool,
     pub is_measure_rest: bool,
     /// Start in the measure and length, in divisions.
     pub start: i64,

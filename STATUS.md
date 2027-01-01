@@ -51,6 +51,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - PDF import (`omr/`, `pdf_import.rs`, `src/pdf-import.ts`): notes, lyrics, words, tempo marks, wedges and rehearsal marks from printed or scanned sheet music, through Open, with progress and a notice to check the result
   - Rehearsal letters, numbers and names (`rehearsal.rs`): `A` for the next one, `Shift+A` or a double click to type it; drawn, printed on every part, imported and saved
   - Multi-measure rests (`multi_rests.rs`, `src/bar-rests.ts`): `R` enters several bars; bars that all staves rest are drawn and printed as one, imported from NoteWorthy and marked in MusicXML
+  - Cue notes (`NoteEvent::cue`): small, silent and keeping their time; `Ctrl+G`, the right-click and Insert menus; found in PDF files (`omr/src/cues.rs`), read from and saved to MusicXML, muted in NoteWorthy text
   - Bar numbers over every so many bars (`bar_numbers.rs`, **View > Bar Numbers**), on screen and in print
 - **Subtasks / Backlog:**
   - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed; some rehearsal letters without a frame are missed
@@ -158,6 +159,8 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-31 | **Multi-measure rests are only a way to draw single bars** (`multi_rests.rs`) | Bar numbers, playback, editing and files stay as they are, and each part gets its own. `find` says which bars go together (what breaks a rest is in `starts_afresh` and `ends_here`), and `collapse` makes a copy to draw where one rest has `Duration::bars`. |
 | 2026-12-31 | **A multi-measure rest opens while the cursor is in it** (`EditorState::open_rests`) | Its bars can be changed without a setting. The mouse never opens or closes one, or the page would move under it. |
 | 2026-12-31 | **The bar number interval is in `settings.json`, but chosen in the View menu** | It is about how scores look, and Rust needs it for the layout. Numbers are multiples of the interval, over the top staff only. Room for them is always kept, so switching them on doesn't move the music. |
+| 2027-01-01 | **Cue notes in PDF files are told apart by the size of their heads** (`omr/src/cues.rs`) | The transformer has no symbol for them, and reads about one in ten as a grace note. Each head's area is compared with that of the page's normal notes, and the most likely runs are marked. A rest for the whole bar speaks for cue notes; words such as "Piano" are not used. |
+| 2027-01-01 | **Imported cue notes stay in the score, small and silent** | Picked without the user's word, as the closest to print; leaving them out or importing them as normal notes would be a small change. |
 
 ## Learnings / Gotchas
 

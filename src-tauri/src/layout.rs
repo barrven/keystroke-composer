@@ -4,7 +4,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use crate::bar_numbers::draw_bar_numbers;
-use crate::beaming::{layout_beams, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
+use crate::beaming::{layout_beams, note_scale, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
 use crate::dynamics::draw_dynamics;
@@ -374,7 +374,7 @@ fn notehead(base: DurationBase) -> &'static str {
 
 /// Left edge of the notehead of an item at `x`.
 fn head_left(item: &StaffItem, x: f32) -> f32 {
-    let scale = if item.is_grace() { GRACE_SCALE } else { 1.0 };
+    let scale = note_scale(item.notes());
     head_center(Some(item), x) - NOTEHEAD_HALF_WIDTH * scale
 }
 
@@ -597,7 +597,7 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
     if let Some((staff, item, head)) = editor.picked_note() {
         let picked = &score.staves[staff].items[item];
         let note = &picked.notes()[head];
-        let scale = if note.grace { GRACE_SCALE } else { 1.0 };
+        let scale = note_scale(picked.notes());
         let dx = placements(&score.staves)[staff][item].head_dx;
         primitives.push(DrawPrimitive::Text {
             x: head_left(picked, staff_xs[staff][item]) + dx,
@@ -1453,7 +1453,7 @@ fn draw_note_stack(
     }
     let dur = notes[0].duration;
     let grace = notes[0].grace;
-    let scale = if grace { GRACE_SCALE } else { 1.0 };
+    let scale = note_scale(notes);
     let em = SMUF_EM * scale;
     let notehead_x = cx - NOTEHEAD_HALF_WIDTH * scale;
     let notehead_glyph = match dur.base {

@@ -71,3 +71,16 @@ fn says_what_is_wrong_with_a_file() {
     let hymn = include_bytes!("amazing-grace.pdf").to_vec();
     assert_eq!(read_pdf(hymn, &models, |_| false), Err(Error::Canceled));
 }
+
+#[test]
+fn tells_cue_notes_from_those_to_be_played() {
+    // Three bars, two of cue notes over a rest, and one that starts with cue notes.
+    let pdf = include_bytes!("cue-notes.pdf").to_vec();
+    let xml = read_pdf(pdf, &models(), |_| true).unwrap();
+    let in_measure = |measure: &str| {
+        let notes = measure.split("<note>").skip(1).filter(|n| n.contains("<pitch>"));
+        notes.map(|n| if n.contains("<cue/>") { 'c' } else if n.contains("<grace/>") { 'g' } else { 'n' }).collect::<String>()
+    };
+    let measures: Vec<String> = xml.split("<measure ").skip(1).map(in_measure).collect();
+    assert_eq!(measures, ["nnnn", "nn", "gnnn", "cccccc", "ccc", "ccnn", "nn", "nnnn", "n"]);
+}

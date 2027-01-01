@@ -8,6 +8,7 @@
 //! The networks and much of the code come from homr, see `LICENSE.md`. This crate is licensed under
 //! the AGPL, unlike the rest of the app, which only passes it a file and gets MusicXML back.
 
+mod cues;
 pub mod image;
 pub mod marks;
 pub mod models;
@@ -144,6 +145,7 @@ fn read_page(
     let unit = found.iter().map(|staff| staff.unit).sum::<f32>() / found.len().max(1) as f32;
     let heads = segments::find_heads(&classes, unit);
     let firsts: Vec<usize> = systems.iter().map(|system| system[0][0]).collect();
+    cues::mark_cues(&mut result, &systems, &found, &heads);
     let marks = marks::find_marks(drawn, &found, &firsts, &texts, &models.text)?;
     let texts = marks::without_marks(texts, &marks, unit);
     words::add_marks(&marks, &found, &firsts, &mut result);

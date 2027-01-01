@@ -167,6 +167,7 @@ export type EditorCommand =
   /** Bars are counted from 0. An empty text removes the mark. */
   | { action: "SetRehearsalMark"; bar: number; text: string }
   | { action: "ToggleStem" }
+  | { action: "ToggleCue" }
   | { action: "ToggleFlowMark"; mark: FlowMark }
   | { action: "SetBeamMode"; mode: BeamMode }
   | { action: "CycleBeamMode" }

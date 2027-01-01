@@ -149,6 +149,8 @@ struct SoundingNote {
     release: u64,
     key: u8,
     velocity: u8,
+    /// Takes its time, but is not heard.
+    cue: bool,
 }
 
 #[derive(Default)]
@@ -237,9 +239,9 @@ fn tie_across_voices(voices: &mut [StaffPerformance]) {
     let mut joined: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
     for (tick, voice, note) in open {
         let first = joined.get(&(voice, note)).copied().unwrap_or((voice, note));
-        let key = voices[voice].notes[note].key;
+        let SoundingNote { key, cue, .. } = voices[voice].notes[note];
         let next = voices.iter().enumerate().filter(|(v, _)| *v != voice).find_map(|(v, p)| {
-            let starts = |n: &SoundingNote| n.start == tick && n.key == key && n.end > tick;
+            let starts = |n: &SoundingNote| n.start == tick && n.key == key && n.cue == cue && n.end > tick;
             Some((v, p.notes.iter().position(starts)?))
         });
         if let Some(next) = next.filter(|n| !joined.contains_key(n)) {
@@ -375,7 +377,8 @@ fn perform_staff(
             let tied = open_ties
                 .get(&step)
                 .copied()
-                .filter(|(_, alter)| explicit.map_or(true, |e| e == *alter));
+                .filter(|(_, alter)| explicit.map_or(true, |e| e == *alter))
+                .filter(|(i, _)| out.notes[*i].cue == note.cue);
             let alter = tied.map(|(_, alter)| alter).unwrap_or_else(|| {
                 measure_accidentals
                     .get(&step)
@@ -400,6 +403,7 @@ fn perform_staff(
                         release: release_tick(note, start, end),
                         key: midi,
                         velocity: (level + boost).min(127),
+                        cue: note.cue,
                     });
                     own_notes.push(out.notes.len() - 1);
                     out.notes.len() - 1
@@ -557,7 +561,7 @@ pub fn build_timeline(written: &Score) -> Timeline {
     let channels = channel_setups(score);
     for (staff, performance) in staves.iter().enumerate() {
         let channel = channels[staff].channel;
-        for note in &performance.notes {
+        for note in performance.notes.iter().filter(|n| !n.cue) {
             for (tick, velocity) in [(note.start, note.velocity), (note.release, 0)] {
                 events.push(TimelineEvent {
                     seconds: tempo.seconds(tick),
@@ -665,6 +669,17 @@ mod tests {
             .filter(|e| e.velocity > 0)
             .map(|e| ((e.seconds * 1000.0).round() / 1000.0, e.key))
             .collect()
+    }
+
+    #[test]
+    fn cue_notes_are_silent_but_take_their_time() {
+        let cue = |n: NoteEvent| StaffItem::Note(NoteEvent { cue: true, ..n });
+        let score = treble(vec![cue(tied(note(0))), cue(note(0)), StaffItem::Note(tied(note(2))), StaffItem::Note(note(2))]);
+        let timeline = build_timeline(&score);
+        assert_eq!(note_ons(&timeline), [(1.0, 74)]);
+        assert_eq!(timeline.duration, 2.0);
+        let first = score.staves[0].items.iter().position(|i| i.is_cue()).unwrap();
+        assert!(audition(&score, 0, first).is_some(), "can be heard while editing");
     }
 
     #[test]
