@@ -55,6 +55,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Bar numbers over every so many bars (`bar_numbers.rs`, **View > Bar Numbers**), on screen and in print
   - Page view (`V` or the View menu, `page_view.rs`): editing on pages as they are printed, or on one long line as before
   - Adjusting the layout (`Shift+V`, `arrange.rs`, `src/arrange.ts`): moving marks, notes, barlines, lines of music, staves and headings on the pages with the mouse or the arrow keys
+  - MuseScore import (`foreign/`): `.mscz` and `.mscx` of versions 2 to 4 through Open, with a list of what was not kept
 - **Subtasks / Backlog:**
   - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed; some rehearsal letters without a frame are missed
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -90,6 +91,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-22 | **Short first bars are flagged too; the open last bar only when too long** | A pickup can't be told apart from a miscount. An unfinished last bar is still being entered. |
 | 2026-12-22 | **Binary `.nwc` is read into `.nwctxt`-style records first** | One converter serves both formats, and the same piece in both forms can be compared directly. |
 | 2026-12-22 | **Imports open unsaved and without a path** | Saving can't overwrite the NoteWorthy original, which holds things the score model drops. |
+| 2027-01-01 | **Other programs' files are converted when opened, not edited in place** | Writing another program's format back without damaging anything would mean supporting all of it. Each format is read into `foreign/piece.rs`, written as MusicXML, and read by `musicxml::import_converted`, so a new format needs only a reader. |
 | 2026-12-22 | **MusicXML is the default save format; `.ksc` still opens and saves** | Replaces the earlier `.ksc` default. Files open in other notation programs. |
 | 2026-12-22 | **App-only data goes in `<?keystroke-composer ...?>` instructions** | Keeps a save and reopen lossless (missing final barline, padding bars, manual beaming, slur flags on each chord note) while other programs ignore it. Only honored when the file's `<software>` is this app. |
 | 2026-12-22 | **Rust refuses to replace a file it could not fully read** | `save_score` returns `needs_confirmation` until called with `allow_loss`, so no UI path can skip the warning. |
@@ -190,6 +192,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 - **A color theme is in two places:** `[data-theme]` in `src/design-system.css` and `PALETTES` in `src/canvas.ts`. Keep the paper, ink and accent the same in both.
 - **New `DrawPrimitive`s print on their own** if `canvas.ts` draws them with calls in `DrawContext`; also give them an extent in `ink_extent`.
 - **Checking MusicXML output:** `KC_SAMPLE_DIR=/tmp/out cargo test write_samples -- --ignored` writes samples to validate against the W3C `musicxml.xsd`.
+- **MuseScore files come in three dialects:** version 2 has all voices directly in the measure; 3 and 4 have a `<voice>` each, and lines that give the distance to their other end; the newest 4 (format 4.80) writes ties at their *last* note and other lines in a `<SpannerMap>`. Checked with the 3,081 test scores of the [MuseScore repository](https://github.com/musescore/MuseScore) from version 2 on, and by comparing what is played in 163 pairs of a score and a MusicXML file of the same music; 143 matched (`src/importexport/musicxml/tests/data`). To repeat, list files in a text file and run the ignored `musescore_samples` test. MuseScore's code is GPL, so don't copy from it.
 - **Binary `.nwc` layout** was checked against 113 real files (1.55, 1.70, 1.75, 2.00, 2.01, 2.05), each read to its exact last byte; one piece available as text and as 2.01 binary imports identically. Not verified: 1.30, 1.50, 2.02, 2.1 and 2.5 (no samples, refused with a message unless they embed text), non-Western text encodings, and the marcato/staccatissimo/muted flags. To re-check against your own scores, run the ignored `samples` test in `nwc/tests.rs`.
 - **Lyrics and endings in binary `.nwc`** follow music21's description of the format; no real file with either was available to check.
 - **Staff spacing varies with lyrics:** take vertical positions from `StaffRows::new` on the whole score, not from `STAFF_GAP`.

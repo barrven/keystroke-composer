@@ -184,6 +184,7 @@ keystroke-composer/
         ├── gm.rs                # General MIDI instrument names
         ├── audio.rs             # Real-time playback engine (rustysynth + cpal)
         ├── nwc/                 # NoteWorthy import (.nwctxt, .nwc) and export (.nwctxt)
+        ├── foreign/             # MuseScore import (.mscz, .mscx), by way of MusicXML
         ├── midi.rs              # MIDI file export, from the playback timeline
         ├── settings.rs          # Settings for the whole app, and what a new score starts with
         ├── recovery.rs          # Copies of unsaved work, offered after a crash
@@ -448,6 +449,16 @@ When a file from another program has notation the app doesn't support, opening i
 ## Opening NoteWorthy Files
 
 `Ctrl+O` opens `.nwctxt` text files and `.nwc` files from NoteWorthy Composer 1.55, 1.70, 1.75, 2.00, 2.01, 2.05 and 2.75. The app lists anything it could not keep, such as pedal or breath marks. The import opens as a new unsaved score, so the NoteWorthy file is never overwritten.
+
+## Opening MuseScore Files
+
+`Ctrl+O` opens `.mscz` and `.mscx` files from MuseScore 2, 3 and 4. They are converted to MusicXML on the way in and open as a new unsaved score, so the MuseScore file is never changed. To go back to MuseScore, save as MusicXML and open that there.
+
+- **It keeps:** notes, rests, up to three voices, chords, ties, slurs, tuplets, grace and cue notes, beams and stems set by hand, clefs, key and time signatures, repeats, endings, D.C. and D.S., dynamics, hairpins, tempo marks, texts, rehearsal marks, lyrics, fermatas, line breaks, instruments, transposition, and braces and brackets.
+- **It changes:** signs for repeated bars are written out, notes under octave lines are written where they sound, tablature becomes ordinary notes, and a clef with a small 8 becomes a plain clef on a transposed staff.
+- **It lists the rest** after opening, such as chord symbols, ornaments or pedal marks.
+
+Files from MuseScore 1 have to be saved by a newer MuseScore first.
 
 ## Opening PDF Files
 

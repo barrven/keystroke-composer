@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::foreign::import_musescore;
 use crate::ksc;
 use crate::midi::export_midi;
 use crate::model::Score;
@@ -21,15 +22,23 @@ enum Format {
     Ksc,
     /// `.nwc` and `.nwctxt`: opened, and exported as a copy, but never the score's own file.
     NoteWorthy,
+    /// `.mscz` and `.mscx`: only opened.
+    MuseScore,
 }
 
 impl Format {
+    /// Whether a score can have a file of this format as its own.
+    fn can_save(self) -> bool {
+        matches!(self, Self::MusicXml | Self::CompressedMusicXml | Self::Ksc)
+    }
+
     fn of(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "musicxml" | "xml" => Some(Self::MusicXml),
             "mxl" => Some(Self::CompressedMusicXml),
             "ksc" => Some(Self::Ksc),
             "nwc" | "nwctxt" => Some(Self::NoteWorthy),
+            "mscz" | "mscx" => Some(Self::MuseScore),
             _ => None,
         }
     }
@@ -66,6 +75,10 @@ pub fn load_document(path: &str) -> Result<LoadedDocument, String> {
             let import = import_nwc(&bytes)?;
             (import.score, import.unsupported)
         }
+        Format::MuseScore => {
+            let import = import_musescore(&bytes)?;
+            (import.score, import.unsupported)
+        }
     };
     if score.staves.is_empty() {
         return Err("This score has no staves in it".to_string());
@@ -77,7 +90,7 @@ pub fn load_document(path: &str) -> Result<LoadedDocument, String> {
     }
     Ok(LoadedDocument {
         score,
-        save_path: (format != Format::NoteWorthy).then(|| path.to_string()),
+        save_path: format.can_save().then(|| path.to_string()),
         unsupported,
     })
 }
@@ -106,6 +119,11 @@ pub fn save_document(path: &str, score: &Score) -> Result<(), String> {
         Format::Ksc => ksc::serialize_ksc(score)?.into_bytes(),
         Format::NoteWorthy => {
             return Err("A score can't be saved as a NoteWorthy file; use Export for a copy".to_string())
+        }
+        Format::MuseScore => {
+            return Err("A score can't be saved as a MuseScore file. \
+                        MuseScore opens MusicXML files, so save it as one of those."
+                .to_string())
         }
     };
     write_replacing(file, &bytes).map_err(|e| format!("Could not save the file: {e}"))
@@ -218,6 +236,20 @@ mod tests {
         fs::write(&path, text).unwrap();
         let loaded = load_document(&path).unwrap();
         assert_eq!(loaded.save_path, None);
+        assert!(save_document(&path, &loaded.score).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn musescore_files_open_but_are_never_written() {
+        let dir = temp_dir("mscx");
+        let path = dir.join("Song.mscx").to_string_lossy().into_owned();
+        let text = "<museScore version=\"3.02\"><Score><Part><Staff/></Part>\
+                    <Staff><Measure><voice/></Measure></Staff></Score></museScore>";
+        fs::write(&path, text).unwrap();
+        let loaded = load_document(&path).unwrap();
+        assert_eq!((loaded.save_path, loaded.score.metadata.title.as_str()), (None, "Song"));
         assert!(save_document(&path, &loaded.score).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         fs::remove_dir_all(dir).unwrap();

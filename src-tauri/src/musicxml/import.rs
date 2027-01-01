@@ -45,12 +45,21 @@ const DURATION_BASES: [DurationBase; 7] = [
 
 /// Reads an uncompressed MusicXML document (UTF-8 or UTF-16).
 pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
-    let text = decode_text(bytes)?;
+    read_document(&decode_text(bytes)?, false)
+}
+
+/// Reads what `foreign` made from another program's file. Unlike files from elsewhere, it uses this
+/// app's instructions for beams, stems, hidden rests, line breaks and plain text.
+pub(crate) fn import_converted(text: &str) -> Result<MusicXmlImport, String> {
+    read_document(text, true)
+}
+
+fn read_document(text: &str, converted: bool) -> Result<MusicXmlImport, String> {
     let options = ParsingOptions {
         allow_dtd: true,
         ..ParsingOptions::default()
     };
-    let doc = Document::parse_with_options(&text, options)
+    let doc = Document::parse_with_options(text, options)
         .map_err(|e| format!("Not a readable MusicXML file: {e}"))?;
     let root = doc.root_element();
     match root.tag_name().name() {
@@ -82,7 +91,8 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
             root.descendants()
                 .find(|n| n.has_tag_name("score-part") && n.attribute("id") == Some(id))
         });
-        let reader = PartReader::new(own, index == 0, &mut lost, &mut base_bpm);
+        let mut reader = PartReader::new(own, index == 0, &mut lost, &mut base_bpm);
+        reader.converted = converted;
         score.staves.extend(reader.read(part, info, index));
         part_ends.push((part.attribute("id"), voices::groups(&score.staves).len()));
     }
@@ -367,6 +377,8 @@ const BAR_END: i64 = i64::MAX;
 
 struct PartReader<'a, 'l> {
     own: bool,
+    /// See `import_converted`.
+    converted: bool,
     first_part: bool,
     lost: &'l mut Lost,
     base_bpm: &'l mut Option<u16>,
@@ -391,6 +403,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
     ) -> Self {
         Self {
             own,
+            converted: false,
             first_part,
             lost,
             base_bpm,
@@ -581,7 +594,9 @@ impl<'a, 'l> PartReader<'a, 'l> {
                 (FERMATA_INSTRUCTION, StaffItem::Fermata),
                 (LINE_BREAK_INSTRUCTION, StaffItem::LineBreak),
             ];
-            for (_, mark) in marks.into_iter().filter(|(name, _)| self.own && is_instruction(node, name)) {
+            for (_, mark) in marks.into_iter().filter(|(name, _)| {
+                (self.own || self.converted) && is_instruction(node, name)
+            }) {
                 data.events.push(Event {
                     onset: position,
                     staff: 0,
@@ -645,9 +660,9 @@ impl<'a, 'l> PartReader<'a, 'l> {
         self.measures.push(data);
     }
 
-    /// Whether our own file put this instruction directly inside `node`.
+    /// Whether we put this instruction directly inside `node`.
     fn has_instruction(&self, node: Node, what: &str) -> bool {
-        self.own && node.children().any(|n| is_instruction(n, what))
+        (self.own || self.converted) && node.children().any(|n| is_instruction(n, what))
     }
 
     fn push_left_repeat(&self, data: &mut MeasureData<'a>) {
