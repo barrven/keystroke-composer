@@ -22,15 +22,20 @@ pub fn write(parts: &[Part], heading: &Heading) -> String {
         });
         xml.within("part-list", |xml| {
             for (i, part) in parts.iter().enumerate() {
-                xml.within(&format!("score-part id=\"P{}\"", i + 1), |xml| {
-                    // What is played isn't read, but a single staff above a piano is sung.
-                    let has_piano = parts.iter().any(|part| part.has_two_staves);
-                    let name = match (part.has_two_staves, has_piano) {
-                        (true, _) => "Piano".to_string(),
-                        (false, true) => "Voice".to_string(),
-                        (false, false) => format!("Staff {}", i + 1),
-                    };
-                    xml.leaf("part-name", name);
+                let id = i + 1;
+                xml.within(&format!("score-part id=\"P{id}\""), |xml| {
+                    xml.leaf("part-name", &part.name);
+                    if let Some(sound) = part.sound {
+                        xml.within(&format!("score-instrument id=\"P{id}-I1\""), |xml| {
+                            xml.leaf("instrument-name", &part.name)
+                        });
+                        xml.within(&format!("midi-instrument id=\"P{id}-I1\""), |xml| {
+                            if sound.is_drums {
+                                xml.leaf("midi-channel", 10);
+                            }
+                            xml.leaf("midi-program", sound.program + 1);
+                        });
+                    }
                 });
             }
         });
@@ -163,6 +168,10 @@ impl MeasureWriter<'_> {
                         }
                     }
                 }
+                let semitones = header.and_then(|part| part.sound).map_or(0, |sound| sound.semitones);
+                if semitones != 0 {
+                    write_transposition(xml, semitones);
+                }
             });
         }
         for sign in signs {
@@ -231,6 +240,19 @@ impl MeasureWriter<'_> {
             }
         });
     }
+}
+
+/// How far a part sounds from its notes.
+fn write_transposition(xml: &mut Xml, semitones: i32) {
+    const STEPS: [i32; 12] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+    let (octaves, chromatic) = (semitones / 12, semitones % 12);
+    xml.within("transpose", |xml| {
+        xml.leaf("diatonic", STEPS[chromatic.unsigned_abs() as usize] * chromatic.signum());
+        xml.leaf("chromatic", chromatic);
+        if octaves != 0 {
+            xml.leaf("octave-change", octaves);
+        }
+    });
 }
 
 /// What to write for each voice, in order.
