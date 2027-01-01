@@ -28,6 +28,8 @@ pub struct Section {
     /// What is above its first page, if it is a single part.
     pub label: Option<Label>,
     pub pages: Vec<Page>,
+    /// The number printed at the start of each system.
+    pub numbers: Vec<Option<usize>>,
 }
 
 impl Section {
@@ -168,7 +170,7 @@ fn slots_in(lines: usize, parts: usize, difference: impl Fn(usize, usize) -> usi
     result
 }
 
-fn count_measures(symbols: &[Symbol]) -> usize {
+pub fn count_measures(symbols: &[Symbol]) -> usize {
     let mut has_notes = false;
     let mut count = 0;
     for symbol in symbols {
@@ -185,14 +187,14 @@ fn count_measures(symbols: &[Symbol]) -> usize {
     count
 }
 
-fn ends_with_barline(symbols: &[Symbol]) -> bool {
+pub fn ends_with_barline(symbols: &[Symbol]) -> bool {
     let last = symbols.iter().rev().find(|s| {
         s.is_timed() || s.rhythm == "measureRest" || s.is_barline()
     });
     last.is_none_or(Symbol::is_barline)
 }
 
-fn measure_rests(is_grand_staff: bool) -> Vec<Symbol> {
+pub fn measure_rests(is_grand_staff: bool) -> Vec<Symbol> {
     let mut result = vec![Symbol::new("measureRest").at("upper")];
     if is_grand_staff {
         result.push(Symbol::new("chord"));
@@ -262,7 +264,7 @@ mod tests {
             symbols: rhythms.split(' ').map(|r| Symbol::new(r).at("upper")).collect(),
             label: None,
         };
-        let section = |rhythms: &str| Section { label: None, pages: vec![vec![vec![line(rhythms)]]] };
+        let section = |rhythms: &str| Section { label: None, pages: vec![vec![vec![line(rhythms)]]], numbers: vec![None] };
         let sections = [section("clef_G2 note_4 barline note_4 barline"), section("clef_G2 note_4 barline")];
         let bars = |part: &Part| count_measures(&part.symbols);
         assert_eq!(join_sections(&sections).iter().map(bars).collect::<Vec<_>>(), [2, 2]);
