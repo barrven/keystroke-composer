@@ -279,6 +279,18 @@ impl StaffItem {
         self.notes().first().is_some_and(|n| n.grace)
     }
 
+    pub fn is_cue(&self) -> bool {
+        self.notes().first().is_some_and(|n| n.cue)
+    }
+
+    pub(crate) fn set_cue(&mut self, cue: bool) {
+        match self {
+            StaffItem::Note(note) => note.cue = cue,
+            StaffItem::Chord(notes) => notes.iter_mut().for_each(|n| n.cue = cue),
+            _ => {}
+        }
+    }
+
     /// The number of bars, for a rest that stands for several.
     pub(crate) fn multi_rest(&self) -> Option<u16> {
         match self {
@@ -569,6 +581,10 @@ pub struct NoteEvent {
     /// A small note played just before the next one. See `StaffItem::is_grace`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub grace: bool,
+    /// A small note that shows what another instrument plays. It takes its time but is not played.
+    /// All notes of a chord share the flag.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cue: bool,
     /// Syllables sung on this note, one per verse and in their order. A chord keeps them on one
     /// of its notes; see `StaffItem::lyrics`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

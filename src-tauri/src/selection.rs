@@ -12,11 +12,10 @@ use crate::editor::{Cursor, EditorCommand, EditorState, MAX_CURSOR_POS, MIN_CURS
 use crate::dynamics::before_marks;
 use crate::caret;
 use crate::hairpins::{self, before_starts, is_hairpin_mark, is_played, item_before, skip_marks, takes_no_place};
-use crate::layout::{first_item_x, first_staff_top, item_span, STAFF_LINE_SPACING, STEP_Y};
-use crate::lyrics::StaffRows;
+use crate::layout::{item_span, STAFF_LINE_SPACING, STEP_Y};
 use crate::model::{active_clef_at, ClefType, Duration, DurationBase, Score, Staff, StaffItem, Voice};
+use crate::page_view::{MusicLine, PageMap};
 use crate::signatures::{last_key, last_time, markings_end, transposed_key};
-use crate::spacing::system_item_xs;
 use crate::tuplets::Tuplet;
 use crate::voices::{self, group, groups, shares_staff};
 
@@ -127,22 +126,27 @@ impl EditorState {
             EditorCommand::PointAt { x, y, extend } => {
                 let (x, y) = (x as f32, y as f32);
                 let before = self.cursor;
-                let xs = item_xs(&self.score);
-                (self.cursor, self.on_sign) = cursor_at(&self.score, &xs, x, y, before.staff_index);
+                let map = self.page_map();
+                let (line, x, y) = map.at(x, y);
+                (self.cursor, self.on_sign) = cursor_at(&self.score, &map, line, (x, y), before.staff_index);
                 if extend {
                     self.on_sign = false;
                     let anchor = selection.map_or(before, |s| s.anchor);
-                    let items = &self.score.staves[self.cursor.staff_index].items;
-                    let xs_here = &xs[self.cursor.staff_index];
+                    let staff = self.cursor.staff_index;
+                    let items = &self.score.staves[staff].items;
                     // The item pointed at is selected too.
-                    if let Some(at) = caret::item_at(items, xs_here, x) {
-                        let forward = xs_here[at] >= xs[anchor.staff_index][anchor.item_index];
+                    if let Some(at) = caret::item_at(items, &line.xs[staff], &line.ranges[staff], x) {
+                        let place = |staff: usize, index: usize| {
+                            let number = map.line_of(staff, index);
+                            (number, map.lines[number].xs[staff][index])
+                        };
+                        let forward = place(staff, at) >= place(anchor.staff_index, anchor.item_index);
                         self.cursor.item_index = if forward { skip_marks(items, at + 1) } else { at };
                     }
                     self.cursor.pos = before.pos;
                     self.select_from(anchor);
                 } else {
-                    self.pick_at(&xs, x);
+                    self.pick_at(line, x);
                 }
             }
             EditorCommand::HighlightAt { x, y } => {
@@ -188,10 +192,11 @@ impl EditorState {
 
     /// Moves the cursor to before the item at a point on the page.
     pub(crate) fn point_at_item(&mut self, x: f32, y: f32) {
-        let xs = item_xs(&self.score);
-        (self.cursor, self.on_sign) = cursor_at(&self.score, &xs, x, y, self.cursor.staff_index);
+        let map = self.page_map();
+        let (line, x, y) = map.at(x, y);
+        (self.cursor, self.on_sign) = cursor_at(&self.score, &map, line, (x, y), self.cursor.staff_index);
         let staff = self.cursor.staff_index;
-        if let Some(item) = caret::item_at(&self.score.staves[staff].items, &xs[staff], x) {
+        if let Some(item) = caret::item_at(&self.score.staves[staff].items, &line.xs[staff], &line.ranges[staff], x) {
             self.cursor.item_index = item;
         }
     }
@@ -199,11 +204,12 @@ impl EditorState {
     /// Selects the note or rest at a point on the page. What is selected stays when it includes
     /// that one, or when there is none.
     fn highlight_at(&mut self, x: f32, y: f32) {
-        let xs = item_xs(&self.score);
-        let (at, _) = cursor_at(&self.score, &xs, x, y, self.cursor.staff_index);
+        let map = self.page_map();
+        let (line, x, y) = map.at(x, y);
+        let (at, _) = cursor_at(&self.score, &map, line, (x, y), self.cursor.staff_index);
         let staff = at.staff_index;
         let items = &self.score.staves[staff].items;
-        let Some(item) = caret::item_at(items, &xs[staff], x).filter(|&i| is_played(&items[i])) else {
+        let Some(item) = caret::item_at(items, &line.xs[staff], &line.ranges[staff], x).filter(|&i| is_played(&items[i])) else {
             return;
         };
         let selected = self.selection.as_ref().and_then(|s| s.on_staff(staff));
@@ -217,7 +223,7 @@ impl EditorState {
     }
 
     pub(crate) fn select_from(&mut self, anchor: Cursor) {
-        let ranges = ranges_between(&self.score, anchor, self.cursor);
+        let ranges = ranges_between(&self.score, anchor, self.cursor, false);
         self.selection = Some(Selection { anchor, ranges, stepping: false });
     }
 
@@ -231,20 +237,23 @@ impl EditorState {
         self.selection = Some(Selection { anchor, ranges, stepping: false });
     }
 
-    /// Selects what a rectangle touches, from where the drag began to where it is now.
+    /// Selects what a rectangle touches, from where the drag began to where it is now. From one
+    /// line of music to another, selects everything in between, as in a text.
     fn select_area(&mut self, from: (f32, f32), to: (f32, f32)) {
-        let xs = item_xs(&self.score);
+        let map = self.page_map();
+        let (from, to) = (map.at(from.0, from.1), map.at(to.0, to.1));
         let current = self.cursor.staff_index;
-        let staff_at = |y| own_voice(&self.score.staves, staff_at(&self.score, y), current);
-        let (first, last) = (staff_at(from.1), staff_at(to.1));
+        let staff_at = |line, y| own_voice(&self.score.staves, staff_at(&map, line, y), current);
+        let (first, last) = (staff_at(from.0, from.2), staff_at(to.0, to.2));
+        if !std::ptr::eq(from.0, to.0) {
+            return self.select_lines(from, to, (first, last));
+        }
+        let line = from.0;
+        let (from, to) = ((from.1, from.2), (to.1, to.2));
         let (left, right) = (from.0.min(to.0), from.0.max(to.0));
         let touched = |staff: usize| {
             let items = &self.score.staves[staff].items;
-            let spans = || items.iter().zip(&xs[staff]).map(|(item, x)| item_span(Some(item), *x));
-            let first = |test: &dyn Fn((f32, f32)) -> bool| {
-                let mut found = spans().enumerate().filter(|(i, s)| !takes_no_place(&items[*i]) && test(*s));
-                found.next().map_or(items.len(), |(i, _)| i)
-            };
+            let first = |test: &dyn Fn((f32, f32)) -> bool| first_on_line(items, line, staff, test);
             let start = first(&|s| s.1 >= left).max(skip_marks(items, opening_end(items)));
             start..first(&|s| s.0 > right).max(start)
         };
@@ -257,6 +266,30 @@ impl EditorState {
         let anchor = Cursor { staff_index: first, item_index: anchor, pos: self.cursor.pos };
         self.cursor.staff_index = last;
         self.cursor.item_index = cursor;
+        self.selection = Some(Selection { anchor, ranges, stepping: false });
+    }
+
+    /// Selects from a point on one line of music to a point on another one, which are on these
+    /// staves.
+    fn select_lines(
+        &mut self,
+        (line, x, _): (&MusicLine, f32, f32),
+        (end_line, end_x, _): (&MusicLine, f32, f32),
+        (staff, end_staff): (usize, usize),
+    ) {
+        let forward = line.y < end_line.y;
+        let place = |line: &MusicLine, staff: usize, x: f32, is_start: bool| {
+            let items = &self.score.staves[staff].items;
+            let item_index = match is_start {
+                true => first_on_line(items, line, staff, &|s| s.1 >= x),
+                false => first_on_line(items, line, staff, &|s| s.0 > x),
+            };
+            Cursor { staff_index: staff, item_index, pos: self.cursor.pos }
+        };
+        let anchor = place(line, staff, x, forward);
+        let cursor = place(end_line, end_staff, end_x, !forward);
+        let ranges = ranges_between(&self.score, anchor, cursor, true);
+        self.cursor = cursor;
         self.selection = Some(Selection { anchor, ranges, stepping: false });
     }
 
@@ -365,6 +398,7 @@ fn keeps_selection(cmd: &EditorCommand) -> bool {
             | EditorCommand::ToggleTie
             | EditorCommand::ToggleSlur
             | EditorCommand::ToggleStem
+            | EditorCommand::ToggleCue
             | EditorCommand::ToggleStaccato
             | EditorCommand::ToggleAccent
             | EditorCommand::ToggleTenuto
@@ -502,10 +536,10 @@ fn own_voice(staves: &[Staff], index: usize, current: usize) -> usize {
 }
 
 /// On a single staff only the voice with the cursor; across staves, all of their voices.
-fn ranges_between(score: &Score, a: Cursor, b: Cursor) -> Vec<(usize, Range<usize>)> {
+fn ranges_between(score: &Score, a: Cursor, b: Cursor, all_voices: bool) -> Vec<(usize, Range<usize>)> {
     let mut first = a.staff_index.min(b.staff_index);
     let mut last = a.staff_index.max(b.staff_index);
-    if first != last {
+    if first != last || all_voices {
         first = group(&score.staves, first).start;
         last = group(&score.staves, last).end - 1;
     }
@@ -525,38 +559,59 @@ fn ranges_between(score: &Score, a: Cursor, b: Cursor) -> Vec<(usize, Range<usiz
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn item_xs(score: &Score) -> Vec<Vec<f32>> {
-    system_item_xs(&score.staves, first_item_x(score))
+    PageMap::strip(score).lines.remove(0).xs
 }
 
-/// The staff nearest to a height on the page.
-fn staff_at(score: &Score, y: f32) -> usize {
-    let tops = StaffRows::new(&score.staves).tops;
+/// The first item on a line whose left and right edge pass the test, or the end of the line.
+fn first_on_line(
+    items: &[StaffItem],
+    line: &MusicLine,
+    staff: usize,
+    test: &dyn Fn((f32, f32)) -> bool,
+) -> usize {
+    let on_line = line.ranges[staff].clone();
+    let span = |i: usize| item_span(Some(&items[i]), line.xs[staff][i]);
+    on_line.clone().find(|&i| !takes_no_place(&items[i]) && test(span(i))).unwrap_or(on_line.end)
+}
+
+/// The staff nearest to a height on a line of music.
+fn staff_at(map: &PageMap, line: &MusicLine, y: f32) -> usize {
     let distance = |top: &f32| {
-        let top = first_staff_top(score) + top;
+        let top = line.top_y + top;
         (top - y).max(y - top - 4.0 * STAFF_LINE_SPACING).max(0.0)
     };
-    let nearest = tops.iter().enumerate().min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)));
+    let nearest = map.rows.tops.iter().enumerate().min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)));
     nearest.map_or(0, |(i, _)| i)
 }
 
-/// Where a click at a point on the page puts the cursor, and whether it is on a sign there. Among
+/// Where a click at a point on a line of music puts the cursor, and whether it is on a sign there. Among
 /// the voices of a staff, that is the one with a note there, and otherwise the one of the entry at
 /// `current`.
-fn cursor_at(score: &Score, xs: &[Vec<f32>], x: f32, y: f32, current: usize) -> (Cursor, bool) {
+fn cursor_at(
+    score: &Score,
+    map: &PageMap,
+    line: &MusicLine,
+    (x, y): (f32, f32),
+    current: usize,
+) -> (Cursor, bool) {
     /// About the size of a notehead.
     const HIT: f32 = 12.0;
-    let first = staff_at(score, y);
+    let first = staff_at(map, line, y);
+    let xs = &line.xs;
     let distance = |staff: usize, i: usize| {
         let (left, right) = item_span(score.staves[staff].items.get(i), xs[staff][i]);
         ((left + right) * 0.5 - x).abs()
     };
     let nearest = |staff: usize| {
         let items = &score.staves[staff].items;
-        let places = (0..=items.len()).filter(|&i| !items.get(i).is_some_and(takes_no_place));
-        places.min_by(|&a, &b| distance(staff, a).total_cmp(&distance(staff, b))).unwrap_or(0)
+        let on_line = line.ranges[staff].clone();
+        let places = on_line.clone().filter(|&i| !takes_no_place(&items[i]));
+        let places = places.chain((!line.goes_on(staff, items)).then_some(items.len()));
+        places.min_by(|&a, &b| distance(staff, a).total_cmp(&distance(staff, b))).unwrap_or(on_line.start)
     };
-    let top = first_staff_top(score) + StaffRows::new(&score.staves).tops[first];
+    let top = line.top_y + map.rows.tops[first];
     let pos = ((top + 2.0 * STAFF_LINE_SPACING - y) / STEP_Y).round() as i32;
     let own = own_voice(&score.staves, first, current);
     let hit = |staff: &usize| {
@@ -567,7 +622,7 @@ fn cursor_at(score: &Score, xs: &[Vec<f32>], x: f32, y: f32, current: usize) -> 
     };
     let staff_index =
         std::iter::once(own).chain(group(&score.staves, first)).find(hit).unwrap_or(own);
-    let (item_index, on_sign) = caret::at_x(&score.staves[staff_index].items, &xs[staff_index], x);
+    let (item_index, on_sign) = caret::at_x(&score.staves[staff_index].items, &xs[staff_index], &line.ranges[staff_index], x);
     let pos = pos.clamp(MIN_CURSOR_POS, MAX_CURSOR_POS);
     (Cursor { staff_index, item_index, pos }, on_sign)
 }
@@ -775,6 +830,8 @@ pub(crate) fn rests(ticks: u32) -> Vec<StaffItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::first_staff_top;
+    use crate::lyrics::StaffRows;
     use crate::model::{BarlineType, DynamicMarking, NoteEvent};
     use DurationBase::{Half, Quarter, Whole};
 

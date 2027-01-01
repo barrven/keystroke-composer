@@ -171,6 +171,7 @@ keystroke-composer/
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
+        ├── page_view.rs         # Editing on pages: where each item is, drawing them, what a click means
         ├── parts.rs             # Single parts of a score, for printing
         ├── pdf.rs               # Writes the print view to a PDF file (Windows)
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
@@ -206,6 +207,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Shift` + any of these | Select while moving; `Shift+Up/Down` also takes in the next staff |
 | `Ctrl` + mouse wheel | Zoom in or out at the mouse pointer (also a pinch on a touchpad) |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / zoom out / normal size, keeping the cursor in place |
+| `V` | Switch between page view and continuous view |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave), or only the picked note of a chord |
@@ -224,6 +226,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `T` | Triplet, for the next notes, or on the selected ones |
 | `Ctrl+4`–`Ctrl+9` | Tuplet of that many notes, for the next notes, or on the selected ones |
 | `G` | Grace notes on / off, with a duration of their own |
+| `Ctrl+G` | Make the note before the cursor, or the selected notes, cue notes: small, and silent in playback. Again for normal ones |
 | `L` | Type lyrics, from the note after the cursor on |
 | `X` / `Shift+X` | Text above / below the staff, at the note after the cursor |
 | `E` | 1st, 2nd, ... ending, from the start of the bar |
@@ -259,6 +262,12 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |
 | `Ctrl+E` | Export as PDF, NoteWorthy text or MIDI |
+
+## Page View
+
+**View > Page View**, or `V`, shows the score on pages while you edit, with the title, line breaks and page breaks it has in print. **View > Continuous View**, or `V` again, goes back to one long line. Everything works the same in both, and the app opens in the view you used last.
+
+The pages have the paper and staff size last chosen in the print panel (`Ctrl+P`). Each view keeps its own zoom. In page view, 100% is the size on paper.
 
 ## Color Themes
 
@@ -431,10 +440,11 @@ When a file from another program has notation the app doesn't support, opening i
 
 `Ctrl+O` also opens sheet music in PDF files, printed or scanned. The app reads it on your computer, without the internet, in about 15 to 25 seconds a page, and opens it as a new unsaved score. `Esc` stops it.
 
-- **It reads:** notes, rests, chords, ties, slurs, clefs, key and time signatures, tuplets, repeats, dynamics, crescendo and diminuendo wedges, lyrics of all verses, tempo marks and other words, rehearsal letters and numbers in a box or circle, the title, composer and lyricist.
+- **It reads:** notes, rests, chords, ties, slurs, clefs, key and time signatures, tuplets, repeats, dynamics, crescendo and diminuendo wedges, lyrics of all verses, tempo marks and other words, rehearsal letters and numbers in a box or circle, cue notes, the title, composer and lyricist.
 - **It sets up the instruments:** names beside the staves, such as "Trumpet in B♭", "Hr." or "Clarinette en La", give each staff its name, sound and transposition. On a part for one player, the name above the music does. Names can be in English, German, French or Italian. If a score shows all parts in the same key as they sound, they are not transposed; in C major this can't be told, so check it in **Score Setup**.
 - **Parts of several players in one file** go on staves of their own, if each starts with the title again. The same holds for a part and the full score. Where bar numbers are printed at the starts of the lines, they keep the parts together: a line with too few or too many bars is corrected, mostly in its rests. Without bar numbers, a bar that was read wrong shifts the rest of its part against the others.
 - **It doesn't read:** chord names, pedal marks, fingerings, and words that aren't in Latin letters. Rehearsal letters without a frame are only read if they are large and a page has at least two that follow each other, and numbers without one are not, as they mostly count bars. Tempo marks are taken as quarter notes, or dotted ones.
+- **Cue notes**, the small ones that show what another instrument plays, are told apart by the size of their heads and come in small and silent. `Ctrl+G` changes any that were taken for the other kind.
 - **Check the result.** On clean scans about 98 of 100 notes come out right. Handwritten, torn or skewed pages do much worse.
 
 To read files without the app: `cd src-tauri && cargo run --release -p omr --example read <folder> <file.pdf>`.

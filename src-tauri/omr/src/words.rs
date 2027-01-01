@@ -4,6 +4,7 @@
 use crate::image::Image;
 use crate::marks::Mark;
 use crate::parts::Line;
+use crate::segments::Head;
 use crate::staves::Staff;
 use crate::symbol::{Syllable, Symbol, WedgeEnd, Words};
 use crate::text::{TextLine, INK};
@@ -137,7 +138,7 @@ pub fn add_marks(marks: &[Mark], staves: &[Staff], firsts: &[usize], page: &mut 
 /// Adds the text to the symbols of a page. `systems` has the numbers of the staves in each line.
 pub fn add_words(
     drawn: &Image,
-    heads: &[(f32, f32)],
+    heads: &[Head],
     texts: &[TextLine],
     staves: &[Staff],
     systems: &[Vec<Vec<usize>>],
@@ -277,17 +278,20 @@ struct Sung {
     is_held: bool,
 }
 
-/// Where a staff has noteheads, from left to right. Those of a chord count once.
-fn heads_of(staff: &Staff, all: &[Staff], heads: &[(f32, f32)]) -> Vec<f32> {
-    let distance = |staff: &Staff, (x, y): (f32, f32)| {
-        let lines = staff.lines_at(x);
-        (lines[0] - y).max(y - lines[4]).max(0.0) / staff.unit
+/// Whether a notehead is on or near a staff, and not nearer to another one of `all`.
+pub fn is_head_of(head: &Head, staff: &Staff, all: &[Staff]) -> bool {
+    let distance = |staff: &Staff| {
+        let lines = staff.lines_at(head.x);
+        (lines[0] - head.y).max(head.y - lines[4]).max(0.0) / staff.unit
     };
-    let own = heads.iter().copied().filter(|&head| {
-        let here = distance(staff, head);
-        head.0 > staff.left && head.0 < staff.right() && here < 6.0 && all.iter().all(|s| distance(s, head) >= here)
-    });
-    let mut across: Vec<f32> = own.map(|(x, _)| x).collect();
+    let here = distance(staff);
+    head.x > staff.left && head.x < staff.right() && here < 6.0 && all.iter().all(|s| distance(s) >= here)
+}
+
+/// Where a staff has noteheads, from left to right. Those of a chord count once.
+fn heads_of(staff: &Staff, all: &[Staff], heads: &[Head]) -> Vec<f32> {
+    let own = heads.iter().filter(|head| is_head_of(head, staff, all));
+    let mut across: Vec<f32> = own.map(|head| head.x).collect();
     across.sort_by(f32::total_cmp);
     across.dedup_by(|next, kept| *next - *kept < 0.8 * staff.unit);
     across
@@ -332,7 +336,7 @@ fn notes_of(symbols: &[Symbol], is_lower: bool, heads: &[f32], unit: f32) -> Vec
 
 /// Where the symbols are across the page. The decoder sometimes looks elsewhere while it reads a
 /// symbol. Those that are out of order get a place between the ones around them.
-fn in_order(symbols: &[Symbol]) -> Vec<Option<f32>> {
+pub fn in_order(symbols: &[Symbol]) -> Vec<Option<f32>> {
     // The first symbol of every time, with where it is.
     let mut times: Vec<(usize, f32)> = Vec::new();
     let mut joins = false;
@@ -443,7 +447,7 @@ fn match_notes(pieces: &[Piece], notes: &[Sung], unit: f32) -> Vec<Option<usize>
 
 /// Pairs things from two lists that are in the same order, with the lowest cost in total. Leaving
 /// one out has a cost too.
-fn match_in_order(
+pub fn match_in_order(
     rows: usize,
     columns: usize,
     without_column: f32,
@@ -889,7 +893,7 @@ mod tests {
     fn page_with(texts: &[TextLine], notes: &[f32]) -> (Heading, Vec<Symbol>) {
         let symbols = notes.iter().map(|&x| note(x)).collect();
         let mut page = vec![vec![Line { is_grand_staff: false, symbols, label: None }]];
-        let heads: Vec<(f32, f32)> = notes.iter().map(|&x| (x, 320.0)).collect();
+        let heads: Vec<Head> = notes.iter().map(|&x| Head { x, y: 320.0, area: 100.0, width: 12.0, height: 10.0 }).collect();
         let empty = Image::new(1300, 600, 255);
         let heading = add_words(&empty, &heads, texts, &[staff(300.0)], &[vec![vec![0]]], &mut page, true);
         (heading, page.remove(0).remove(0).symbols)

@@ -29,6 +29,16 @@ const MAX_RISE: f32 = STAFF_LINE_SPACING;
 const MAX_SLOPE: f32 = 0.25;
 /// Size of a grace note relative to a normal one.
 pub const GRACE_SCALE: f32 = 0.6;
+const CUE_SCALE: f32 = 0.7;
+
+/// Size of a note or chord relative to a normal one.
+pub(crate) fn note_scale(notes: &[NoteEvent]) -> f32 {
+    match notes.first() {
+        Some(note) if note.grace => GRACE_SCALE,
+        Some(note) if note.cue => CUE_SCALE,
+        _ => 1.0,
+    }
+}
 /// How far a rest reaches from the staff's center line.
 const REST_HALF_HEIGHT: f32 = STAFF_LINE_SPACING * 1.75;
 
@@ -266,7 +276,11 @@ fn beam_groups(staff: &Staff) -> Vec<Vec<Member>> {
                     } else {
                         AutoGroup::EighthStretch(at.eighth_stretch)
                     };
-                    let connect = match mode {
+                    // Cue notes don't share a beam with notes to be played.
+                    let is_same = |g: &Vec<Member>| {
+                        g.last().is_some_and(|m| staff.items[m.item_index].is_cue() == item.is_cue())
+                    };
+                    let connect = groups.last().is_some_and(is_same) && match mode {
                         BeamMode::Join => joinable,
                         BeamMode::Auto => auto_group == Some(group),
                         BeamMode::Break | BeamMode::Flag => false,
@@ -500,7 +514,7 @@ fn layout_group(
     let highest = ranges.iter().map(|r| r.1).max().unwrap_or(0);
     // Grace notes always point up, so they read apart from the notes they lead into.
     let grace = item(first).is_grace();
-    let scale = if grace { GRACE_SCALE } else { 1.0 };
+    let scale = note_scale(item(first).notes());
     let up = grace || group
             .iter()
             .find_map(|m| placements[m.item_index].stem_up)

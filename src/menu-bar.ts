@@ -58,6 +58,8 @@ const ACTIONS: Record<string, KeyAction> = {
   dark: { kind: "theme", to: "dark" },
   nordic: { kind: "theme", to: "nordic" },
   synthwave: { kind: "theme", to: "synthwave" },
+  strip: { kind: "view", pages: false },
+  pages: { kind: "view", pages: true },
   barWarnings: { kind: "barWarnings" },
   ...Object.fromEntries(
     [0, 1, 2, 4, 5, 8, 10].map((interval) => [`barNumbers${interval}`, { kind: "barNumbers", interval }]),
@@ -97,6 +99,7 @@ const ACTIONS: Record<string, KeyAction> = {
   slur: editor({ action: "ToggleSlur" }),
   fermata: editor({ action: "ToggleFermata" }),
   stem: editor({ action: "ToggleStem" }),
+  cue: editor({ action: "ToggleCue" }),
   lineBreak: editor({ action: "ToggleLineBreak" }),
   Ppp: dynamic("Ppp"),
   Pp: dynamic("Pp"),

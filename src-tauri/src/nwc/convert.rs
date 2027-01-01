@@ -615,6 +615,7 @@ impl StaffBuilder {
                 special_heads |= head.special;
                 notes.push(NoteEvent {
                     grace,
+                    cue: false,
                     beam: BeamMode::Auto,
                     stem: StemMode::Auto,
                     lyrics: Vec::new(),

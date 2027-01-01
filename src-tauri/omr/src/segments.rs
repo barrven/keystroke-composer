@@ -68,20 +68,73 @@ fn segment_tile(
     Ok((0..TILE * TILE).map(best).collect())
 }
 
-/// The middles of all noteheads.
-pub fn find_heads(classes: &Image, unit: f32) -> Vec<(f32, f32)> {
+/// A notehead, or several of a chord that touch.
+#[derive(Clone, Copy, Debug)]
+pub struct Head {
+    /// Its middle.
+    pub x: f32,
+    pub y: f32,
+    /// In pixels.
+    pub area: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A connected area, with its left, right, top and bottom edge.
+struct Piece {
+    head: Head,
+    edges: [f32; 4],
+}
+
+impl Piece {
+    fn new(area: &[usize], width: usize) -> Piece {
+        let count = area.len() as f32;
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut edges = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
+        for i in area {
+            let at = ((i % width) as f32, (i / width) as f32);
+            (x, y) = (x + at.0, y + at.1);
+            edges = [edges[0].min(at.0), edges[1].max(at.0), edges[2].min(at.1), edges[3].max(at.1)];
+        }
+        Piece::with_edges(x / count, y / count, count, edges)
+    }
+
+    fn with_edges(x: f32, y: f32, area: f32, edges: [f32; 4]) -> Piece {
+        let [left, right, top, bottom] = edges;
+        let head = Head { x, y, area, width: right - left + 1.0, height: bottom - top + 1.0 };
+        Piece { head, edges }
+    }
+
+    /// Both as one, if they are close and together not larger than a single head.
+    fn joined(&self, other: &Piece, unit: f32) -> Option<Piece> {
+        let ([a, b, c, d], [e, f, g, h]) = (self.edges, other.edges);
+        let gap = (e.max(a) - b.min(f)).max(g.max(c) - d.min(h));
+        let edges = [a.min(e), b.max(f), c.min(g), d.max(h)];
+        let fits = edges[1] - edges[0] < 1.8 * unit && edges[3] - edges[2] < 1.2 * unit;
+        let area = self.head.area + other.head.area;
+        let mean = |a: f32, b: f32| (a * self.head.area + b * other.head.area) / area;
+        let (x, y) = (mean(self.head.x, other.head.x), mean(self.head.y, other.head.y));
+        (fits && gap < 0.5 * unit).then(|| Piece::with_edges(x, y, area, edges))
+    }
+}
+
+/// All noteheads. Staff lines can cut hollow ones into pieces, which are put together.
+pub fn find_heads(classes: &Image, unit: f32) -> Vec<Head> {
     let is_head: Vec<bool> = classes.pixels.iter().map(|&class| class == NOTEHEAD).collect();
     let areas = connected(is_head, classes.width).into_iter();
-    let sizes = 0.3 * unit * unit..12.0 * unit * unit;
-    let large = areas.filter(|area| sizes.contains(&(area.len() as f32)));
-    large
-        .map(|area| {
-            let count = area.len() as f32;
-            let x: f32 = area.iter().map(|i| (i % classes.width) as f32).sum();
-            let y: f32 = area.iter().map(|i| (i / classes.width) as f32).sum();
-            (x / count, y / count)
-        })
-        .collect()
+    let mut whole: Vec<Piece> = Vec::new();
+    for area in areas.filter(|area| area.len() as f32 > 0.03 * unit * unit) {
+        let mut piece = Piece::new(&area, classes.width);
+        while let Some((i, joined)) =
+            whole.iter().enumerate().find_map(|(i, other)| Some((i, piece.joined(other, unit)?)))
+        {
+            whole.swap_remove(i);
+            piece = joined;
+        }
+        whole.push(piece);
+    }
+    let sizes = 0.15 * unit * unit..12.0 * unit * unit;
+    whole.into_iter().map(|piece| piece.head).filter(|head| sizes.contains(&head.area)).collect()
 }
 
 /// Whether there is something to see in a tile. Margins are empty.

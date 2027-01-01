@@ -10,6 +10,7 @@
 //! the AGPL, unlike the rest of the app, which only passes it a file and gets MusicXML back.
 
 pub mod bars;
+mod cues;
 pub mod image;
 pub mod instruments;
 pub mod marks;
@@ -169,6 +170,7 @@ fn read_page(
     let heads = segments::find_heads(&classes, unit);
     let firsts: Vec<usize> = systems.iter().map(|system| system[0][0]).collect();
     let numbers = bars::find_numbers(&texts, &found, &firsts);
+    cues::mark_cues(&mut result, &systems, &found, &heads);
     let marks = marks::find_marks(drawn, &found, &firsts, &texts, &models.text)?;
     let texts = marks::without_marks(texts, &marks, unit);
     words::add_marks(&marks, &found, &firsts, &mut result);

@@ -25,6 +25,7 @@ pub mod model;
 mod multi_rests;
 pub mod musicxml;
 pub mod nwc;
+pub mod page_view;
 pub mod pagination;
 pub mod parts;
 pub mod pdf;
@@ -63,6 +64,7 @@ use editor::{EditorCommand, EditorState, StatusSnapshot};
 use gm::InstrumentFamily;
 use mixer::{channel_setups, Mixer, MixerStaff};
 use layout::{build_layout, LayoutScene, PlayheadTrack};
+use page_view::PageSetup;
 use pagination::{print_pages, printed_title, PaperSize, PrintLayout, PrintOptions};
 use parts::{list_parts, Part};
 use recovery::{FoundCopy, Recovery, UnsavedWork};
@@ -168,18 +170,25 @@ fn get_frame(state: State<'_, AppState>) -> Result<EditorFrame, String> {
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    Ok(frame_from(&editor))
+    Ok(moved_frame(&state, &editor))
 }
 
-/// Lays the score out for a window with this much room for the page.
+/// A frame for when notes may have moved on the page while playing.
+fn moved_frame(state: &AppState, editor: &EditorState) -> EditorFrame {
+    let playhead = state.audio.position().map(|_| editor.playhead());
+    EditorFrame { playhead, ..frame_from(editor) }
+}
+
+/// Lays the score out for a window with this much room, on one line or on pages.
 #[tauri::command]
-fn set_view_width(state: State<'_, AppState>, width: f32) -> Result<EditorFrame, String> {
+fn set_view(state: State<'_, AppState>, width: f32, pages: Option<PageSetup>) -> Result<EditorFrame, String> {
     let mut editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
     editor.view_width = width;
-    Ok(frame_from(&editor))
+    editor.page_view = pages;
+    Ok(moved_frame(&state, &editor))
 }
 
 #[tauri::command]
@@ -197,6 +206,9 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     }
     let staves = editor.staff_ids().to_vec();
     let open_rests = editor.open_rests.clone();
+    // On pages, anything that changes can move the lines.
+    let playing = state.audio.position().is_some();
+    let before = (playing && editor.page_view.is_some()).then(|| editor.score.clone());
     editor.apply(cmd.clone());
     if staves != editor.staff_ids() {
         state.staves_rearranged(&editor, &staves)?;
@@ -231,10 +243,8 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     {
         state.audio.audition(notes);
     }
-    let mut frame = frame_from(&editor);
-    if open_rests != editor.open_rests && state.audio.position().is_some() {
-        frame.playhead = Some(editor.playhead());
-    }
+    let moved = open_rests != editor.open_rests || before.is_some_and(|score| score != editor.score);
+    let frame = if moved { moved_frame(&state, &editor) } else { frame_from(&editor) };
     drop(editor);
     if replaces_score {
         state.work_settled();
@@ -626,7 +636,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_frame,
-            set_view_width,
+            set_view,
             apply_command,
             save_score,
             open_score,

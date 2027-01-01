@@ -430,12 +430,12 @@ impl Writer {
             let stem = context.stem.or(context.drawn_stem).unwrap_or("Stem=Up");
             let (first, second) = if stem == "Stem=Up" { (upper, lower) } else { (lower, upper) };
             let ((dur, pos), (dur2, pos2)) = (text(first), text(second));
-            let options = options(&Context { stem: Some(stem), ..context.clone() });
+            let options = options(&Context { stem: Some(stem), ..context.clone() }, notes);
             self.line(&format!("|Chord|Dur:{dur}|Pos:{pos}{options}|Dur2:{dur2}|Pos2:{pos2}"));
         } else if let Some(group) = groups.pop() {
             let kind = if notes.len() == 1 { "Note" } else { "Chord" };
             let (dur, pos) = text(&group);
-            self.line(&format!("|{kind}|Dur:{dur}|Pos:{pos}{}", options(context)));
+            self.line(&format!("|{kind}|Dur:{dur}|Pos:{pos}{}", options(context, notes)));
         }
     }
 }
@@ -507,8 +507,10 @@ fn duration_text(duration: Duration, context: &Context) -> String {
     format!("{base}{dots}{triplet}")
 }
 
-fn options(context: &Context) -> String {
-    let options = [context.stem, context.beam, context.hairpin, context.lyric];
+/// NoteWorthy has no cue notes, but it can keep notes silent.
+fn options(context: &Context, notes: &[NoteEvent]) -> String {
+    let muted = notes.iter().any(|n| n.cue).then_some("Muted");
+    let options = [context.stem, context.beam, context.hairpin, context.lyric, muted];
     let options: Vec<&str> = options.into_iter().flatten().collect();
     match options.is_empty() {
         true => String::new(),
@@ -805,6 +807,16 @@ mod tests {
     }
 
     #[test]
+    fn cue_notes_are_muted() {
+        let mut score = Score::new_starter();
+        let cue = NoteEvent { cue: true, ..NoteEvent::default() };
+        score.staves[0].items.extend([StaffItem::Note(cue), StaffItem::Note(NoteEvent::default())]);
+        let text = export_nwctxt(&score).text;
+        let notes: Vec<&str> = text.lines().filter(|l| l.starts_with("|Note")).collect();
+        assert!(notes[0].contains("Muted") && !notes[1].contains("Muted"), "{notes:?}");
+    }
+
+    #[test]
     fn random_scores_come_back_the_same() {
         let (mut compared, mut with_wedges) = (0, 0);
         for seed in 0..3200 {
@@ -820,6 +832,7 @@ mod tests {
                     let only_triplets = |d: &mut Duration| {
                         d.tuplet = d.tuplet.filter(|t| t.is_like_triplet()).map(|_| tuplets::Tuplet::TRIPLET);
                     };
+                    item.set_cue(false); // it only has muted notes, see below
                     match item {
                         StaffItem::Rest(d) | StaffItem::Space(d) => only_triplets(d),
                         item => crate::selected_notes::notes_mut(item).iter_mut().for_each(|n| only_triplets(&mut n.duration)),

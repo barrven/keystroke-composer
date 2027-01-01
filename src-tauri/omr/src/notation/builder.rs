@@ -347,6 +347,7 @@ impl Builder {
             staff,
             voice: super::voices::voice_number(staff, layer),
             is_grace,
+            is_cue: symbol.is_cue,
             start,
             duration: if is_grace { 0 } else { self.divisions(value.length, 1) },
             kern: Some(value.kern.max(1)),

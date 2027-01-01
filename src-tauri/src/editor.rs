@@ -17,6 +17,7 @@ use crate::model::{
     active_clef_at, pitch_name, Accidental, Articulations, BarlineType, BeamMode, ClefType,
     Duration, DurationBase, DynamicMarking, NoteEvent, Score, StaffItem, Voice,
 };
+use crate::page_view::{PageCache, PageSetup};
 use crate::recovery::UnsavedWork;
 use crate::rehearsal;
 use crate::selected_notes::Interval;
@@ -204,6 +205,8 @@ pub enum EditorCommand {
     SetRehearsalMark { bar: usize, text: String },
     /// Turns the stems of the selected notes, or of the one before the cursor, around, or lets them follow the pitch again.
     ToggleStem,
+    /// Makes the selected notes, or the one before the cursor, cue notes, or normal ones again.
+    ToggleCue,
     /// Puts a segno, D.C. or the like in the cursor's bar, or takes it away.
     ToggleFlowMark { mark: FlowMark },
     SetBeamMode { mode: BeamMode },
@@ -254,6 +257,7 @@ impl EditorCommand {
                 | EditorCommand::SetDynamic { .. }
                 | EditorCommand::SetText { .. }
                 | EditorCommand::ToggleFermata
+                | EditorCommand::ToggleCue
                 | EditorCommand::ToggleFlowMark { .. }
                 | EditorCommand::Undo
                 | EditorCommand::Redo
@@ -281,6 +285,9 @@ pub struct EditorState {
     pub(crate) clipboard: Option<Clip>,
     /// Room for the page in the window. Kept when another score is opened.
     pub view_width: f32,
+    /// Shows the score on pages as it is printed, instead of on one line.
+    pub page_view: Option<PageSetup>,
+    pub(crate) page_cache: PageCache,
     /// As in the settings.
     pub bar_number_interval: u16,
     /// How fast the score is played, as a part of its written tempo. Not saved, and back to 1 when
@@ -330,6 +337,8 @@ impl EditorState {
             selection: None,
             clipboard: None,
             view_width: 960.0,
+            page_view: None,
+            page_cache: PageCache::default(),
             bar_number_interval: 0,
             playback_speed: 1.0,
             lyric_verse: None,
@@ -381,6 +390,8 @@ impl EditorState {
             selection,
             entry: self.entry,
             view_width: self.view_width,
+            page_view: self.page_view,
+            page_cache: self.page_cache.clone(),
             lyric_verse: self.lyric_verse,
             on_sign: self.on_sign,
             open_rests: self.open_rests.clone(),
@@ -392,7 +403,7 @@ impl EditorState {
             new_score: NewScore::default(),
             clipboard: None,
             dirty: false,
-            file_path: None,
+            file_path: self.file_path.clone(),
             unsupported: Vec::new(),
             notice: None,
             undo_stack: Vec::new(),
@@ -781,7 +792,7 @@ impl EditorState {
             EditorCommand::StartLyrics => self.start_lyrics(),
             EditorCommand::EditLyricAt { x, y, or_note } => {
                 let (x, y) = (x as f32, y as f32);
-                if let Some((staff_index, item_index, verse)) = lyric_entry::at_point(&self.score, x, y) {
+                if let Some((staff_index, item_index, verse)) = lyric_entry::at_point(&self.score, &self.page_map(), x, y) {
                     self.cursor = Cursor { staff_index, item_index, pos: self.cursor.pos };
                     self.lyric_verse = Some(verse);
                 } else if or_note {
@@ -890,6 +901,19 @@ impl EditorState {
                 let (score, cursor) = (self.score.clone(), self.cursor);
                 let targets = self.chosen_items();
                 self.notice = beaming::toggle_stems(&mut self.score, &targets);
+                self.edited_from(score, cursor);
+            }
+            EditorCommand::ToggleCue => {
+                let (score, cursor) = (self.score.clone(), self.cursor);
+                let mut targets = self.chosen_items();
+                targets.retain(|&(staff, i)| !self.score.staves[staff].items[i].notes().is_empty());
+                let to_cue = targets.iter().any(|&(staff, i)| !self.score.staves[staff].items[i].is_cue());
+                for &(staff, i) in &targets {
+                    self.score.staves[staff].items[i].set_cue(to_cue);
+                }
+                if targets.is_empty() {
+                    self.notice = Some("Only notes can be cue notes".into());
+                }
                 self.edited_from(score, cursor);
             }
             EditorCommand::ToggleFlowMark { mark } => {
@@ -1123,6 +1147,7 @@ impl EditorState {
         let mut notes = item.notes().to_vec();
         note.beam = notes[0].beam;
         note.grace = notes[0].grace;
+        note.cue = notes[0].cue;
         if note.grace != self.entry.grace {
             note.duration = notes[0].duration;
         }
@@ -1517,6 +1542,30 @@ mod tests {
         });
         assert!(ed.dirty);
         assert_eq!(ed.file_path, None);
+    }
+
+    #[test]
+    fn cue_notes_go_on_and_off() {
+        let mut ed = EditorState::new();
+        ed.apply(EditorCommand::ToggleCue);
+        assert!(ed.status().notice.is_some());
+        ed.apply(EditorCommand::InsertNote);
+        ed.apply(EditorCommand::ToggleCue);
+        ed.apply(EditorCommand::MoveUp);
+        ed.apply(EditorCommand::AddChordNote);
+        ed.apply(EditorCommand::InsertNote);
+        let cues = |ed: &EditorState| -> Vec<bool> {
+            let items = ed.score.staves[0].items.iter().filter(|i| !i.notes().is_empty());
+            items.map(|i| i.notes().iter().all(|n| n.cue)).collect()
+        };
+        assert_eq!(cues(&ed), [true, false], "the next note is a normal one");
+        ed.apply(EditorCommand::SelectAll);
+        ed.apply(EditorCommand::ToggleCue);
+        assert_eq!(cues(&ed), [true, true]);
+        ed.apply(EditorCommand::ToggleCue);
+        assert_eq!(cues(&ed), [false, false]);
+        ed.apply(EditorCommand::Undo);
+        assert_eq!(cues(&ed), [true, true]);
     }
 
     #[test]

@@ -301,6 +301,9 @@ fn write_note(xml: &mut Xml, note: &Note) {
         if note.is_grace {
             xml.empty("grace");
         }
+        if note.is_cue {
+            xml.empty("cue");
+        }
         if note.is_chord {
             xml.empty("chord");
         }
@@ -335,7 +338,7 @@ fn write_note(xml: &mut Xml, note: &Note) {
                 64 => "64th",
                 _ => "128th",
             };
-            xml.leaf("type", name);
+            xml.leaf(if note.is_cue { "type size=\"cue\"" } else { "type" }, name);
         }
         (0..note.dots).for_each(|_| xml.empty("dot"));
         if let Some((actual, normal)) = note.tuplet {

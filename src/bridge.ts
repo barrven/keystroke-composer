@@ -9,6 +9,7 @@ import type {
   ImportProgress,
   InstrumentFamily,
   MixerStaff,
+  PageSetup,
   PaperSize,
   Part,
   PlaybackStart,
@@ -36,12 +37,12 @@ export async function getFrame(): Promise<EditorFrame> {
   return invoke<EditorFrame>("get_frame");
 }
 
-/** Lays the score out for a window with this much room for the page. */
-export async function setViewWidth(width: number): Promise<EditorFrame> {
+/** Lays the score out for a window with this much room, on one line or, with `pages`, on pages. */
+export async function setView(width: number, pages: PageSetup | null): Promise<EditorFrame> {
   if (!isTauriRuntime()) {
     return fallbackNoticeFrame();
   }
-  return invoke<EditorFrame>("set_view_width", { width });
+  return invoke<EditorFrame>("set_view", { width, pages });
 }
 
 export async function applyCommand(cmd: EditorCommand): Promise<EditorFrame> {
@@ -168,6 +169,8 @@ function fallbackNoticeFrame(): EditorFrame {
     scene: {
       width: 900,
       height: 300,
+      scale: 1,
+      pages: [],
       staff_space: 12,
       bar_warnings: [],
       lyric_field: null,

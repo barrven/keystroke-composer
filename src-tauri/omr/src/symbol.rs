@@ -162,6 +162,8 @@ pub struct Symbol {
     pub position: String,
     /// Roughly where it is on the page, in pixels.
     pub place: Option<(f32, f32)>,
+    /// Whether another instrument plays this note, and it is only shown.
+    pub is_cue: bool,
     pub lyrics: Vec<Syllable>,
     /// Text that starts here.
     pub words: Vec<Words>,
@@ -198,6 +200,7 @@ impl Symbol {
             slur,
             position,
             place: None,
+            is_cue: false,
             lyrics: Vec::new(),
             words: Vec::new(),
             wedges: Vec::new(),

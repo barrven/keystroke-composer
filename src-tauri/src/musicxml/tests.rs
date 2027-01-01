@@ -19,6 +19,11 @@ impl Rng {
         self.below(100) < percent
     }
 
+    /// Without using up a number, so that the scores of all seeds stay as they were.
+    fn is_cue(&self) -> bool {
+        (self.0 >> 20) % 5 == 0
+    }
+
     fn pick<T: Copy>(&mut self, options: &[T]) -> T {
         options[self.below(options.len())]
     }
@@ -58,6 +63,7 @@ impl Rng {
             beam: self.beam(),
             stem: self.pick(&[StemMode::Auto, StemMode::Auto, StemMode::Up, StemMode::Down]),
             grace: false,
+            cue: false,
             lyrics: Vec::new(),
         }
     }
@@ -87,12 +93,12 @@ impl Rng {
             3..=5 => StaffItem::Barline(self.pick(&[
                 Single, Single, Double, RepeatStart, RepeatEnd, Final,
             ])),
-            6..=11 => StaffItem::Note(NoteEvent { grace: self.chance(20), lyrics: self.lyrics(), ..self.note() }),
+            6..=11 => StaffItem::Note(NoteEvent { grace: self.chance(20), cue: self.is_cue(), lyrics: self.lyrics(), ..self.note() }),
             12..=14 => {
-                let grace = self.chance(20);
+                let (grace, cue) = (self.chance(20), self.is_cue());
                 let mut notes: Vec<NoteEvent> = Vec::new();
                 while notes.len() < 2 + self.0 as usize % 2 {
-                    let note = NoteEvent { grace, ..self.note() };
+                    let note = NoteEvent { grace, cue, ..self.note() };
                     if notes.iter().all(|n| n.pos != note.pos) {
                         notes.push(note);
                     }
@@ -332,6 +338,15 @@ fn names_what_it_cannot_keep() {
         note("C5", ""),
     ));
     assert_eq!(import.unsupported, ["slashes through grace notes", "lyrics on rests", "chord symbols"]);
+}
+
+#[test]
+fn cue_notes_stay_cue_notes() {
+    let cue = note("C5", "").replacen("<note>", "<note><cue/>", 1);
+    let import = foreign(&format!("<measure>{START}{cue}{}</measure>", note("B4", "")));
+    assert!(import.unsupported.is_empty(), "{:?}", import.unsupported);
+    let cues: Vec<_> = notes(&import.score.staves[0]).iter().map(|n| n.cue).collect();
+    assert_eq!(cues, [true, false]);
 }
 
 #[test]
