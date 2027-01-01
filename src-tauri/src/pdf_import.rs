@@ -84,6 +84,17 @@ mod tests {
     }
 
     #[test]
+    fn players_get_staves_for_their_instruments() {
+        // Two pages with the same title, one for each player.
+        let file = folder().join("tests/two-parts.pdf");
+        let loaded = load_pdf(&file, &folder().join("models"), |_| true).unwrap().unwrap();
+        let staves = loaded.score.staves.iter();
+        let staves: Vec<_> = staves.map(|s| (s.name.as_str(), s.instrument.program, s.transposition)).collect();
+        assert_eq!(staves, [("Trumpet in B♭", 56, -2), ("Horn in F", 60, -7)]);
+        assert_eq!(loaded.unsupported, Vec::<String>::new());
+    }
+
+    #[test]
     fn problems_are_explained() {
         let hymn = folder().join("tests/amazing-grace.pdf");
         assert_eq!(load_pdf(&hymn, &folder().join("models"), |_| false), Ok(None));
