@@ -29,12 +29,13 @@ use std::collections::HashMap;
 use crate::model::{key_signature_accidentals, Accidental, BeamMode, DynamicMarking, Score, StemMode, Voice};
 
 pub use export::export_musicxml;
+pub(crate) use import::import_converted;
 pub use import::import_musicxml;
 pub use mxl::{pack_mxl, unpack_mxl};
 
 const APP_NAME: &str = "Keystroke Composer";
 /// Processing-instruction target and `<miscellaneous-field>` name.
-const APP_TAG: &str = "keystroke-composer";
+pub(crate) const APP_TAG: &str = "keystroke-composer";
 
 /// A score read from MusicXML, plus short phrases naming what the AST could not hold.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,10 +53,10 @@ const BEAM_INSTRUCTIONS: [(BeamMode, &str); 3] = [
 /// An ending that NoteWorthy also plays after a D.C. or D.S.
 const AFTER_JUMP_INSTRUCTION: &str = "after-jump";
 const FERMATA_INSTRUCTION: &str = "fermata";
-const LINE_BREAK_INSTRUCTION: &str = "line-break";
+pub(crate) const LINE_BREAK_INSTRUCTION: &str = "line-break";
 /// On words that would be read as a D.C. or the like, but are only text.
-const TEXT_INSTRUCTION: &str = "text";
-const SPACE_INSTRUCTION: &str = "space";
+pub(crate) const TEXT_INSTRUCTION: &str = "text";
+pub(crate) const SPACE_INSTRUCTION: &str = "space";
 const STEM_INSTRUCTIONS: [(StemMode, &str); 2] =
     [(StemMode::Up, "stem-up"), (StemMode::Down, "stem-down")];
 /// Name of the `<miscellaneous-field>` with the comments on the score.

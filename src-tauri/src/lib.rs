@@ -8,6 +8,7 @@ pub mod dynamics;
 pub mod editor;
 pub mod endings;
 pub mod fermatas;
+pub mod foreign;
 pub mod caret;
 mod chord_notes;
 pub mod context;
