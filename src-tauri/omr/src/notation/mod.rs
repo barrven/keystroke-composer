@@ -7,14 +7,17 @@ mod timing;
 mod voices;
 mod writer;
 
+use crate::instruments;
+use crate::parts;
 use crate::symbol::{Length, Symbol};
 use crate::words::Heading;
 
-/// Writes a score of parts, each with the symbols of all its lines.
-pub fn to_musicxml(voices: &[Vec<Symbol>], heading: &Heading) -> String {
-    let mut parts: Vec<model::Part> = voices
+/// Writes a score of parts.
+pub fn to_musicxml(lines: &[parts::Part], heading: &Heading) -> String {
+    let mut parts: Vec<model::Part> = lines
         .iter()
-        .map(|voice| {
+        .map(|line| {
+            let voice = &line.symbols;
             let has_two_staves = voice.iter().any(Symbol::is_lower);
             let mut part = builder::build(voice, has_two_staves);
             passes::convert_beams(&mut part);
@@ -25,7 +28,28 @@ pub fn to_musicxml(voices: &[Vec<Symbol>], heading: &Heading) -> String {
         })
         .collect();
     passes::shorten_rests_in_pickup(&mut parts);
+    name_parts(&mut parts, lines);
     writer::write(&parts, heading)
+}
+
+/// Gives the parts their names and the sounds of their instruments.
+fn name_parts(parts: &mut [model::Part], lines: &[parts::Part]) {
+    let labels: Vec<_> = lines.iter().map(|line| line.label.as_ref()).collect();
+    // A single staff above a piano is mostly sung.
+    let has_piano = parts.iter().any(|part| part.has_two_staves);
+    let names = parts.iter().zip(&labels).enumerate().map(|(i, (part, label))| match label {
+        Some(label) => label.name.clone(),
+        None if part.has_two_staves => "Piano".to_string(),
+        None if has_piano => "Voice".to_string(),
+        None => format!("Staff {}", i + 1),
+    });
+    let mut names: Vec<String> = names.collect();
+    instruments::tell_apart(&mut names, &labels);
+    let openings = parts.iter().map(model::Part::opening);
+    let sounds = instruments::sounds_of(&labels.into_iter().zip(openings).collect::<Vec<_>>());
+    for ((part, name), sound) in parts.iter_mut().zip(names).zip(sounds) {
+        (part.name, part.sound) = (name, sound);
+    }
 }
 
 /// The middle value, or the mean of the two middle ones.

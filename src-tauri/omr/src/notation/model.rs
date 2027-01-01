@@ -1,5 +1,6 @@
 //! A score between the symbols and MusicXML. Ported from homr's `music_xml/model.py`.
 
+use crate::instruments::{Opening, Sound};
 use crate::symbol::{Syllable, TremoloSide, WedgeEnd, Words};
 
 #[derive(Clone, Debug, Default)]
@@ -132,8 +133,26 @@ impl Measure {
 
 #[derive(Clone, Debug, Default)]
 pub struct Part {
+    pub name: String,
+    /// `None` if the instrument isn't known.
+    pub sound: Option<Sound>,
     pub has_two_staves: bool,
     pub measures: Vec<Measure>,
     /// Per quarter.
     pub divisions: i64,
+}
+
+impl Part {
+    pub fn opening(&self) -> Opening {
+        let signs = || self.measures.iter().take(1).flat_map(|m| &m.signs).filter(|(time, _)| *time == 0);
+        let clef = signs().find_map(|(_, sign)| match sign {
+            Sign::Clef { staff: 1, sign, octaves, .. } => Some((*sign, *octaves)),
+            _ => None,
+        });
+        let fifths = signs().find_map(|(_, sign)| match sign {
+            Sign::Key(fifths) => Some(*fifths),
+            _ => None,
+        });
+        Opening { clef, fifths: fifths.unwrap_or(0) }
+    }
 }

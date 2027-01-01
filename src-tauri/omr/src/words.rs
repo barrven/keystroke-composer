@@ -49,8 +49,8 @@ struct Piece {
 }
 
 /// Texts at the same height.
-struct Row<'a> {
-    texts: Vec<&'a TextLine>,
+pub struct Row<'a> {
+    pub texts: Vec<&'a TextLine>,
 }
 
 impl Row<'_> {
@@ -63,7 +63,7 @@ impl Row<'_> {
     }
 }
 
-fn center_y(text: &TextLine) -> f32 {
+pub fn center_y(text: &TextLine) -> f32 {
     text.y_at((text.left + text.right) / 2.0)
 }
 
@@ -243,7 +243,7 @@ pub fn add_words(
 }
 
 /// Puts texts at the same height together, from top to bottom, each row from left to right.
-fn rows_of(mut texts: Vec<&TextLine>) -> Vec<Row<'_>> {
+pub fn rows_of(mut texts: Vec<&TextLine>) -> Vec<Row<'_>> {
     texts.sort_by(|a, b| center_y(a).total_cmp(&center_y(b)));
     let mut rows: Vec<Row> = Vec::new();
     for text in texts {
@@ -762,6 +762,23 @@ fn tempo_of(text: &str) -> Option<(String, u16)> {
     Some((words.trim_matches(|c: char| c.is_whitespace() || "()[]".contains(c)).to_string(), beats))
 }
 
+/// Whether two titles are the same, apart from a few letters that were misread.
+pub fn is_same_title(one: &str, two: &str) -> bool {
+    let letters = |title: &str| -> Vec<char> {
+        title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    };
+    let (one, two) = (letters(one), letters(two));
+    let pairs = match_in_order(one.len(), two.len(), 1.0, 1.0, |a, b| if one[a] == two[b] { 0.0 } else { 3.0 });
+    let same = pairs.iter().enumerate().filter(|(a, b)| b.is_some_and(|b| one[*a] == two[b])).count();
+    same * 10 >= 8 * one.len().max(two.len())
+}
+
+/// The title above the first staff of a page.
+pub fn title_above(texts: &[TextLine], first: &Staff) -> Option<String> {
+    let certain: Vec<&TextLine> = texts.iter().filter(|t| t.certainty >= LEAST_CERTAINTY).collect();
+    heading_of(&certain, first).0.title
+}
+
 /// The title is the largest text above the music, and those who wrote it are at its sides. Also
 /// returns the texts that say so.
 fn heading_of<'a>(texts: &[&'a TextLine], first: &Staff) -> (Heading, Vec<&'a TextLine>) {
@@ -875,7 +892,7 @@ mod tests {
     /// Adds texts to a page with one staff and a note at each place.
     fn page_with(texts: &[TextLine], notes: &[f32]) -> (Heading, Vec<Symbol>) {
         let symbols = notes.iter().map(|&x| note(x)).collect();
-        let mut page = vec![vec![Line { is_grand_staff: false, symbols }]];
+        let mut page = vec![vec![Line { is_grand_staff: false, symbols, label: None }]];
         let heads: Vec<Head> = notes.iter().map(|&x| Head { x, y: 320.0, area: 100.0, width: 12.0, height: 10.0 }).collect();
         let empty = Image::new(1300, 600, 255);
         let heading = add_words(&empty, &heads, texts, &[staff(300.0)], &[vec![vec![0]]], &mut page, true);
@@ -943,7 +960,7 @@ mod tests {
     fn marks_go_to_the_closest_start_of_a_measure() {
         let barline = |x: f32| Symbol { place: Some((x, 0.0)), ..Symbol::new("barline") };
         let symbols = vec![note(200.0), note(300.0), barline(400.0), note(450.0), note(550.0), barline(650.0), note(700.0)];
-        let mut page = vec![vec![Line { is_grand_staff: false, symbols }]];
+        let mut page = vec![vec![Line { is_grand_staff: false, symbols, label: None }]];
         let mark = |text: &str, x: f32| Mark { text: text.into(), left: x - 20.0, right: x + 20.0, middle: 260.0, system: 0 };
         add_marks(&[mark("A", 120.0), mark("B", 375.0), mark("C", 675.0)], &[staff(300.0)], &[0], &mut page);
         let marks: Vec<Option<&str>> = page[0][0].symbols.iter().map(|s| s.mark.as_deref()).collect();
@@ -963,6 +980,12 @@ mod tests {
         assert_eq!(heading.lyricist, named("John Newton"));
         assert_eq!(heading.composer, named("A. Composer"));
         assert!(symbols[0].words.is_empty());
+    }
+
+    #[test]
+    fn titles_can_be_misread() {
+        assert!(is_same_title("8. Variations on 'Laudate'", "8 Variatlons on Laudate"));
+        assert!(!is_same_title("Amazing Grace", "Joy to the World"));
     }
 
     #[test]
@@ -990,7 +1013,7 @@ mod tests {
     #[test]
     fn wedges_go_from_note_to_note() {
         let symbols = [200.0, 300.0, 400.0, 500.0].map(note).to_vec();
-        let mut page = vec![vec![Line { is_grand_staff: false, symbols }]];
+        let mut page = vec![vec![Line { is_grand_staff: false, symbols, label: None }]];
         let wedge = Wedge { left: 290.0, right: 420.0, middle: 370.0, is_crescendo: true };
         add_wedges(&[wedge], &[staff(300.0)], &[vec![vec![0]]], &mut page);
         let ends: Vec<Vec<WedgeEnd>> = page[0][0].symbols.iter().map(|s| s.wedges.clone()).collect();
