@@ -8,7 +8,7 @@ use crate::beaming::{layout_beams, note_scale, BeamedStem, BEAM_THICKNESS, GRACE
 use crate::editor::EditorState;
 use crate::endings::{ending_spans, EndingSpan};
 use crate::dynamics::draw_dynamics;
-use crate::fermatas::{arc_extent, draw_fermatas, ink_top};
+use crate::fermatas::{arc_extent, draw_fermatas, ink_top, marks_end};
 use crate::caret;
 use crate::hairpins;
 use crate::jumps::draw_marks;
@@ -18,9 +18,10 @@ use crate::model::{
     Accidental, Articulations, BarlineType, ClefType, Duration, DurationBase, NoteEvent, Score,
     StaffItem, StaffJoin, TempoMark,
 };
+use crate::page_view::{self, PageMap};
 use crate::pagination::SMALL_TEXT_SCALE;
 use crate::playback::{Timeline, TrackStep};
-use crate::spacing::{grace_head_offset, miscounted_bars, system_item_xs};
+use crate::spacing::{grace_head_offset, miscounted_bars};
 use crate::signatures::key_signature_marks;
 use crate::multi_rests;
 use crate::slurs::{draw_slurs, NoteInk};
@@ -86,6 +87,10 @@ const ART_TENUTO_BELOW: &str = "\u{E4A5}";
 pub struct LayoutScene {
     pub width: f32,
     pub height: f32,
+    /// How large the scene is shown when it isn't zoomed.
+    pub scale: f32,
+    /// The sheets of paper in page view. Without any, the scene is one sheet.
+    pub pages: Vec<PageBox>,
     pub staff_space: f32,
     pub primitives: Vec<DrawPrimitive>,
     /// Marks at the start of bars with the wrong number of beats. Kept apart so the user can
@@ -100,9 +105,17 @@ pub struct LayoutScene {
     /// The texts that can be changed where they are, by double-clicking them.
     pub names: Vec<NameLabel>,
     /// The text above and the one below the staff at the cursor. Empty where there is none yet.
-    pub text_at_cursor: [NameLabel; 2],
+    pub text_at_cursor: Vec<NameLabel>,
     /// The rehearsal mark of the cursor's bar, empty where there is none yet.
     pub rehearsal_at_cursor: Option<NameLabel>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PageBox {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -119,6 +132,8 @@ pub enum Labeled {
     Title,
     /// Number of the staff as in `SetupChange::RenameStaff`.
     Staff { staff: usize },
+    /// The one name for all staves of a group, in page view. Has the number of the first of them.
+    Group { staff: usize },
     /// A text on the staff, as in `EditorCommand::SetText`, with its baseline on either side.
     Text { staff: usize, index: usize, below: bool, above_y: f32, below_y: f32 },
     /// The rehearsal mark of a bar, counted from 0.
@@ -138,10 +153,12 @@ pub struct NameLabel {
     pub y: f32,
     pub size: f32,
     pub font: String,
+    /// Which end of the text is at `x`: `"left"`, `"center"` or `"right"`.
+    pub align: String,
 }
 
 impl NameLabel {
-    fn draw(&self, color: &str) -> DrawPrimitive {
+    pub(crate) fn draw(&self, color: &str) -> DrawPrimitive {
         DrawPrimitive::Text {
             x: self.x,
             y: self.y,
@@ -149,7 +166,7 @@ impl NameLabel {
             size: self.size,
             color: color.to_string(),
             font: self.font.clone(),
-            align: "left".to_string(),
+            align: self.align.clone(),
         }
     }
 }
@@ -262,7 +279,6 @@ pub enum DrawPrimitive {
 /// Where and when to draw the playhead on one staff.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayheadTrack {
-    pub y: f32,
     pub height: f32,
     /// Notes, chords, and rests in the order they are performed.
     pub steps: Vec<PlayheadStep>,
@@ -274,6 +290,8 @@ pub struct PlayheadStep {
     pub seconds: f64,
     /// Center of the notehead or rest.
     pub x: f32,
+    /// Top of the playhead.
+    pub y: f32,
 }
 
 /// Left edge of the first item on every staff.
@@ -298,27 +316,28 @@ pub(crate) fn first_staff_top(score: &Score) -> f32 {
 /// for one in the timeline, and how far from its center the playhead is.
 pub(crate) fn build_playhead(
     score: &Score,
+    map: &PageMap,
     timeline: &Timeline,
     place: impl Fn(usize, usize) -> (usize, f32),
 ) -> Vec<PlayheadTrack> {
-    let rows = StaffRows::new(&score.staves);
-    let xs = system_item_xs(&score.staves, first_item_x(score));
-    let step = |staff: usize, s: &TrackStep| {
+    let step = |staff: usize, top: f32, s: &TrackStep| {
         let (item, dx) = place(staff, s.item_index);
-        let x = head_center(score.staves[staff].items.get(item), xs[staff][item]) + dx;
-        PlayheadStep { seconds: s.seconds, x }
+        let line = &map.lines[map.line_of(staff, item)];
+        let x = head_center(score.staves[staff].items.get(item), line.xs[staff][item]) + dx;
+        let (x, y) = line.on_page(x, line.top_y + top - 12.0);
+        PlayheadStep { seconds: s.seconds, x, y }
     };
     let voices = groups(&score.staves).into_iter();
     voices
         .map(|voices| {
             // One playhead goes along with whichever voice moves on.
             let tracks = || voices.clone().filter_map(|i| Some((i, timeline.tracks.get(i)?)));
+            let top = map.rows.tops[voices.start];
             let mut steps: Vec<PlayheadStep> =
-                tracks().flat_map(|(i, track)| track.steps.iter().map(move |s| (i, s))).map(|(i, s)| step(i, s)).collect();
+                tracks().flat_map(|(i, track)| track.steps.iter().map(move |s| (i, s))).map(|(i, s)| step(i, top, s)).collect();
             steps.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
             steps.dedup_by(|b, a| (b.seconds - a.seconds).abs() < 1e-6);
             PlayheadTrack {
-                y: first_staff_top(score) + rows.tops[voices.start] - 12.0,
                 height: 4.0 * STAFF_LINE_SPACING + 24.0,
                 steps,
                 end_seconds: tracks().map(|(_, t)| t.end_seconds).fold(0.0, f64::max),
@@ -397,20 +416,20 @@ fn accidental_glyph(acc: Accidental) -> &'static str {
 }
 
 pub fn build_layout(editor: &EditorState) -> LayoutScene {
-    editor.draw_page(draw_page)
+    editor.draw_page(|editor| match editor.page_view {
+        Some(setup) => page_view::draw(editor, setup),
+        None => draw_strip(editor),
+    })
 }
 
-fn draw_page(editor: &EditorState) -> LayoutScene {
+/// The whole score on one line.
+fn draw_strip(editor: &EditorState) -> LayoutScene {
     let score = &editor.score;
     let margin_left = score.metadata.margin_left;
     let margin_right = score.metadata.margin_right;
     let top_y = first_staff_top(score);
 
     let mut primitives = Vec::new();
-    let mut bar_warnings = Vec::new();
-    let mut lyric_field = None;
-    let mut cursor = CursorBox::default();
-    let mut caret = None;
     // The staves fill the window, also before there is enough music for it.
     let mut max_x = editor.view_width;
 
@@ -423,6 +442,7 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
         y: score.metadata.margin_top,
         size: 26.0,
         font: "title".to_string(),
+        align: "left".to_string(),
     };
     primitives.push(title.draw("ink"));
     let mut names = vec![title];
@@ -454,7 +474,8 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
     }
 
     // Compute x positions for the whole system first so total sheet width is known
-    let staff_xs = system_item_xs(&score.staves, first_item_x(score));
+    let mut map = PageMap::strip(score);
+    let staff_xs = map.lines[0].xs.clone();
     for end_x in staff_xs.iter().filter_map(|xs| xs.last()) {
         max_x = max_x.max(end_x + margin_right + 120.0);
     }
@@ -468,154 +489,47 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
     }
 
     let line_end_x = max_x - margin_right;
-    let rows = StaffRows::new(&score.staves);
+    map.lines[0].right = line_end_x;
+    let (line, rows) = (&map.lines[0], &map.rows);
     let height = (top_y + rows.end + 64.0).max(460.0);
 
-    // Behind the music. Voices on one staff share a frame, or their colors would add up.
-    for voices in groups(&score.staves) {
-        let spans = voices.clone().filter_map(|staff_idx| {
-            let range = editor.selection.as_ref()?.on_staff(staff_idx)?;
-            let items = &score.staves[staff_idx].items;
-            let span = |i: usize| item_span(items.get(i), staff_xs[staff_idx][i]);
-            // Wedge marks have no place of their own.
-            let last = hairpins::item_before(items, range.end).unwrap_or(range.start);
-            Some((span(hairpins::skip_marks(items, range.start)).0 - 5.0, span(last).1 + 5.0))
-        });
-        let Some((left, right)) = spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
-            continue;
-        };
-        primitives.push(DrawPrimitive::Rect {
-            x: left,
-            y: top_y + rows.tops[voices.start] - 18.0,
-            w: right - left,
-            h: 4.0 * STAFF_LINE_SPACING + 36.0,
-            radius: 4.0,
-            fill: Some("selection".to_string()),
-            stroke: None,
-        });
-    }
-
-    let item_ranges: Vec<Range<usize>> = score.staves.iter().map(|s| 0..s.items.len()).collect();
     let music = draw_music(
         score,
         &SystemSlice {
-            item_ranges: &item_ranges,
-            item_xs: &staff_xs,
+            item_ranges: &line.ranges,
+            item_xs: &line.xs,
             top_y,
-            rows: &rows,
+            rows,
+            placements: &placements(&score.staves),
             left: margin_left,
             right: line_end_x,
             fillers_of: Some(editor.cursor.staff_index),
+            on_paper: false,
             bar_number_interval: editor.bar_number_interval,
         },
     );
-
-    // The texts on the staves, and where another one would go
-    let label = |staff: usize, index: usize, x: f32, below: bool| {
-        let items = &score.staves[staff].items;
-        let text = match items.get(index) {
-            Some(StaffItem::Text(StaffText { text, .. })) => text.clone(),
-            _ => String::new(),
-        };
-        let staff_top = top_y + rows.tops[staff];
-        let ys = (staff_top, staff_top + 4.0 * STAFF_LINE_SPACING);
-        let width = texts::width(&text).max(60.0);
-        let y = |below| texts::baseline(&music.primitives[music.staves[staff].clone()], x, x + width, ys, below);
-        let (above_y, below_y) = (y(false), y(true));
-        NameLabel {
-            what: Labeled::Text { staff, index, below, above_y, below_y },
-            drawn: text.clone(),
-            text,
-            x,
-            y: if below { below_y } else { above_y },
-            size: texts::TEXT_SIZE,
-            font: "italic".to_string(),
-        }
-    };
-    let text_labels: Vec<NameLabel> = (music.texts.iter())
-        .map(|drawn| {
-            let below = matches!(&score.staves[drawn.staff].items[drawn.index], StaffItem::Text(t) if t.below);
-            let mut label = label(drawn.staff, drawn.index, drawn.x, below);
-            label.y = drawn.y;
-            if let Labeled::Text { above_y, below_y, .. } = &mut label.what {
-                *(if below { below_y } else { above_y }) = drawn.y;
-            }
-            label
-        })
-        .collect();
-    let text_at_cursor = [false, true].map(|below| {
-        let staff = editor.cursor.staff_index;
-        let items = &score.staves[staff].items;
-        let owner = editor.text_owner();
-        let is_there = |index: usize| {
-            let same = |l: &&NameLabel| {
-                matches!(l.what, Labeled::Text { staff: s, index: i, .. } if (s, i) == (staff, index))
-            };
-            text_labels.iter().find(same).cloned()
-        };
-        let existing = texts::text_of(items, owner, below).and_then(is_there);
-        let x = texts::left_edge(items, &staff_xs[staff], owner);
-        existing.unwrap_or_else(|| label(staff, owner, x, below))
-    });
-    let bar = editor.rehearsal_bar();
-    let mut new_mark = None;
-    let label = |mark: &DrawnMark, text: &str| NameLabel {
-        what: Labeled::Rehearsal { bar: mark.bar },
-        text: text.to_string(),
-        drawn: text.to_string(),
-        x: mark.left(),
-        y: mark.y,
-        size: rehearsal::TEXT_SIZE,
-        font: rehearsal::FONT.to_string(),
-    };
+    let ink: Vec<&[DrawPrimitive]> = music.staves.iter().map(|range| &music.primitives[range.clone()]).collect();
     let mut boxes = Vec::new();
     let mut rehearsals = Vec::new();
     for (index, staff) in score.staves.iter().enumerate() {
         let lane = rehearsal::Lane {
-            drawn: &music.primitives[music.staves[index].clone()],
+            drawn: ink[index],
             items: &staff.items,
             range: 0..staff.items.len(),
-            xs: &staff_xs[index],
+            xs: &line.xs[index],
             edges: (margin_left, line_end_x),
             staff_top: top_y + rows.tops[index],
         };
         rehearsals.extend(lane.draw(&mut boxes).into_iter().map(|mark| (index, mark)));
-        // Where one goes that the bar doesn't have yet
-        if new_mark.is_none() && rehearsal::place(&score.staves, bar).is_some_and(|(s, _)| s == index) {
-            let next = rehearsal::suggestion(&rehearsal::of(score), bar);
-            new_mark = rehearsal::place(&score.staves, bar).map(|(_, at)| label(&lane.locate(at, &next), ""));
-        }
     }
-    let rehearsal_labels: Vec<NameLabel> = rehearsals.iter().map(|(_, mark)| label(mark, &mark.label)).collect();
-    let there = rehearsal_labels.iter().find(|l| l.what == Labeled::Rehearsal { bar }).cloned();
-    let rehearsal_at_cursor = there.or(new_mark);
-    let music_start = primitives.len();
-    primitives.extend(music.primitives);
+    let drawn = DrawnLine { map: &map, number: 0, ink, texts: &music.texts, rehearsals: &rehearsals };
+    let overlay = draw_overlay(editor, &drawn);
+    primitives.extend(overlay.behind);
+    primitives.extend(music.primitives.iter().cloned());
     primitives.extend(boxes);
 
-    // The picked note of a chord, drawn over itself in another color
-    if let Some((staff, item, head)) = editor.picked_note() {
-        let picked = &score.staves[staff].items[item];
-        let note = &picked.notes()[head];
-        let scale = note_scale(picked.notes());
-        let dx = placements(&score.staves)[staff][item].head_dx;
-        primitives.push(DrawPrimitive::Text {
-            x: head_left(picked, staff_xs[staff][item]) + dx,
-            y: top_y + rows.tops[staff] + 2.0 * STAFF_LINE_SPACING - note.pos as f32 * STEP_Y,
-            text: notehead(note.duration.base).to_string(),
-            size: SMUF_EM * scale,
-            color: "accent".to_string(),
-            font: "smufl".to_string(),
-            align: "left".to_string(),
-        });
-    }
-
-    // What only the editor shows: staff names, warnings and the cursor
     for (staff_idx, staff) in score.staves.iter().enumerate() {
         let staff_top = top_y + rows.tops[staff_idx];
-        let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
-        let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
-
         // Staff name label
         if !shares_staff(&score.staves, staff_idx) {
             let below = score.staves.get(group(&score.staves, staff_idx).end).map(|s| s.joined);
@@ -624,7 +538,7 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
             let y = staff_top - if under_bracket_tip { 24.0 } else { 16.0 };
             // Above the clef, and the words over the start of the staff
             let end = margin_left + staff.name.chars().count() as f32 * 8.5;
-            let drawn = &primitives[music_start..][music.staves[staff_idx].clone()];
+            let drawn = drawn.ink[staff_idx];
             let clef = drawn.iter().find(|p| matches!(p, DrawPrimitive::Text { font, .. } if font == "smufl"));
             let clef_top = clef.and_then(|clef| ink_top(std::slice::from_ref(clef), margin_left, end));
             let mut y = clef_top.map_or(y, |top| y.min(top - 4.0));
@@ -657,15 +571,209 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
                 y,
                 size: 10.5,
                 font: "ui".to_string(),
+                align: "left".to_string(),
             };
             primitives.push(name.draw("muted"));
             names.push(name);
         }
+    }
+    primitives.extend(overlay.on_top);
 
+    names.extend(overlay.texts);
+    names.extend(overlay.rehearsals);
+    LayoutScene {
+        width: max_x,
+        height,
+        scale: 1.0,
+        pages: Vec::new(),
+        staff_space: STAFF_LINE_SPACING,
+        primitives,
+        bar_warnings: overlay.bar_warnings,
+        lyric_field: overlay.lyric_field,
+        cursor: overlay.cursor.unwrap_or_default(),
+        caret: overlay.caret,
+        names,
+        text_at_cursor: overlay.text_at_cursor,
+        rehearsal_at_cursor: overlay.rehearsal_at_cursor,
+    }
+}
+
+/// A line of music that has been drawn.
+pub(crate) struct DrawnLine<'a> {
+    pub map: &'a PageMap,
+    /// Which of its lines this is.
+    pub number: usize,
+    /// What is drawn of each staff. Voices on one staff share theirs.
+    pub ink: Vec<&'a [DrawPrimitive]>,
+    pub texts: &'a [DrawnText],
+    /// The rehearsal marks with their staves.
+    pub rehearsals: &'a [(usize, DrawnMark)],
+}
+
+/// What only the editor shows with a line of music, in the coordinates of the line.
+#[derive(Default)]
+pub(crate) struct Overlay {
+    pub behind: Vec<DrawPrimitive>,
+    pub on_top: Vec<DrawPrimitive>,
+    pub bar_warnings: Vec<DrawPrimitive>,
+    pub texts: Vec<NameLabel>,
+    pub rehearsals: Vec<NameLabel>,
+    /// These are only there if the cursor is on this line.
+    pub lyric_field: Option<LyricField>,
+    pub cursor: Option<CursorBox>,
+    pub caret: Option<Caret>,
+    /// Above and below the staff, both or none.
+    pub text_at_cursor: Vec<NameLabel>,
+    pub rehearsal_at_cursor: Option<NameLabel>,
+}
+
+/// Draws the selection, the cursor and the warnings of a line, and finds the texts on it that can
+/// be changed where they are.
+pub(crate) fn draw_overlay(editor: &EditorState, drawn: &DrawnLine) -> Overlay {
+    let score = &editor.score;
+    let DrawnLine { map, number, .. } = *drawn;
+    let (line, rows) = (&map.lines[number], &map.rows);
+    let (top_y, staff_xs) = (line.top_y, &line.xs);
+    let is_here = |staff: usize, index: usize| map.line_of(staff, index) == number;
+    let mut out = Overlay::default();
+
+    // Behind the music. Voices on one staff share a frame, or their colors would add up.
+    for voices in groups(&score.staves) {
+        let spans = voices.clone().filter_map(|staff_idx| {
+            let selected = editor.selection.as_ref()?.on_staff(staff_idx)?;
+            let here = &line.ranges[staff_idx];
+            let range = selected.start.max(here.start)..selected.end.min(here.end);
+            if range.is_empty() {
+                return None;
+            }
+            let items = &score.staves[staff_idx].items;
+            let span = |i: usize| item_span(items.get(i), staff_xs[staff_idx][i]);
+            // Wedge marks have no place of their own.
+            let last = hairpins::item_before(items, range.end).unwrap_or(range.start).max(range.start);
+            Some((span(hairpins::skip_marks(items, range.start)).0 - 5.0, span(last).1 + 5.0))
+        });
+        let Some((left, right)) = spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+            continue;
+        };
+        out.behind.push(DrawPrimitive::Rect {
+            x: left,
+            y: top_y + rows.tops[voices.start] - 18.0,
+            w: right - left,
+            h: 4.0 * STAFF_LINE_SPACING + 36.0,
+            radius: 4.0,
+            fill: Some("selection".to_string()),
+            stroke: None,
+        });
+    }
+
+    // The texts on the staves, and where another one would go
+    let label = |staff: usize, index: usize, x: f32, below: bool| {
+        let items = &score.staves[staff].items;
+        let text = match items.get(index) {
+            Some(StaffItem::Text(StaffText { text, .. })) => text.clone(),
+            _ => String::new(),
+        };
+        let staff_top = top_y + rows.tops[staff];
+        let ys = (staff_top, staff_top + 4.0 * STAFF_LINE_SPACING);
+        let width = texts::width(&text).max(60.0);
+        let y = |below| texts::baseline(drawn.ink[staff], x, x + width, ys, below);
+        let (above_y, below_y) = (y(false), y(true));
+        NameLabel {
+            what: Labeled::Text { staff, index, below, above_y, below_y },
+            drawn: text.clone(),
+            text,
+            x,
+            y: if below { below_y } else { above_y },
+            size: texts::TEXT_SIZE,
+            font: "italic".to_string(),
+            align: "left".to_string(),
+        }
+    };
+    let text_labels: Vec<NameLabel> = (drawn.texts.iter())
+        .map(|drawn| {
+            let below = matches!(&score.staves[drawn.staff].items[drawn.index], StaffItem::Text(t) if t.below);
+            let mut label = label(drawn.staff, drawn.index, drawn.x, below);
+            label.y = drawn.y;
+            if let Labeled::Text { above_y, below_y, .. } = &mut label.what {
+                *(if below { below_y } else { above_y }) = drawn.y;
+            }
+            label
+        })
+        .collect();
+    let text_near = |owner: usize, below: bool| {
+        let staff = editor.cursor.staff_index;
+        let items = &score.staves[staff].items;
+        let is_there = |index: usize| {
+            let same = |l: &&NameLabel| {
+                matches!(l.what, Labeled::Text { staff: s, index: i, .. } if (s, i) == (staff, index))
+            };
+            text_labels.iter().find(same).cloned()
+        };
+        let existing = texts::text_of(items, owner, below).and_then(is_there);
+        let x = texts::left_edge(items, &staff_xs[staff], owner);
+        existing.unwrap_or_else(|| label(staff, owner, x, below))
+    };
+    let bar = editor.rehearsal_bar();
+    let mark_label = |mark: &DrawnMark, text: &str| NameLabel {
+        what: Labeled::Rehearsal { bar: mark.bar },
+        text: text.to_string(),
+        drawn: text.to_string(),
+        x: mark.left(),
+        y: mark.y,
+        size: rehearsal::TEXT_SIZE,
+        font: rehearsal::FONT.to_string(),
+        align: "left".to_string(),
+    };
+    out.rehearsals = drawn.rehearsals.iter().map(|(_, mark)| mark_label(mark, &mark.label)).collect();
+    let there = out.rehearsals.iter().find(|l| l.what == Labeled::Rehearsal { bar }).cloned();
+    // Where one goes that the bar doesn't have yet
+    let new_mark = || {
+        let (staff, at) = rehearsal::place(&score.staves, bar).filter(|&(staff, at)| is_here(staff, at))?;
+        let lane = rehearsal::Lane {
+            drawn: drawn.ink[staff],
+            items: &score.staves[staff].items,
+            range: line.ranges[staff].clone(),
+            xs: &staff_xs[staff],
+            edges: (line.left, line.right),
+            staff_top: top_y + rows.tops[staff],
+        };
+        let next = rehearsal::suggestion(&rehearsal::of(score), bar);
+        Some(mark_label(&lane.locate(at, &next), ""))
+    };
+    out.rehearsal_at_cursor = there.or_else(new_mark);
+    let primitives = &mut out.on_top;
+
+    // The picked note of a chord, drawn over itself in another color
+    if let Some((staff, item, head)) = editor.picked_note().filter(|&(staff, item, _)| is_here(staff, item)) {
+        let picked = &score.staves[staff].items[item];
+        let note = &picked.notes()[head];
+        let scale = note_scale(picked.notes());
+        let dx = placements(&score.staves)[staff][item].head_dx;
+        primitives.push(DrawPrimitive::Text {
+            x: head_left(picked, staff_xs[staff][item]) + dx,
+            y: top_y + rows.tops[staff] + 2.0 * STAFF_LINE_SPACING - note.pos as f32 * STEP_Y,
+            text: notehead(note.duration.base).to_string(),
+            size: SMUF_EM * scale,
+            color: "accent".to_string(),
+            font: "smufl".to_string(),
+            align: "left".to_string(),
+        });
+    }
+
+    for (staff_idx, staff) in score.staves.iter().enumerate() {
+        let staff_top = top_y + rows.tops[staff_idx];
         let xs = &staff_xs[staff_idx];
+        let here = &line.ranges[staff_idx];
         for opened_by in miscounted_bars(staff) {
+            // A barline that ends a line opens the first bar of the next one.
+            let first = opened_by.map_or(0, |i| marks_end(&staff.items, i));
+            let at_start = first == here.start;
+            if !at_start && !opened_by.is_some_and(|i| here.contains(&i) && first < here.end.max(1)) {
+                continue;
+            }
             let x = match opened_by {
-                None => margin_left + 7.0,
+                _ if at_start => line.left + 7.0,
+                None => line.left + 7.0,
                 // Clear of the repeat dots
                 Some(i) if staff.items[i] == StaffItem::Barline(BarlineType::RepeatStart) => {
                     xs[i] + 21.0
@@ -674,12 +782,12 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
             };
             let mut warning = Vec::new();
             draw_bar_warning(&mut warning, x, staff_top);
-            if !bar_warnings.contains(&warning[0]) {
-                bar_warnings.extend(warning); // unless another voice has it already
+            if !out.bar_warnings.contains(&warning[0]) {
+                out.bar_warnings.extend(warning); // unless another voice has it already
             }
         }
 
-        for (i, _) in staff.items.iter().enumerate().filter(|(_, item)| **item == StaffItem::LineBreak) {
+        for (i, _) in staff.items.iter().enumerate().filter(|(i, item)| here.contains(i) && **item == StaffItem::LineBreak) {
             primitives.push(DrawPrimitive::Text {
                 x: xs[i],
                 y: staff_top - 8.0,
@@ -690,85 +798,83 @@ fn draw_page(editor: &EditorState) -> LayoutScene {
                 align: "center".to_string(),
             });
         }
+    }
 
-        // Persistent cursor indicator on active staff
-        if staff_idx == editor.cursor.staff_index {
-            let slot = editor.cursor.item_index.min(xs.len() - 1);
-            let item = staff.items.get(slot);
-            let typing_lyrics = editor.lyric_verse.is_some();
-            let (cx, half_width) = if editor.on_sign {
-                let (left, right) = item_span(item, xs[slot]);
-                ((left + right) * 0.5, (right - left) * 0.5 + 4.0)
-            } else if typing_lyrics {
-                (head_center(item, xs[slot]), 12.0)
-            } else {
-                (caret::center(&staff.items, xs, slot), 0.0)
-            };
-            let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
-            lyric_field = editor.lyric_verse.map(|verse| LyricField {
-                verse,
-                text: shown_text(&staff.items, slot, verse),
-                x: cx,
-                y: top_y + rows.lyrics[staff_idx] + f32::from(verse) * VERSE_GAP,
-            });
+    // Persistent cursor indicator on the active staff
+    let staff_idx = editor.cursor.staff_index;
+    let staff = &score.staves[staff_idx];
+    let xs = &staff_xs[staff_idx];
+    let slot = editor.cursor.item_index.min(xs.len() - 1);
+    let item = staff.items.get(slot);
+    let typing_lyrics = editor.lyric_verse.is_some();
+    let on_item = editor.on_sign || typing_lyrics;
+    let owner = editor.text_owner();
+    if is_here(staff_idx, owner) {
+        out.text_at_cursor = [false, true].map(|below| text_near(owner, below)).into();
+    }
+    out.texts = text_labels;
+    if map.line_of_cursor(&staff.items, staff_idx, slot, on_item) != number {
+        return out;
+    }
+    let staff_top = top_y + rows.tops[staff_idx];
+    let center_y = staff_top + 2.0 * STAFF_LINE_SPACING; // Line 3 (Pos = 0)
+    let staff_bottom = staff_top + 4.0 * STAFF_LINE_SPACING;
+    let (cx, half_width) = if editor.on_sign {
+        let (left, right) = item_span(item, xs[slot]);
+        ((left + right) * 0.5, (right - left) * 0.5 + 4.0)
+    } else if typing_lyrics {
+        (head_center(item, xs[slot]), 12.0)
+    } else {
+        (caret::center(&staff.items, xs, slot), 0.0)
+    };
+    let cy = center_y - (editor.cursor.pos as f32) * STEP_Y;
+    out.lyric_field = editor.lyric_verse.map(|verse| LyricField {
+        verse,
+        text: shown_text(&staff.items, slot, verse),
+        x: cx,
+        y: top_y + rows.lyrics[staff_idx] + f32::from(verse) * VERSE_GAP,
+    });
 
-            cursor = CursorBox {
-                x: cx,
-                y: staff_top.min(cy) - 40.0,
-                height: staff_bottom.max(cy) + 40.0 - (staff_top.min(cy) - 40.0),
-            };
+    out.cursor = Some(CursorBox {
+        x: cx,
+        y: staff_top.min(cy) - 40.0,
+        height: staff_bottom.max(cy) + 40.0 - (staff_top.min(cy) - 40.0),
+    });
 
-            // A selection shows by itself where the next command applies.
-            if editor.selection.as_ref().is_some_and(|s| !s.is_empty()) {
-                if let Some(index) = editor.ghost_in_chord() {
-                    let chord = &staff.items[index];
-                    let dx = placements(&score.staves)[staff_idx][index].head_dx;
-                    let x = head_center(Some(chord), xs[index]) + dx;
-                    let base = chord.notes()[0].duration.base;
-                    draw_ghost(&mut primitives, x, center_y, editor.cursor.pos, base, chord.is_grace());
-                }
-                continue;
-            }
-
-            // Barlines, clefs and the like are highlighted, and so is the note that gets words.
-            if editor.on_sign || typing_lyrics {
-                primitives.push(DrawPrimitive::Rect {
-                    x: cx - half_width,
-                    y: staff_top - 12.0,
-                    w: 2.0 * half_width,
-                    h: (staff_bottom - staff_top) + 24.0,
-                    radius: 6.0,
-                    fill: Some("accent-soft".to_string()),
-                    stroke: Some("accent-border".to_string()),
-                });
-                continue;
-            }
-
-            // Long enough to reach the note preview
-            let top = (staff_top - 8.0).min(cy - 10.0);
-            let bottom = (staff_bottom + 8.0).max(cy + 10.0);
-            caret = Some(Caret { x: cx, y: top, height: bottom - top });
-
-            let entry = &editor.entry;
-            draw_ghost(&mut primitives, cx, center_y, editor.cursor.pos, entry.duration.base, entry.grace);
+    // A selection shows by itself where the next command applies.
+    if editor.selection.as_ref().is_some_and(|s| !s.is_empty()) {
+        if let Some(index) = editor.ghost_in_chord() {
+            let chord = &staff.items[index];
+            let dx = placements(&score.staves)[staff_idx][index].head_dx;
+            let x = head_center(Some(chord), xs[index]) + dx;
+            let base = chord.notes()[0].duration.base;
+            draw_ghost(&mut out.on_top, x, center_y, editor.cursor.pos, base, chord.is_grace());
         }
+        return out;
     }
 
-    names.extend(text_labels);
-    names.extend(rehearsal_labels);
-    LayoutScene {
-        width: max_x,
-        height,
-        staff_space: STAFF_LINE_SPACING,
-        primitives,
-        bar_warnings,
-        lyric_field,
-        cursor,
-        caret,
-        names,
-        text_at_cursor,
-        rehearsal_at_cursor,
+    // Barlines, clefs and the like are highlighted, and so is the note that gets words.
+    if on_item {
+        out.on_top.push(DrawPrimitive::Rect {
+            x: cx - half_width,
+            y: staff_top - 12.0,
+            w: 2.0 * half_width,
+            h: (staff_bottom - staff_top) + 24.0,
+            radius: 6.0,
+            fill: Some("accent-soft".to_string()),
+            stroke: Some("accent-border".to_string()),
+        });
+        return out;
     }
+
+    // Long enough to reach the note preview
+    let top = (staff_top - 8.0).min(cy - 10.0);
+    let bottom = (staff_bottom + 8.0).max(cy + 10.0);
+    out.caret = Some(Caret { x: cx, y: top, height: bottom - top });
+
+    let entry = &editor.entry;
+    draw_ghost(&mut out.on_top, cx, center_y, editor.cursor.pos, entry.duration.base, entry.grace);
+    out
 }
 
 /// The note that would be entered at `x`, with its ledger lines outside the staff
@@ -797,10 +903,14 @@ pub(crate) struct SystemSlice<'a> {
     pub top_y: f32,
     /// From the whole score, not only the part in this slice.
     pub rows: &'a StaffRows,
+    /// Of the whole score, too; see `voices::placements`.
+    pub placements: &'a [Vec<Placement>],
     pub left: f32,
     pub right: f32,
     /// The entry whose filler rests to show; see `Placement::filler`.
     pub fillers_of: Option<usize>,
+    /// Small text is larger on paper.
+    pub on_paper: bool,
     /// See `draw_bar_numbers`.
     pub bar_number_interval: u16,
 }
@@ -809,7 +919,7 @@ pub(crate) struct Music {
     pub primitives: Vec<DrawPrimitive>,
     /// Which of them belong to each entry of the score. Voices on one staff share theirs.
     pub staves: Vec<Range<usize>>,
-    texts: Vec<DrawnText>,
+    pub texts: Vec<DrawnText>,
 }
 
 /// Draws the staff lines and music of one system, without anything that only the editor shows, and
@@ -820,9 +930,11 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
         item_xs,
         top_y,
         rows,
+        placements,
         left,
         right,
         fillers_of,
+        on_paper,
         bar_number_interval,
     } = *slice;
     let mut primitives = Vec::new();
@@ -845,7 +957,6 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
 
     draw_group_signs(&mut primitives, score, rows, top_y, left);
 
-    let placements = placements(&score.staves);
     // Where drawing the current staff began, and the barlines of each staff
     let mut drawn = 0;
     let mut bars: Vec<Vec<(f32, BarlineType)>> = Vec::new();
@@ -1055,8 +1166,7 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
         // Clear of the notes of every voice, so not before all are drawn
         if !shares_staff(&score.staves, staff_idx + 1) {
             let notes = drawn..primitives.len();
-            // On paper, where nothing is filled in, small text is larger.
-            let tempo_scale = if fillers_of.is_none() { SMALL_TEXT_SCALE } else { 1.0 };
+            let tempo_scale = if on_paper { SMALL_TEXT_SCALE } else { 1.0 };
             for voice in group(&score.staves, staff_idx) {
                 let items = &score.staves[voice].items;
                 let range = &item_ranges[voice];
@@ -1065,7 +1175,6 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
             // Over the top staff, counted along its first voice
             if bars.len() == 1 {
                 let (items, range) = (&score.staves[0].items, item_ranges[0].clone());
-                let on_paper = fillers_of.is_none();
                 draw_bar_numbers(&mut primitives, drawn, items, range, &item_xs[0], staff_top, bar_number_interval, on_paper);
             }
             for voice in group(&score.staves, staff_idx) {
@@ -1742,7 +1851,7 @@ mod tests {
         let xs: Vec<f32> = tracks[0].steps.iter().map(|s| s.x).collect();
         assert_eq!(xs, heads);
         assert!(xs[1] - xs[0] >= 4.0 * 34.0);
-        assert!(tracks[1].y > tracks[0].y);
+        assert!(tracks[1].steps[0].y > tracks[0].steps[0].y);
     }
 
     #[test]
@@ -1838,7 +1947,7 @@ mod tests {
         ] {
             ed.apply(cmd);
         }
-        let xs = system_item_xs(&ed.score.staves, first_item_x(&ed.score));
+        let xs = crate::selection::item_xs(&ed.score);
         let ghost = |ed: &EditorState| {
             let scene = build_layout(ed);
             let x = scene.primitives.iter().find_map(|p| match p {
@@ -1914,7 +2023,7 @@ mod tests {
 
 /// Nothing may be drawn over a text, whatever is around it.
 #[cfg(test)]
-mod overlaps {
+pub(crate) mod overlaps {
     use super::*;
     use crate::endings::EndingPasses;
     use crate::jumps::FlowMark;
@@ -2086,26 +2195,32 @@ mod overlaps {
         }
     }
 
+    /// Always the same score for a seed. Every third one has two voices on the first staff.
+    pub(crate) fn random_score(seed: u64) -> EditorState {
+        let mut dice = Dice(seed);
+        let mut ed = EditorState::new();
+        ed.bar_number_interval = (seed % 2) as u16;
+        for staff in &mut ed.score.staves {
+            staff.items.extend(dice.staff());
+        }
+        if seed % 3 == 0 {
+            let mut voice = ed.score.staves[0].clone();
+            voice.voice = crate::model::Voice::Middle;
+            voice.items.truncate(3);
+            // Endings and rehearsal marks are the first voice's.
+            let shared = |i: &StaffItem| matches!(i, StaffItem::Ending(_) | StaffItem::Rehearsal(_));
+            voice.items.extend(dice.staff().into_iter().filter(|i| !shared(i)));
+            ed.score.staves.insert(1, voice);
+        }
+        ed
+    }
+
     #[test]
     fn no_text_runs_into_anything_else() {
         let mut found = Vec::new();
         for seed in 1..=200 {
-            let mut dice = Dice(seed);
-            let mut ed = EditorState::new();
-            ed.bar_number_interval = (seed % 2) as u16;
-            for staff in &mut ed.score.staves {
-                staff.items.extend(dice.staff());
-            }
+            let ed = random_score(seed);
             let voices = seed % 3 == 0;
-            if voices {
-                let mut voice = ed.score.staves[0].clone();
-                voice.voice = crate::model::Voice::Middle;
-                voice.items.truncate(3);
-                // Endings and rehearsal marks are the first voice's.
-                let shared = |i: &StaffItem| matches!(i, StaffItem::Ending(_) | StaffItem::Rehearsal(_));
-                voice.items.extend(dice.staff().into_iter().filter(|i| !shared(i)));
-                ed.score.staves.insert(1, voice);
-            }
             let screen = build_layout(&ed).primitives;
             found.extend(overlaps(&screen, voices).into_iter().map(|o| format!("{seed}: {o}")));
             let lines = crate::pagination::layout_systems(&ed.score, 900.0, ed.bar_number_interval);

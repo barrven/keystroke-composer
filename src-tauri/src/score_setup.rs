@@ -45,6 +45,8 @@ pub enum SetupChange {
     /// One place up or down; see `staff_groups::moved`.
     MoveStaff { staff: usize, up: bool },
     RenameStaff { staff: usize, name: String },
+    /// Renames all staves of the group that this one is in.
+    RenameGroup { staff: usize, name: String },
     /// Joins a staff to the one above it, or parts them.
     JoinStaff { staff: usize, joined: bool },
     /// How the group of a staff is joined.
@@ -148,6 +150,13 @@ pub fn apply(
         SetupChange::Comments(comments) => score.metadata.comments = comments.trim().to_string(),
         SetupChange::RenameStaff { staff, name } => {
             score.staves[groups.get(staff)?.start].name = name.trim().to_string();
+            voices::sync(score, cursor);
+        }
+        SetupChange::RenameGroup { staff, name } => {
+            let joined = staff_groups::groups(&staff_groups::joins(&score.staves));
+            for row in joined.into_iter().find(|g| g.contains(&staff))? {
+                score.staves[groups[row].start].name = name.trim().to_string();
+            }
             voices::sync(score, cursor);
         }
         SetupChange::AddStaff(clef) => {

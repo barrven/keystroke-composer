@@ -171,6 +171,7 @@ keystroke-composer/
         ├── signatures.rs        # Clef, key, time signature and tempo changes
         ├── spacing.rs           # Beat alignment across staves, bars with the wrong beat count
         ├── pagination.rs        # Systems and pages for printing & PDF export
+        ├── page_view.rs         # Editing on pages: where each item is, drawing them, what a click means
         ├── parts.rs             # Single parts of a score, for printing
         ├── pdf.rs               # Writes the print view to a PDF file (Windows)
         ├── layout.rs            # Staff spatial layout -> draw primitives & playhead positions
@@ -206,6 +207,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Shift` + any of these | Select while moving; `Shift+Up/Down` also takes in the next staff |
 | `Ctrl` + mouse wheel | Zoom in or out at the mouse pointer (also a pinch on a touchpad) |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / zoom out / normal size, keeping the cursor in place |
+| `V` | Switch between page view and continuous view |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
 | `Ctrl+Up` / `Ctrl+Down` | Move the selected notes one step in the key (`Ctrl+Shift` moves them an octave), or only the picked note of a chord |
@@ -260,6 +262,12 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
 | `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |
 | `Ctrl+E` | Export as PDF, NoteWorthy text or MIDI |
+
+## Page View
+
+**View > Page View**, or `V`, shows the score on pages while you edit, with the title, line breaks and page breaks it has in print. **View > Continuous View**, or `V` again, goes back to one long line. Everything works the same in both, and the app opens in the view you used last.
+
+The pages have the paper and staff size last chosen in the print panel (`Ctrl+P`). Each view keeps its own zoom. In page view, 100% is the size on paper.
 
 ## Color Themes
 

@@ -53,6 +53,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Multi-measure rests (`multi_rests.rs`, `src/bar-rests.ts`): `R` enters several bars; bars that all staves rest are drawn and printed as one, imported from NoteWorthy and marked in MusicXML
   - Cue notes (`NoteEvent::cue`): small, silent and keeping their time; `Ctrl+G`, the right-click and Insert menus; found in PDF files (`omr/src/cues.rs`), read from and saved to MusicXML, muted in NoteWorthy text
   - Bar numbers over every so many bars (`bar_numbers.rs`, **View > Bar Numbers**), on screen and in print
+  - Page view (`V` or the View menu, `page_view.rs`): editing on pages as they are printed, or on one long line as before
 - **Subtasks / Backlog:**
   - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed; some rehearsal letters without a frame are missed
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -163,9 +164,13 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2026-12-31 | **The bar number interval is in `settings.json`, but chosen in the View menu** | It is about how scores look, and Rust needs it for the layout. Numbers are multiples of the interval, over the top staff only. Room for them is always kept, so switching them on doesn't move the music. |
 | 2027-01-01 | **Cue notes in PDF files are told apart by the size of their heads** (`omr/src/cues.rs`) | The transformer has no symbol for them, and reads about one in ten as a grace note. Each head's area is compared with that of the page's normal notes, and the most likely runs are marked. A rest for the whole bar speaks for cue notes; words such as "Piano" are not used. |
 | 2027-01-01 | **Imported cue notes stay in the score, small and silent** | Picked without the user's word, as the closest to print; leaving them out or importing them as normal notes would be a small change. |
+| 2027-01-01 | **Page view is the print layout, with the paper and staff size of the print panel** (`page_view.rs`, `pagination::page_out`) | What you edit is what prints, and there are no extra settings. Only a last line that ends in a plain barline differs a little: it keeps room for the cursor (`CURSOR_ROOM`). The view itself is kept on the computer, not in the score. |
+| 2027-01-01 | **Scene coordinates have the same unit in both views** (a staff is 48 high); `LayoutScene::scale` says how large to show them | Cursor, selection, fields and clicks work the same way in both. Each view has its own zoom level in `src/zoom.ts`. |
+| 2027-01-01 | **Where items are is asked from a `PageMap`**: one line of music, or the lines on all pages | Pages are laid out again only when something they depend on changes (`PageCache`), so moving the cursor stays fast. |
 
 ## Learnings / Gotchas
 
+- **Code that goes from a point to an item or back must use `EditorState::page_map`** and stay within the range of a `MusicLine`, or it only works on one long line. A new `DrawPrimitive` must be moved in `placed` (`page_view.rs`), and new state that changes the drawing belongs in the key of `PageCache`.
 - **Lyrics or ordinary text in a PDF file:** sung words are as far apart as their notes, a sentence such as an address has the same narrow gap between all words (`is_sentence` in `omr/src/words.rs`). Being under notes says little where there are many notes.
 - **Count bars for the reader with `bar_numbers.rs`**, so that the page, the print and the BAR readout agree. A repeat sign right after a barline doesn't open a bar.
 - **Never take the canvas's own position for the page's:** the canvas moves along while scrolling. Go through `src/page.ts` between window and score coordinates.

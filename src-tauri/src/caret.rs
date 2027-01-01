@@ -2,6 +2,8 @@
 //! `Cursor::item_index` is the item after it. Barlines, clefs, signatures and the like can also be
 //! highlighted by themselves; `EditorState::on_sign` tells that the cursor is on its item then.
 
+use std::ops::Range;
+
 use crate::hairpins::{is_played, item_before, skip_marks, takes_no_place};
 use crate::layout::{head_center, item_span};
 use crate::model::StaffItem;
@@ -96,37 +98,48 @@ fn reach(items: &[StaffItem], xs: &[f32], index: usize) -> (f32, f32) {
     }
 }
 
-/// Items that can be seen. An ending's start and the key of C, for example, can't.
-fn visible<'a>(items: &'a [StaffItem], xs: &'a [f32]) -> impl Iterator<Item = usize> + 'a {
-    (0..items.len()).filter(move |&i| {
+/// Items on a line that can be seen. An ending's start and the key of C, for example, can't.
+fn visible<'a>(items: &'a [StaffItem], xs: &'a [f32], line: &Range<usize>) -> impl Iterator<Item = usize> + 'a {
+    line.clone().filter(move |&i| {
         let (left, right) = reach(items, xs, i);
         !takes_no_place(&items[i]) && right > left
     })
 }
 
-/// The item under the mouse at `x`.
-pub(crate) fn item_at(items: &[StaffItem], xs: &[f32], x: f32) -> Option<usize> {
+/// The item under the mouse at `x`, on a line of music with these items.
+pub(crate) fn item_at(items: &[StaffItem], xs: &[f32], line: &Range<usize>, x: f32) -> Option<usize> {
     let distance = |i: usize| {
         let (left, right) = reach(items, xs, i);
         ((left + right) * 0.5 - x).abs()
     };
-    let hits = visible(items, xs).filter(|&i| {
+    let hits = visible(items, xs, line).filter(|&i| {
         let (left, right) = reach(items, xs, i);
         left <= x && x <= right
     });
     hits.min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
 }
 
+/// The last place on a line. Where the music goes on, that is before its last barline: the place
+/// after that is the start of the next line.
+fn line_end(items: &[StaffItem], line: &Range<usize>) -> usize {
+    let goes_on = line.end < items.len();
+    let barline = || line.clone().rev().take_while(|&i| !is_played(&items[i])).find(|&i| is_barline(&items[i]));
+    if goes_on { barline().unwrap_or(line.end) } else { line.end }
+}
+
 /// Where a click at `x` puts the cursor, and whether it is on a sign there. As in a text, the left
 /// half of a note leads to before it and the right half to after it.
-pub(crate) fn at_x(items: &[StaffItem], xs: &[f32], x: f32) -> (usize, bool) {
-    if let Some(sign) = item_at(items, xs, x).filter(|&i| is_sign(&items[i])) {
+pub(crate) fn at_x(items: &[StaffItem], xs: &[f32], line: &Range<usize>, x: f32) -> (usize, bool) {
+    if let Some(sign) = item_at(items, xs, line, x).filter(|&i| is_sign(&items[i])) {
         return (sign, true);
     }
-    let after = visible(items, xs).find(|&i| match is_played(&items[i]) {
+    let after = visible(items, xs, line).find(|&i| match is_played(&items[i]) {
         true => head_center(Some(&items[i]), xs[i]) > x,
         false => reach(items, xs, i).0 > x,
     });
-    let index = after.unwrap_or(items.len());
-    (index, !takes_notes(items, index))
+    let index = after.unwrap_or_else(|| line_end(items, line));
+    // A repeat sign that opens a line: the place before it is at the end of the line above.
+    let is_above = index == line.start && item_before(items, index).is_some_and(|i| is_played(&items[i]));
+    let opens_line = is_above && items.get(index).is_some_and(is_sign);
+    (index, opens_line || !takes_notes(items, index))
 }

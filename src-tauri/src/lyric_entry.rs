@@ -3,10 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::layout::{first_staff_top, head_center};
-use crate::lyrics::{continues, split_verse, text_width, Lyric, StaffRows, MAX_VERSES, TEXT_SIZE, VERSE_GAP};
+use crate::layout::head_center;
+use crate::lyrics::{continues, split_verse, text_width, Lyric, MAX_VERSES, TEXT_SIZE, VERSE_GAP};
 use crate::model::{Score, StaffItem};
-use crate::selection::item_xs;
+use crate::page_view::PageMap;
 use crate::voices::group;
 
 /// Where to go from a syllable, leaving its hyphen as it is.
@@ -43,11 +43,11 @@ pub fn start(items: &[StaffItem], cursor: usize) -> Option<usize> {
 
 /// Staff, item and verse of the syllable at a point on the page, or of the note that would get
 /// one there: in a line of lyrics, or where the first line under a staff would go.
-pub fn at_point(score: &Score, x: f32, y: f32) -> Option<(usize, usize, u8)> {
+pub(crate) fn at_point(score: &Score, map: &PageMap, x: f32, y: f32) -> Option<(usize, usize, u8)> {
     /// Furthest a point can be from a note without a syllable.
     const REACH: f32 = 30.0;
-    let rows = StaffRows::new(&score.staves);
-    let xs = item_xs(score);
+    let (line, x, y) = map.at(x, y);
+    let xs = &line.xs;
     let has_lyrics = |staff: usize| verses(&score.staves[staff].items) > 0;
     let mut best: Option<(f32, (usize, usize, u8))> = None;
     for (index, staff) in score.staves.iter().enumerate() {
@@ -55,13 +55,13 @@ pub fn at_point(score: &Score, x: f32, y: f32) -> Option<(usize, usize, u8)> {
         if !has_lyrics(index) && group(&score.staves, index).any(has_lyrics) {
             continue;
         }
-        let first_line = first_staff_top(score) + rows.lyrics[index] - TEXT_SIZE * 0.8;
-        let line = ((y - first_line) / VERSE_GAP).floor();
-        if line < 0.0 || line >= f32::from(verses(&staff.items).max(1)) {
+        let first_verse = line.top_y + map.rows.lyrics[index] - TEXT_SIZE * 0.8;
+        let verse = ((y - first_verse) / VERSE_GAP).floor();
+        if verse < 0.0 || verse >= f32::from(verses(&staff.items).max(1)) {
             continue;
         }
-        let verse = line as u8;
-        for (i, item) in staff.items.iter().enumerate().filter(|(_, item)| takes_text(item)) {
+        let verse = verse as u8;
+        for (i, item) in line.ranges[index].clone().map(|i| (i, &staff.items[i])).filter(|(_, item)| takes_text(item)) {
             let distance = (head_center(Some(item), xs[index][i]) - x).abs();
             // On a word, that word counts, even if another note is nearer.
             let word = lyric(item, verse).map_or(0.0, |l| text_width(&l.text) * 0.5 + 3.0);
@@ -178,6 +178,9 @@ fn put(item: &mut StaffItem, verse: u8, syllable: Option<Lyric>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::first_staff_top;
+    use crate::lyrics::StaffRows;
+    use crate::selection::item_xs;
     use crate::model::{Duration, NoteEvent};
 
     fn note() -> StaffItem {
@@ -296,15 +299,15 @@ mod tests {
             let rows = StaffRows::new(&score.staves);
             first_staff_top(&score) + rows.lyrics[staff] + verse * VERSE_GAP - 5.0
         };
-        assert_eq!(at_point(&score, center(1), line(0, 1.0)), Some((0, 1, 1)));
+        assert_eq!(at_point(&score, &PageMap::strip(&score), center(1), line(0, 1.0)), Some((0, 1, 1)));
         // The end of a long word, and a note without one
         let end = center(0) + text_width("strength") * 0.5;
-        assert_eq!(at_point(&score, end, line(0, 0.0)), Some((0, 0, 0)));
-        assert_eq!(at_point(&score, center(2), line(0, 0.0)), Some((0, 2, 0)));
+        assert_eq!(at_point(&score, &PageMap::strip(&score), end, line(0, 0.0)), Some((0, 0, 0)));
+        assert_eq!(at_point(&score, &PageMap::strip(&score), center(2), line(0, 0.0)), Some((0, 2, 0)));
         // Under a staff without lyrics there is room for a first line.
-        assert_eq!(at_point(&score, center(1), line(1, 0.0)), Some((1, 1, 0)));
-        assert_eq!(at_point(&score, center(1), line(1, 1.0)), None);
-        assert_eq!(at_point(&score, center(1), line(0, 0.0) - 60.0), None);
-        assert_eq!(at_point(&score, center(2) + 200.0, line(0, 0.0)), None);
+        assert_eq!(at_point(&score, &PageMap::strip(&score), center(1), line(1, 0.0)), Some((1, 1, 0)));
+        assert_eq!(at_point(&score, &PageMap::strip(&score), center(1), line(1, 1.0)), None);
+        assert_eq!(at_point(&score, &PageMap::strip(&score), center(1), line(0, 0.0) - 60.0), None);
+        assert_eq!(at_point(&score, &PageMap::strip(&score), center(2) + 200.0, line(0, 0.0)), None);
     }
 }
