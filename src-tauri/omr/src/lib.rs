@@ -3,12 +3,14 @@
 //! A network marks the staff lines of a page ([`segments`]), which gives the staves ([`staves`]) and
 //! systems ([`systems`]). Another one reads each staff symbol by symbol ([`reading`]). The symbols are
 //! joined with the [`text`] and [`wedges`] around the staves ([`words`]) and into parts ([`parts`]),
+//! which are named after their [`instruments`],
 //! and written as MusicXML ([`notation`]).
 //!
 //! The networks and much of the code come from homr, see `LICENSE.md`. This crate is licensed under
 //! the AGPL, unlike the rest of the app, which only passes it a file and gets MusicXML back.
 
 pub mod image;
+pub mod instruments;
 pub mod marks;
 pub mod models;
 pub mod notation;
@@ -79,22 +81,28 @@ pub fn read_pdf(
 ) -> Result<String, Error> {
     let document = pages::Document::open(bytes)?;
     let count = document.page_count();
-    let mut read = Vec::new();
+    let mut sections: Vec<parts::Section> = Vec::new();
     let mut heading = words::Heading::default();
     for index in 0..count {
         let Some(drawn) = document.draw(index) else {
             continue;
         };
-        let page = read_page(&drawn, models, read.is_empty(), |share| {
+        let title = heading.title.as_deref().filter(|_| !sections.is_empty());
+        let page = read_page(&drawn, models, sections.is_empty(), title, |share| {
             let done = (index as f32 + share) / count as f32;
             progress(Progress { page: index + 1, pages: count, done })
         })?;
-        if read.is_empty() {
-            heading = page.1;
+        if sections.is_empty() {
+            heading = page.heading;
         }
-        read.push(page.0);
+        match sections.last_mut() {
+            Some(last) if !(page.is_start && last.ends_before(&page.lines, page.part.as_ref())) => {
+                last.pages.push(page.lines);
+            }
+            _ => sections.push(parts::Section { label: page.part, pages: vec![page.lines] }),
+        }
     }
-    let parts = parts::join(&read);
+    let parts = parts::join_sections(&sections);
     if parts.is_empty() {
         return Err(Error::NoMusic);
     }
@@ -105,12 +113,23 @@ pub fn read_pdf(
 const SEGMENTED: f32 = 0.4;
 const READ: f32 = 0.8;
 
+struct Page {
+    lines: parts::Page,
+    heading: words::Heading,
+    /// It has the title of the score.
+    is_start: bool,
+    /// What it is for, if it is the first one of a single part.
+    part: Option<instruments::Label>,
+}
+
+/// `title` is that of the pages before.
 fn read_page(
     drawn: &Image,
     models: &Models,
     is_first: bool,
+    title: Option<&str>,
     mut progress: impl FnMut(f32) -> bool,
-) -> Result<(parts::Page, words::Heading), Error> {
+) -> Result<Page, Error> {
     let page = &drawn.equalized();
     let mut goes_on = true;
     let mut report = |share: f32| {
@@ -127,7 +146,7 @@ fn read_page(
         |slot, options| {
             let staves: Vec<&Staff> = slots[slot].iter().map(|&i| &found[i]).collect();
             let symbols = read_line(page, &classes, &staves, &found, models, options)?;
-            Ok(parts::Line { is_grand_staff: staves.len() > 1, symbols })
+            Ok(parts::Line { is_grand_staff: staves.len() > 1, symbols, label: None })
         },
         |done| report(SEGMENTED + (READ - SEGMENTED) * done as f32 / slots.len() as f32),
     )?;
@@ -147,10 +166,13 @@ fn read_page(
     let marks = marks::find_marks(drawn, &found, &firsts, &texts, &models.text)?;
     let texts = marks::without_marks(texts, &marks, unit);
     words::add_marks(&marks, &found, &firsts, &mut result);
-    let heading = words::add_words(drawn, &heads, &texts, &found, &systems, &mut result, is_first);
+    let again = || words::title_above(&texts, &found[*firsts.first()?]);
+    let is_start = is_first || title.zip(again()).is_some_and(|(a, b)| words::is_same_title(a, &b));
+    let (texts, part) = instruments::take_names(texts, &found, &systems, &mut result, is_start);
+    let heading = words::add_words(drawn, &heads, &texts, &found, &systems, &mut result, is_start);
     words::add_wedges(&wedges::find_wedges(drawn, &found), &found, &systems, &mut result);
     report(1.0)?;
-    Ok((result, heading))
+    Ok(Page { lines: result, heading, is_start, part })
 }
 
 fn read_line(

@@ -432,6 +432,8 @@ When a file from another program has notation the app doesn't support, opening i
 `Ctrl+O` also opens sheet music in PDF files, printed or scanned. The app reads it on your computer, without the internet, in about 15 to 25 seconds a page, and opens it as a new unsaved score. `Esc` stops it.
 
 - **It reads:** notes, rests, chords, ties, slurs, clefs, key and time signatures, tuplets, repeats, dynamics, crescendo and diminuendo wedges, lyrics of all verses, tempo marks and other words, rehearsal letters and numbers in a box or circle, the title, composer and lyricist.
+- **It sets up the instruments:** names beside the staves, such as "Trumpet in B♭", "Hr." or "Clarinette en La", give each staff its name, sound and transposition. On a part for one player, the name above the music does. Names can be in English, German, French or Italian. If a score shows all parts in the same key as they sound, they are not transposed; in C major this can't be told, so check it in **Score Setup**.
+- **Parts of several players in one file** go on staves of their own, if each starts with the title again. The same holds for a part and the full score. Bars that were read wrong in one part shift the rest of it against the others.
 - **It doesn't read:** chord names, pedal marks, fingerings, and words that aren't in Latin letters. Rehearsal letters without a frame are only read if they are large and a page has at least two that follow each other, and numbers without one are not, as they mostly count bars. Tempo marks are taken as quarter notes, or dotted ones.
 - **Check the result.** On clean scans about 98 of 100 notes come out right. Handwritten, torn or skewed pages do much worse.
 

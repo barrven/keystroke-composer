@@ -12,6 +12,8 @@ pub fn build(voice: &[Symbol], has_two_staves: bool) -> Part {
         measure_length: lengths.leading,
         after_time: lengths.after_time.into_iter(),
         part: Part {
+            name: String::new(),
+            sound: None,
             has_two_staves,
             measures: Vec::new(),
             divisions: lengths.division / 4,
