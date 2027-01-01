@@ -28,6 +28,10 @@ impl Staff {
         self.left + ((self.columns.len() - 1) * COLUMN) as f32
     }
 
+    fn length(&self) -> f32 {
+        self.right() - self.left
+    }
+
     /// The height of the lines at `x`. They go on straight beyond the ends of the staff.
     pub fn lines_at(&self, x: f32) -> [f32; LINES] {
         let last = self.columns.len() - 1;
@@ -50,6 +54,23 @@ impl Staff {
         self.lines_at(x)[LINES / 2]
     }
 
+    /// Whether both are in the same place.
+    fn hits(&self, other: &Staff) -> bool {
+        let (left, right) = (self.left.max(other.left), self.right().min(other.right()));
+        if left >= right {
+            return false;
+        }
+        let x = (left + right) / 2.0;
+        let (a, b) = (self.lines_at(x), other.lines_at(x));
+        a[0] < b[LINES - 1] && b[0] < a[LINES - 1]
+    }
+
+    /// The same staff, lower by a number of distances between lines.
+    fn moved(&self, by: f32) -> Staff {
+        let move_group = |group: &[f32; LINES]| group.map(|y| y + by * self.unit);
+        Staff { columns: self.columns.iter().map(move_group).collect(), ..self.clone() }
+    }
+
     /// How much of the shorter one is above or below the other.
     pub fn overlaps(&self, other: &Staff) -> bool {
         let overlap = self.right().min(other.right()) - self.left.max(other.left);
@@ -57,13 +78,87 @@ impl Staff {
     }
 }
 
-/// Finds the staves in the classes of the pixels, from top to bottom.
-pub fn find_staves(classes: &Image) -> Vec<Staff> {
+/// Finds the staves of a page from the classes of its pixels, from top to bottom. One line of a staff
+/// can be too faint to be in the classes.
+pub fn find_staves(page: &Image, classes: &Image) -> Vec<Staff> {
     let columns: Vec<Vec<f32>> =
         (0..classes.width / COLUMN).map(|column| lines_in_column(classes, column)).collect();
+    let mut staves = join_pieces(follow(columns.iter().map(|lines| groups_of_five(lines, None))));
+    staves.retain(Track::is_staff);
+    let mut incomplete: Vec<(usize, Track)> = Vec::new();
+    for missing in 0..LINES {
+        let pieces = follow(columns.iter().enumerate().map(|(column, lines)| {
+            let mut groups = groups_of_five(lines, Some(missing));
+            groups.retain(|group| !staves.iter().any(|staff| staff.covers(column, group)));
+            groups
+        }));
+        let mut rest = Vec::new();
+        for mut track in pieces {
+            match staves.iter_mut().find(|staff| staff.is_piece_of_same_staff(&track, 0.5)) {
+                Some(staff) => {
+                    let dark = |track: &Track| usual_darkness(page, &track.clone().into_staff(&columns));
+                    if dark(&track) < 0.5 * dark(staff) {
+                        continue;
+                    }
+                    track.points.retain(|(column, group)| staff.lacks(*column, group));
+                    staff.join(track);
+                }
+                None => rest.push(track),
+            }
+        }
+        incomplete.extend(join_pieces(rest).into_iter().filter(Track::is_staff).map(|track| (missing, track)));
+    }
+    let mut staves: Vec<Staff> =
+        staves.into_iter().map(|track| track.into_staff(&columns)).collect();
+    staves.sort_by_key(|staff| std::cmp::Reverse(staff.columns.len()));
+    remove_overlapping(&mut staves);
+
+    // Of the others, those that are clear in most columns first.
+    incomplete.sort_by_key(|(_, track)| std::cmp::Reverse(track.points.len()));
+    let mut incomplete: Vec<(usize, Staff)> = (incomplete.into_iter())
+        .map(|(missing, track)| (missing, track.into_staff(&columns)))
+        .collect();
+    let usual = |size: &dyn Fn(&Staff) -> f32| {
+        let all = if staves.is_empty() {
+            incomplete.iter().map(|(_, staff)| size(staff)).collect()
+        } else {
+            staves.iter().map(size).collect::<Vec<_>>()
+        };
+        median(all.into_iter())
+    };
+    let unit = usual(&|staff| staff.unit);
+    let length = usual(&Staff::length);
+    let dark = usual(&|staff| usual_darkness(page, staff));
+    // Four lines of two staves can look like a large one, and the back of the page can shine through.
+    incomplete.retain(|(_, staff)| {
+        (0.6..1.5).contains(&(staff.unit / unit))
+            && staff.length() > 0.5 * length
+            && usual_darkness(page, staff) > 0.5 * dark
+    });
+    let mut incomplete: Vec<Staff> = (incomplete.into_iter())
+        // Where all lines are clear, there is no doubt about the staff.
+        .filter(|(_, staff)| !staves.iter().any(|other| staff.hits(other)))
+        .filter(|(missing, staff)| has_line(page, classes, staff, *missing))
+        .map(|(_, staff)| staff)
+        .collect();
+    remove_overlapping(&mut incomplete);
+    staves.append(&mut incomplete);
+    staves.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    staves
+}
+
+/// 0 if there are no values.
+fn median(values: impl Iterator<Item = f32>) -> f32 {
+    let mut values: Vec<f32> = values.collect();
+    values.sort_by(f32::total_cmp);
+    values.get(values.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// Joins the groups of each column with those of the columns before it.
+fn follow(columns: impl Iterator<Item = Vec<Group>>) -> Vec<Track> {
     let mut tracks: Vec<Track> = Vec::new();
-    for (column, lines) in columns.iter().enumerate() {
-        for group in groups_of_five(lines) {
+    for (column, groups) in columns.enumerate() {
+        for group in groups {
             let best = (tracks.iter_mut())
                 .filter(|track| track.accepts(column, &group))
                 .min_by(|a, b| a.error(column, &group).total_cmp(&b.error(column, &group)));
@@ -74,20 +169,70 @@ pub fn find_staves(classes: &Image) -> Vec<Staff> {
         }
     }
     tracks.retain(|track| track.points.len() >= 3);
+    tracks
+}
+
+fn join_pieces(mut tracks: Vec<Track>) -> Vec<Track> {
     let mut staves: Vec<Track> = Vec::new();
     // Long pieces first, so that they decide where a staff goes.
     tracks.sort_by_key(|track| std::cmp::Reverse(track.points.len()));
     for track in tracks {
-        match staves.iter_mut().find(|staff| staff.is_piece_of_same_staff(&track)) {
+        match staves.iter_mut().find(|staff| staff.is_piece_of_same_staff(&track, 1.0)) {
             Some(staff) => staff.join(track),
             None => staves.push(track),
         }
     }
-    let mut staves: Vec<Staff> =
-        staves.into_iter().filter_map(|track| track.into_staff(&columns)).collect();
-    remove_overlapping(&mut staves);
-    staves.sort_by(|a, b| a.top().total_cmp(&b.top()));
     staves
+}
+
+/// Whether a staff whose other lines are clear also has the line `missing`. Between two others it
+/// must be there. But four lines next to each other can lack the top or the bottom one, or be
+/// something else, such as tablature.
+fn has_line(page: &Image, classes: &Image, staff: &Staff, missing: usize) -> bool {
+    // The fifth line can also be on the other side of the four.
+    let (beyond, other) = match missing {
+        0 => (LINES as f32, staff.moved(1.0)),
+        m if m == LINES - 1 => (-1.0, staff.moved(-1.0)),
+        _ => return true,
+    };
+    let (here, there) = (ink_share(page, staff, missing as f32), ink_share(page, staff, beyond));
+    // Ledger lines, wedges and words can take up to half of the width.
+    if here.max(there) > 0.5 {
+        return here > 1.5 * there;
+    }
+    // Barlines go from the top line to the bottom line.
+    let (here, there) = (find_barlines(classes, staff).len(), find_barlines(classes, &other).len());
+    here >= 2 && here > 2 * there
+}
+
+/// How much darker the page is at the place of `line` than above and below it, in every column of a
+/// staff. The line can also be beyond the staff.
+fn darkness(page: &Image, staff: &Staff, line: f32) -> Vec<f32> {
+    let mean = |x: f32, y: f32| {
+        let left = (x as usize).saturating_sub(COLUMN / 2).min(page.width - COLUMN);
+        let row = (y.round().max(0.0) as usize).min(page.height - 1);
+        page.row(row)[left..left + COLUMN].iter().map(|p| *p as f32).sum::<f32>() / COLUMN as f32
+    };
+    let reach = (0.2 * staff.unit).ceil() as i32;
+    (staff.columns.iter().enumerate())
+        .map(|(column, group)| {
+            let x = staff.left + (column * COLUMN) as f32;
+            let y = group[0] + line * unit_of(group);
+            let darkest = (-reach..=reach).map(|d| mean(x, y + d as f32)).fold(f32::MAX, f32::min);
+            mean(x, y - 0.4 * staff.unit).min(mean(x, y + 0.4 * staff.unit)) - darkest
+        })
+        .collect()
+}
+
+/// In how much of a staff there is a line, however faint, at the place of `line`.
+fn ink_share(page: &Image, staff: &Staff, line: f32) -> f32 {
+    let darkness = darkness(page, staff, line);
+    darkness.iter().filter(|d| **d > 8.0).count() as f32 / darkness.len() as f32
+}
+
+/// How dark the lines of a staff are, apart from a faint one.
+fn usual_darkness(page: &Image, staff: &Staff) -> f32 {
+    median((0..LINES).map(|line| median(darkness(page, staff, line as f32).into_iter())))
 }
 
 /// The heights of the lines in a column of the page.
@@ -123,8 +268,14 @@ fn unit_of(group: &Group) -> f32 {
     (group[LINES - 1] - group[0]) / (LINES - 1) as f32
 }
 
-/// Five lines with even distances, without one more at the same distance.
-fn groups_of_five(lines: &[f32]) -> Vec<Group> {
+/// Five lines with even distances, without one more at the same distance. The line `missing` need not
+/// be there, and is then put where it should be.
+fn groups_of_five(lines: &[f32], missing: Option<usize>) -> Vec<Group> {
+    // The outermost lines that must be there.
+    let first = if missing == Some(0) { 1 } else { 0 };
+    let last = if missing == Some(LINES - 1) { LINES - 2 } else { LINES - 1 };
+    // Four lines must fit better than five to count as a staff.
+    let tolerance = if missing.is_some() { 0.15 } else { 0.25 };
     let nearest = |y: f32| {
         let after = lines.partition_point(|line| *line < y);
         let candidates = lines[after.saturating_sub(1)..(after + 1).min(lines.len())].iter();
@@ -133,7 +284,7 @@ fn groups_of_five(lines: &[f32]) -> Vec<Group> {
     let mut found: Vec<(f32, Group)> = Vec::new();
     for (i, &top) in lines.iter().enumerate() {
         for &bottom in &lines[i + 1..] {
-            let unit = (bottom - top) / (LINES - 1) as f32;
+            let unit = (bottom - top) / (last - first) as f32;
             if unit < SMALLEST_UNIT {
                 continue;
             }
@@ -142,18 +293,26 @@ fn groups_of_five(lines: &[f32]) -> Vec<Group> {
             }
             let mut group = [top; LINES];
             let mut error = 0f32;
+            let mut count = last - first + 1;
             for (line, y) in group.iter_mut().enumerate() {
-                let expected = top + unit * line as f32;
+                let expected = top + unit * (line as f32 - first as f32);
                 *y = nearest(expected).unwrap_or(f32::MAX);
-                error = error.max((*y - expected).abs() / unit);
+                let off = (*y - expected).abs() / unit;
+                if missing == Some(line) && off >= tolerance {
+                    *y = expected;
+                    count -= usize::from((first..=last).contains(&line));
+                } else {
+                    error = error.max(off);
+                }
             }
             // Lines between them mean that this is two staves, or every other line of one.
             let inside = lines.iter().filter(|y| (top..=bottom).contains(*y)).count();
-            if error < 0.25 && inside <= LINES + 1 {
-                let beyond = [top - unit, bottom + unit].iter().any(|&y| {
+            if error < tolerance && inside <= count + 1 {
+                let beyond = [group[0] - unit, group[LINES - 1] + unit].iter().any(|&y| {
                     nearest(y).is_some_and(|line| (line - y).abs() < 0.2 * unit)
                 });
-                let penalty = if beyond { 0.2 } else { 0.0 } + 0.2 * (inside - LINES) as f32;
+                let extra = inside.saturating_sub(count);
+                let penalty = if beyond { 0.2 } else { 0.0 } + 0.2 * extra as f32;
                 found.push((error + penalty, group));
             }
         }
@@ -169,6 +328,7 @@ fn groups_of_five(lines: &[f32]) -> Vec<Group> {
 }
 
 /// Groups of lines in different columns that belong to one staff, from left to right.
+#[derive(Clone)]
 struct Track {
     points: Vec<(usize, Group)>,
 }
@@ -183,9 +343,7 @@ impl Track {
     }
 
     fn unit(&self) -> f32 {
-        let mut units: Vec<f32> = self.points.iter().map(|(_, group)| unit_of(group)).collect();
-        units.sort_by(f32::total_cmp);
-        units[units.len() / 2]
+        median(self.points.iter().map(|(_, group)| unit_of(group)))
     }
 
     /// How far a group is from the last one, in distances between lines.
@@ -222,7 +380,35 @@ impl Track {
         (sy - slope * sx) / n + slope * column as f32
     }
 
-    fn is_piece_of_same_staff(&self, other: &Track) -> bool {
+    /// Whether a group lies over the one that this track has in the same column.
+    fn covers(&self, column: usize, group: &Group) -> bool {
+        let own = self.points.binary_search_by_key(&column, |(column, _)| *column);
+        own.is_ok_and(|i| {
+            let own = &self.points[i].1;
+            own[0] < group[LINES - 1] && group[0] < own[LINES - 1]
+        })
+    }
+
+    /// Whether a group is where this track would be, and not one line off, and the track has nothing
+    /// in the columns around it.
+    fn lacks(&self, column: usize, group: &Group) -> bool {
+        let after = self.points.partition_point(|(c, _)| *c < column);
+        let near = self.points[after.saturating_sub(1)..(after + 1).min(self.points.len())].iter();
+        if near.into_iter().any(|(c, _)| c.abs_diff(column) <= 5) {
+            return false;
+        }
+        let expected = if after == 0 || after == self.points.len() {
+            self.continued_to(column)
+        } else {
+            let ((a, from), (b, to)) = (&self.points[after - 1], &self.points[after]);
+            let (from, to) = (from[LINES / 2], to[LINES / 2]);
+            from + (to - from) * (column - a) as f32 / (b - a) as f32
+        };
+        (group[LINES / 2] - expected).abs() < 0.3 * unit_of(group)
+    }
+
+    /// `tolerance` is how far apart they can be, in distances between lines.
+    fn is_piece_of_same_staff(&self, other: &Track, tolerance: f32) -> bool {
         let unit = self.unit();
         if !(0.8..1.25).contains(&(other.unit() / unit)) {
             return false;
@@ -236,7 +422,7 @@ impl Track {
             let close = other.points.iter().filter(|(column, group)| {
                 let after = self.points.partition_point(|(c, _)| c < column);
                 let near = [after.saturating_sub(1), after.min(self.points.len() - 1)];
-                near.iter().any(|&i| (self.points[i].1[LINES / 2] - group[LINES / 2]).abs() < unit)
+                near.iter().any(|&i| (self.points[i].1[LINES / 2] - group[LINES / 2]).abs() < tolerance * unit)
             });
             return close.count() * 2 > other.points.len();
         };
@@ -244,7 +430,7 @@ impl Track {
         let distance = (self.continued_to(middle) - other.continued_to(middle)).abs();
         // Staves next to each other, as in two columns, are further apart.
         let gap = here.abs_diff(there) as f32 * COLUMN as f32;
-        distance < unit && gap < 40.0 * unit
+        distance < tolerance * unit && gap < 40.0 * unit
     }
 
     fn join(&mut self, other: Track) {
@@ -255,15 +441,16 @@ impl Track {
         }
     }
 
+    /// Whether this is long enough, and without too many gaps.
+    fn is_staff(&self) -> bool {
+        let length = self.last().0 - self.first().0;
+        (length * COLUMN) as f32 > SHORTEST_STAFF * self.unit() && self.points.len() * 4 >= length
+    }
+
     /// Fills the gaps, removes outliers and follows the lines to their ends.
-    fn into_staff(self, columns: &[Vec<f32>]) -> Option<Staff> {
+    fn into_staff(self, columns: &[Vec<f32>]) -> Staff {
         let unit = self.unit();
         let (start, end) = (self.first().0, self.last().0);
-        if ((end - start) * COLUMN) as f32 <= SHORTEST_STAFF * unit
-            || self.points.len() * 4 < end - start
-        {
-            return None;
-        }
         let mut lines: Vec<Group> = Vec::with_capacity(end - start + 1);
         for pair in self.points.windows(2) {
             let ((a, from), (b, to)) = (&pair[0], &pair[1]);
@@ -297,11 +484,11 @@ impl Track {
             start -= step;
         }
         before.extend(lines);
-        Some(Staff {
+        Staff {
             left: (start * COLUMN + COLUMN / 2) as f32,
             columns: before,
             unit,
-        })
+        }
     }
 }
 
@@ -352,21 +539,11 @@ pub fn find_barlines(classes: &Image, staff: &Staff) -> Vec<f32> {
     groups.into_iter().filter(|g| !has_notehead(g)).map(|(a, b)| (a + b) / 2.0).collect()
 }
 
-/// Keeps the longer one of two staves in the same place.
+/// Keeps the first one of two staves in the same place.
 fn remove_overlapping(staves: &mut Vec<Staff>) {
-    staves.sort_by_key(|staff| std::cmp::Reverse(staff.columns.len()));
     let mut kept: Vec<Staff> = Vec::new();
     for staff in staves.drain(..) {
-        let hits = |other: &Staff| {
-            let (left, right) = (staff.left.max(other.left), staff.right().min(other.right()));
-            if left >= right {
-                return false;
-            }
-            let x = (left + right) / 2.0;
-            let (a, b) = (staff.lines_at(x), other.lines_at(x));
-            a[0] < b[LINES - 1] && b[0] < a[LINES - 1]
-        };
-        if !kept.iter().any(hits) {
+        if !kept.iter().any(|other| staff.hits(other)) {
             kept.push(staff);
         }
     }
@@ -394,9 +571,79 @@ mod tests {
         image
     }
 
+    /// Finds the staves where the page is as dark as `classes` says.
+    fn staves_of(classes: &Image) -> Vec<Staff> {
+        find_staves(&ink(classes, 0), classes)
+    }
+
+    fn ink(classes: &Image, value: u8) -> Image {
+        let pixels = classes.pixels.iter().map(|&p| if p == STAFF_LINE { value } else { 255 });
+        Image { pixels: pixels.collect(), ..*classes }
+    }
+
+    /// Takes a line of the staff at `top`, which is not tilted, out of an image.
+    fn erase(image: &mut Image, top: usize, line: usize, value: u8) {
+        let y = top + line * 15;
+        image.pixels[y * 1000..(y + 2) * 1000].iter_mut().filter(|p| **p != 255).for_each(|p| *p = value);
+    }
+
+    #[test]
+    fn finds_staves_with_a_faint_line() {
+        for line in 0..LINES {
+            let mut classes = page(&[100.0, 300.0], 0.0);
+            let mut drawn = ink(&classes, 0);
+            erase(&mut classes, 300, line, 0);
+            erase(&mut drawn, 300, line, 235);
+            let staves = find_staves(&drawn, &classes);
+            assert_eq!(staves.len(), 2, "line {line}");
+            assert!((staves[1].lines_at(500.0)[0] - 300.5).abs() < 1.0, "line {line}");
+            assert!(staves[1].left < 115.0 && staves[1].right() > 885.0);
+        }
+    }
+
+    #[test]
+    fn finds_staves_without_an_inner_line() {
+        for line in 1..LINES - 1 {
+            let mut classes = page(&[100.0], 0.0);
+            erase(&mut classes, 100, line, 0);
+            let staves = staves_of(&classes);
+            assert_eq!(staves.len(), 1, "line {line}");
+            assert!((staves[0].lines_at(500.0)[line] - 100.5 - 15.0 * line as f32).abs() < 1.0);
+        }
+    }
+
+    #[test]
+    fn barlines_show_where_an_outer_line_was() {
+        for line in [0, LINES - 1] {
+            let mut classes = page(&[100.0], 0.0);
+            erase(&mut classes, 100, line, 0);
+            // Four lines alone could be tablature.
+            assert!(staves_of(&classes).is_empty());
+            for x in [250, 500, 750] {
+                for y in 100..162 {
+                    classes.pixels[y * 1000 + x] = STEM_OR_REST;
+                }
+            }
+            let staves = staves_of(&classes);
+            assert_eq!(staves.len(), 1, "line {line}");
+            assert!((staves[0].lines_at(500.0)[0] - 100.5).abs() < 1.0, "line {line}");
+        }
+    }
+
+    #[test]
+    fn ignores_the_back_of_the_page() {
+        let mut classes = page(&[100.0, 300.0], 0.0);
+        let mut drawn = ink(&classes, 0);
+        erase(&mut classes, 300, 2, 0);
+        for line in 0..LINES {
+            erase(&mut drawn, 300, line, 235);
+        }
+        assert_eq!(find_staves(&drawn, &classes).len(), 1);
+    }
+
     #[test]
     fn finds_tilted_staves_with_gaps() {
-        let staves = find_staves(&page(&[100.0, 300.0, 420.0], 0.04));
+        let staves = staves_of(&page(&[100.0, 300.0, 420.0], 0.04));
         assert_eq!(staves.len(), 3);
         let first = &staves[0];
         assert!((first.unit - 15.0).abs() < 0.5);
@@ -406,11 +653,11 @@ mod tests {
 
     #[test]
     fn ignores_other_lines() {
-        assert!(find_staves(&page(&[], 0.0)).is_empty());
+        assert!(staves_of(&page(&[], 0.0)).is_empty());
         let mut image = page(&[], 0.0);
         for y in [100, 115, 130] {
             image.pixels[y * 1000 + 100..y * 1000 + 900].fill(STAFF_LINE);
         }
-        assert!(find_staves(&image).is_empty());
+        assert!(staves_of(&image).is_empty());
     }
 }

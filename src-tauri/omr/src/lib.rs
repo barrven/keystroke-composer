@@ -138,7 +138,7 @@ fn read_page(
     };
     report(0.0)?;
     let classes = segments::segment(page, &models.segmentation, |share| report(share * SEGMENTED))?;
-    let found = staves::find_staves(&classes);
+    let found = staves::find_staves(page, &classes);
     let systems = systems::find_systems(page, &classes, &found, &models.staff_relations)?;
     let slots: Vec<&Vec<usize>> = systems.iter().flatten().collect();
     let lines = workers::in_parallel(
