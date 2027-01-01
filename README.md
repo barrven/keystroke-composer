@@ -449,7 +449,7 @@ When a file from another program has notation the app doesn't support, opening i
 
 To read files without the app: `cd src-tauri && cargo run --release -p omr --example read <folder> <file.pdf>`.
 
-The reader in `src-tauri/omr/` is built on [homr](https://github.com/liebharc/homr), rewritten in Rust, and uses its trained models. Words are read with models by [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). It has [its own license](src-tauri/omr/LICENSE.md): AGPL-3.0 for the code, with homr's permission to use it in apps under other licenses, CC BY-SA 4.0 for homr's models and Apache-2.0 for PaddleOCR's.
+The reader in `src-tauri/omr/` is built on [homr](https://github.com/liebharc/homr), rewritten in Rust, and uses its trained models. Words are read with models by [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). A small model of this project, trained with `tools/train_signs.py`, checks the clefs and accidentals. The reader has [its own license](src-tauri/omr/LICENSE.md): AGPL-3.0 for the code, with homr's permission to use it in apps under other licenses, CC BY-SA 4.0 for homr's models and Apache-2.0 for PaddleOCR's.
 
 ## Roadmap
 

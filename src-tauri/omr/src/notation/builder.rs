@@ -2,6 +2,7 @@
 
 use super::model::{BeamState, Measure, Note, Part, Sign, Tremolo};
 use super::timing::{groups_of, measure_lengths, time_signature_of, Group};
+use crate::second_look::raised_by;
 use crate::symbol::{Length, Syllable, Symbol, WedgeEnd, EMPTY, NONE};
 
 pub fn build(voice: &[Symbol], has_two_staves: bool) -> Part {
@@ -396,12 +397,5 @@ fn pitch_of(symbol: &Symbol) -> Option<(char, i32, i32)> {
     let mut chars = symbol.pitch.chars();
     let step = chars.next().filter(char::is_ascii_uppercase)?;
     let octave = chars.as_str().parse().ok()?;
-    let alter = match symbol.lift.as_str() {
-        "#" => 1,
-        "##" => 2,
-        "b" => -1,
-        "bb" => -2,
-        _ => 0,
-    };
-    Some((step, alter, octave))
+    Some((step, raised_by(symbol), octave))
 }

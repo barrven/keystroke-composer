@@ -157,6 +157,8 @@ pub struct Symbol {
     pub rhythm: String,
     pub pitch: String,
     pub lift: String,
+    /// How likely the lift is right, from 0 to 1.
+    pub lift_certainty: f32,
     pub articulation: String,
     pub slur: String,
     pub position: String,
@@ -196,6 +198,7 @@ impl Symbol {
             rhythm,
             pitch,
             lift,
+            lift_certainty: 1.0,
             articulation,
             slur,
             position,

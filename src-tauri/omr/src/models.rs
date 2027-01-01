@@ -58,6 +58,8 @@ pub struct Models {
     pub encoder: Network,
     /// Tells what is on it, symbol by symbol.
     pub decoder: Decoder,
+    /// Where there are clefs and accidentals on a staff.
+    pub signs: Network,
     /// Where there is text on a page.
     pub text_places: Network,
     /// Reads a line of text.
@@ -80,6 +82,7 @@ impl Models {
                 numbers: Network::load(folder, "numbers.onnx")?,
                 encoder: join(encoder)?,
                 decoder: Decoder::new(join(decoder)?)?,
+                signs: Network::load(folder, "signs.onnx")?,
                 text_places: Network::load(folder, "text_places.onnx")?,
                 text: TextReader::load(folder)?,
             })
@@ -101,6 +104,8 @@ const BRANCHES: [&str; 6] = [
 ];
 const FEEDBACK: [(&str, usize); 5] =
     [("rhythms", 0), ("pitchs", 1), ("lifts", 2), ("articulations", 4), ("slurs", 5)];
+/// The branch that tells how much a note is raised.
+const LIFT: usize = 2;
 const START: usize = 1;
 const END: usize = 2;
 /// Longer than any staff the decoder was trained with.
@@ -112,6 +117,8 @@ pub struct Decoded {
     pub branches: [usize; 6],
     /// Roughly where in the picture it looked, in pixels.
     pub place: (f32, f32),
+    /// The likelihood of the best number for the lift.
+    pub lift_certainty: f32,
 }
 
 pub struct Decoder {
@@ -142,12 +149,14 @@ impl Decoder {
         })
     }
 
-    /// Reads the symbols of a staff from what the encoder saw.
+    /// Reads the symbols of a staff from what the encoder saw. `correct` may change each of them
+    /// before the decoder goes on from it.
     pub fn read(
         &self,
         seen: &[f32],
         shape: [usize; 3],
         options: &RunOptions,
+        mut correct: impl FnMut(&mut [usize; 6], (f32, f32)),
     ) -> Result<Vec<Decoded>, Error> {
         let seen = NdTensorView::from_data(shape, seen);
         let mut cache: Vec<Value> =
@@ -169,8 +178,13 @@ impl Decoder {
             let mut results = results.map_err(failed)?;
             cache = results.split_off(BRANCHES.len() + 1);
             let place = results.pop().map(floats).transpose()?.unwrap_or_default();
-            for (best, scores) in last.iter_mut().zip(results) {
-                *best = best_of(&floats(scores)?);
+            let mut lift_certainty = 1.0;
+            for (branch, (best, scores)) in last.iter_mut().zip(results).enumerate() {
+                let scores = floats(scores)?;
+                *best = best_of(&scores);
+                if branch == LIFT {
+                    lift_certainty = softmax(&scores)[*best];
+                }
             }
             if last[0] == END {
                 break;
@@ -179,7 +193,8 @@ impl Decoder {
                 [x, y, ..] => (x, y),
                 _ => (f32::NAN, f32::NAN),
             };
-            symbols.push(Decoded { branches: last, place });
+            correct(&mut last, place);
+            symbols.push(Decoded { branches: last, place, lift_certainty });
         }
         Ok(symbols)
     }
@@ -242,6 +257,11 @@ impl TextReader {
 pub fn best_of(scores: &[f32]) -> usize {
     let best = scores.iter().enumerate().reduce(|a, b| if b.1 > a.1 { b } else { a });
     best.map_or(0, |(i, _)| i)
+}
+
+/// Turns a score for yes or no into a probability.
+pub fn sigmoid(score: f32) -> f32 {
+    1.0 / (1.0 + (-score).exp())
 }
 
 /// Turns scores into probabilities.

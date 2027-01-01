@@ -19,7 +19,9 @@ pub mod numbers;
 pub mod pages;
 pub mod parts;
 pub mod reading;
+pub mod second_look;
 pub mod segments;
+pub mod signs;
 pub mod staves;
 pub mod strips;
 pub mod symbol;
@@ -186,10 +188,14 @@ fn read_line(
     options: &RunOptions,
 ) -> Result<Vec<Symbol>, Error> {
     let strip = strips::Strip::cut(page, staves, all);
-    let mut symbols = reading::read_symbols(&strip.image, models, options)?;
+    let signs = staves.iter().map(|staff| strip.find_signs(page, staff, &models.signs, options));
+    let signs = signs.collect::<Result<Vec<_>, Error>>()?;
+    let guide = second_look::Guide::new(signs.clone(), strip.unit());
+    let mut symbols = reading::read_symbols(&strip.image, guide, models, options)?;
     if staves.len() == 1 {
         symbols = symbol::only_upper_staff(&symbols);
     }
+    second_look::correct_accidentals(&mut symbols, &signs, strip.unit());
     let (top, bottom) = strip.staves[0];
     let lines = numbers::Lines { top, unit: (bottom - top) / 4.0 };
     let barlines: Vec<f32> =
