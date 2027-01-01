@@ -22,7 +22,7 @@ const SAVE_FILTERS = [
   { name: "Compressed MusicXML", extensions: ["mxl"] },
   { name: "Keystroke Composer", extensions: ["ksc"] },
 ];
-const SCORES = ["musicxml", "xml", "mxl", "mscz", "mscx", "nwc", "nwctxt", "ksc"];
+const SCORES = ["musicxml", "xml", "mxl", "mscz", "mscx", "musx", "nwc", "nwctxt", "ksc"];
 const OPEN_FILTERS = [
   { name: "Scores and PDF", extensions: [...SCORES, "pdf"] },
   { name: "Scores", extensions: SCORES },

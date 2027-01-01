@@ -11,31 +11,15 @@ use std::collections::{HashMap, HashSet};
 use roxmltree::{Document, Node, ParsingOptions};
 
 use super::piece::{
-    Bar, BarInfo, Clef, Event, Group, Losses, Mark, Note, Part, Piece, Staff, Syllable, QUARTER,
+    is_dynamic, mark_order, reduced, use_three_voices, Bar, BarInfo, Clef, Event, Group, Losses, Mark,
+    Note, Part, Piece, Staff, Syllable, LENGTHS, QUARTER, WHOLE,
 };
-use super::{read_entry, Zip};
+use super::{child, children, read_entry, value, Zip};
 use crate::jumps::FlowMark;
 use crate::model::{BeamMode, StemMode};
 
-const WHOLE: i64 = 4 * QUARTER;
 /// MuseScore 2 counts time in these.
 const OLD_TICKS_PER_QUARTER: i64 = 480;
-
-const LENGTHS: [(&str, i64); 13] = [
-    ("maxima", 8 * WHOLE),
-    ("long", 4 * WHOLE),
-    ("breve", 2 * WHOLE),
-    ("whole", WHOLE),
-    ("half", WHOLE / 2),
-    ("quarter", QUARTER),
-    ("eighth", QUARTER / 2),
-    ("16th", QUARTER / 4),
-    ("32nd", QUARTER / 8),
-    ("64th", QUARTER / 16),
-    ("128th", QUARTER / 32),
-    ("256th", QUARTER / 64),
-    ("512th", QUARTER / 128),
-];
 
 pub(super) fn read(bytes: &[u8], losses: &mut Losses) -> Result<Piece, String> {
     let unpacked;
@@ -1069,19 +1053,6 @@ impl<'a, 'l> Reader<'a, 'l> {
 
 // ---- Values ----------------------------------------------------------------------------------
 
-fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
-    node.children().find(|n| n.has_tag_name(name))
-}
-
-fn children<'a: 'i, 'i>(node: Node<'a, 'i>, name: &'static str) -> impl Iterator<Item = Node<'a, 'i>> {
-    node.children().filter(move |n| n.has_tag_name(name))
-}
-
-/// The trimmed text of a child, if there is one.
-fn value<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
-    child(node, name).map(|n| n.text().unwrap_or_default().trim())
-}
-
 /// The bars of a staff. A rest over several bars is written in addition to the bars it stands for.
 fn bars_of<'a: 'i, 'i>(staff: Node<'a, 'i>) -> impl Iterator<Item = Node<'a, 'i>> {
     children(staff, "Measure").filter(|m| child(*m, "multiMeasureRest").is_none())
@@ -1172,15 +1143,6 @@ fn tuplet_ratio(node: Node) -> (i64, i64) {
     )
 }
 
-fn reduced(a: i64, b: i64) -> (i64, i64) {
-    let (mut x, mut y) = (a, b);
-    while y != 0 {
-        (x, y) = (y, x % y);
-    }
-    // Plain tuplets keep their own numbers, such as 6 in the time of 4.
-    if b == 0 || a == b { (1, 1) } else if a.max(b) > 100 { (a / x, b / x) } else { (a, b) }
-}
-
 fn chromatic(instrument: Option<Node>) -> i32 {
     let semitones = instrument.and_then(|i| value(i, "transposeChromatic")?.parse().ok());
     semitones.unwrap_or(0)
@@ -1209,35 +1171,8 @@ fn clef_named(name: &str) -> Clef {
     Clef { sign, line: line.filter(|_| !is_octave).unwrap_or(usual) as u8, octave }
 }
 
-/// Moves the fourth voice into a place that is free in the same bar. The app has three voices on a
-/// staff, and few scores have four at the same time. Where one does, all stay as they are.
-fn use_three_voices(bars: &mut [Bar]) {
-    let free = |bar: &Bar| bar.voices[..3].iter().rposition(|v| v.iter().all(|e| e.notes.is_empty()));
-    let has_fourth = |bar: &Bar| bar.voices[3].iter().any(|e| !e.notes.is_empty());
-    if bars.iter().any(|bar| has_fourth(bar) && free(bar).is_none()) {
-        return;
-    }
-    for bar in bars {
-        let fourth = std::mem::take(&mut bar.voices[3]);
-        if let (true, Some(place)) = (fourth.iter().any(|e| !e.notes.is_empty()), free(bar)) {
-            bar.voices[place] = fourth;
-        }
-    }
-}
-
 fn has_clef_at_start(bar: &Bar) -> bool {
     bar.marks.iter().any(|(at, mark)| *at == 0 && matches!(mark, Mark::Clef(_)))
-}
-
-/// The usual order of signs at one place.
-fn mark_order(mark: &Mark) -> u8 {
-    match mark {
-        Mark::Clef(_) => 0,
-        Mark::Key(_) => 1,
-        Mark::Time { .. } => 2,
-        Mark::WedgeEnd { .. } => 3,
-        _ => 4,
-    }
 }
 
 fn is_below(node: Node) -> bool {
@@ -1250,15 +1185,6 @@ fn is_below(node: Node) -> bool {
             height.map_or(node.has_tag_name("Expression") || style == "expression", |y| y > 4.0)
         }
     }
-}
-
-fn is_dynamic(name: &str) -> bool {
-    matches!(
-        name,
-        "pppppp" | "ppppp" | "pppp" | "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" | "ffff"
-            | "fffff" | "ffffff" | "sf" | "sfz" | "sff" | "sffz" | "sfp" | "sfpp" | "fp" | "rf" | "rfz"
-            | "fz" | "pf" | "n"
-    )
 }
 
 /// Where a jump leads and how far the music then goes.

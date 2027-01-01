@@ -4,13 +4,16 @@
 //! by `musicxml::import_converted`. That way, building staves, voices, slurs and accidentals is
 //! the same for all of them.
 //!
+//! - Finale 2014 to 27 (`.musx`): zipped, scrambled and packed XML. See `finale`.
 //! - MuseScore 2 to 4 (`.mscz`, `.mscx`): XML, by itself or zipped. See `musescore`.
 
+mod finale;
 mod musescore;
 mod piece;
 
 use std::io::{Cursor, Read};
 
+use roxmltree::Node;
 use zip::ZipArchive;
 
 use crate::musicxml::{import_converted, MusicXmlImport};
@@ -23,6 +26,13 @@ const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
 pub fn import_musescore(bytes: &[u8]) -> Result<MusicXmlImport, String> {
     let mut losses = Losses::default();
     let piece = musescore::read(bytes, &mut losses)?;
+    convert(&piece, losses)
+}
+
+/// Opens a Finale file (`.musx`).
+pub fn import_finale(bytes: &[u8]) -> Result<MusicXmlImport, String> {
+    let mut losses = Losses::default();
+    let piece = finale::read(bytes, &mut losses)?;
     convert(&piece, losses)
 }
 
@@ -47,6 +57,19 @@ fn read_entry(zip: &mut Zip, name: &str) -> Result<Vec<u8>, String> {
         return Err("The file is too large to open".to_string());
     }
     Ok(data)
+}
+
+fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
+    node.children().find(|n| n.has_tag_name(name))
+}
+
+fn children<'a: 'i, 'i>(node: Node<'a, 'i>, name: &'static str) -> impl Iterator<Item = Node<'a, 'i>> {
+    node.children().filter(move |n| n.has_tag_name(name))
+}
+
+/// The trimmed text of a child, if there is one.
+fn value<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
+    child(node, name).map(|n| n.text().unwrap_or_default().trim())
 }
 
 #[cfg(test)]

@@ -121,6 +121,9 @@ pub(super) struct Event {
     pub slur_ends: Vec<String>,
     pub lyrics: Vec<Syllable>,
     pub beam: BeamMode,
+    /// MusicXML's name for what the outermost beam does here (`begin`, `continue`, `end`), from a
+    /// file that says it for every note. Then notes without it have flags.
+    pub beam_drawn: Option<&'static str>,
     pub stem: StemMode,
     pub fermata: bool,
     /// MusicXML's names for the articulations.
@@ -145,6 +148,71 @@ pub(super) struct Note {
     pub tie: bool,
     /// A drum: `step` is only where it is printed.
     pub unpitched: bool,
+}
+
+pub(super) const WHOLE: i64 = 4 * QUARTER;
+
+/// MusicXML's names for written lengths.
+pub(super) const LENGTHS: [(&str, i64); 13] = [
+    ("maxima", 8 * WHOLE),
+    ("long", 4 * WHOLE),
+    ("breve", 2 * WHOLE),
+    ("whole", WHOLE),
+    ("half", WHOLE / 2),
+    ("quarter", QUARTER),
+    ("eighth", QUARTER / 2),
+    ("16th", QUARTER / 4),
+    ("32nd", QUARTER / 8),
+    ("64th", QUARTER / 16),
+    ("128th", QUARTER / 32),
+    ("256th", QUARTER / 64),
+    ("512th", QUARTER / 128),
+];
+
+pub(super) fn reduced(a: i64, b: i64) -> (i64, i64) {
+    let (mut x, mut y) = (a, b);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    // Plain tuplets keep their own numbers, such as 6 in the time of 4.
+    if b == 0 || a == b { (1, 1) } else if a.max(b) > 100 { (a / x, b / x) } else { (a, b) }
+}
+
+/// Moves the fourth voice into a place that is free in the same bar. The app has three voices on a
+/// staff, and few scores have four at the same time. Where one does, all stay as they are.
+pub(super) fn use_three_voices(bars: &mut [Bar]) {
+    let free = |bar: &Bar| bar.voices[..3].iter().rposition(|v| v.iter().all(|e| e.notes.is_empty()));
+    let has_fourth = |bar: &Bar| bar.voices[3].iter().any(|e| !e.notes.is_empty());
+    if bars.iter().any(|bar| has_fourth(bar) && free(bar).is_none()) {
+        return;
+    }
+    for bar in bars {
+        let fourth = std::mem::take(&mut bar.voices[3]);
+        if let (true, Some(place)) = (fourth.iter().any(|e| !e.notes.is_empty()), free(bar)) {
+            bar.voices[place] = fourth;
+        }
+    }
+}
+
+/// The usual order of signs at one place.
+pub(super) fn mark_order(mark: &Mark) -> u8 {
+    match mark {
+        Mark::Clef(_) => 0,
+        Mark::Key(_) => 1,
+        Mark::Time { .. } => 2,
+        Mark::WedgeEnd { .. } => 3,
+        _ => 4,
+    }
+}
+
+/// Whether MusicXML has an element of this name for a dynamic.
+pub(super) fn is_dynamic(name: &str) -> bool {
+    matches!(
+        name,
+        "pppppp" | "ppppp" | "pppp" | "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" | "ffff"
+            | "fffff" | "ffffff" | "sf" | "sfz" | "sff" | "sffz" | "sfp" | "sfpp" | "fp" | "rf" | "rfz"
+            | "fz" | "pf" | "n"
+    )
 }
 
 /// What can't be kept, counted by kind in the order first seen.
@@ -568,6 +636,9 @@ fn write_event(
         }
         if let Some(staff) = staff {
             x.text("staff", staff);
+        }
+        if let (Some(beam), 0) = (event.beam_drawn, i) {
+            x.text_with("beam", &[("number", "1")], beam);
         }
         let beams = [(BeamMode::Join, "beam-join"), (BeamMode::Break, "beam-break"), (BeamMode::Flag, "beam-flag")];
         let stems = [(StemMode::Up, "stem-up"), (StemMode::Down, "stem-down")];
