@@ -27,7 +27,7 @@ struct Clue {
 
 /// How sure a clef has to be to replace another one, and to add one that the decoder left out.
 const TO_REPLACE: f32 = 0.5;
-const TO_ADD: f32 = 0.8;
+const TO_ADD: f32 = 0.75;
 
 impl Guide {
     /// Takes the signs of each staff, the upper one first.
