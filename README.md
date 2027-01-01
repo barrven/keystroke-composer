@@ -460,6 +460,16 @@ When a file from another program has notation the app doesn't support, opening i
 
 Files from MuseScore 1 have to be saved by a newer MuseScore first.
 
+## Opening Finale Files
+
+`Ctrl+O` opens `.musx` files, which Finale has used since version 2014. They work like MuseScore files: converted to MusicXML, opened as a new unsaved score, and never changed.
+
+- **It keeps** about the same as from MuseScore files, and beams as they are in Finale. Expressions become dynamics, tempo marks, rehearsal marks or texts.
+- **It changes:** notes under octave lines are written where they sound, a time signature that only one staff has is written as tuplets, and a bar with more notes than fit in gets longer.
+- **It lists the rest** after opening, such as chord symbols, changes of instrument, or slashes and signs for repeated bars.
+
+Older `.mus` files have to be saved by a newer Finale first, or exported from Finale as MusicXML.
+
 ## Opening PDF Files
 
 `Ctrl+O` also opens sheet music in PDF files, printed or scanned. The app reads it on your computer, without the internet, in about 15 to 25 seconds a page, and opens it as a new unsaved score. `Esc` stops it.

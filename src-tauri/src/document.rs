@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::foreign::import_musescore;
+use crate::foreign::{import_finale, import_musescore};
 use crate::ksc;
 use crate::midi::export_midi;
 use crate::model::Score;
@@ -24,6 +24,8 @@ enum Format {
     NoteWorthy,
     /// `.mscz` and `.mscx`: only opened.
     MuseScore,
+    /// `.musx`: only opened.
+    Finale,
 }
 
 impl Format {
@@ -39,6 +41,7 @@ impl Format {
             "ksc" => Some(Self::Ksc),
             "nwc" | "nwctxt" => Some(Self::NoteWorthy),
             "mscz" | "mscx" => Some(Self::MuseScore),
+            "musx" => Some(Self::Finale),
             _ => None,
         }
     }
@@ -56,6 +59,11 @@ pub struct LoadedDocument {
 
 pub fn load_document(path: &str) -> Result<LoadedDocument, String> {
     let file = Path::new(path);
+    if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("mus")) {
+        return Err("This file is from Finale 2012 or older, which Keystroke Composer can't open. \
+                    Open it in a newer Finale and save it there first, or export it as MusicXML."
+            .to_string());
+    }
     let format = Format::of(file).ok_or("Keystroke Composer can't open this type of file")?;
     let bytes = fs::read(file).map_err(|e| format!("Could not read the file: {e}"))?;
     let (mut score, unsupported) = match format {
@@ -77,6 +85,10 @@ pub fn load_document(path: &str) -> Result<LoadedDocument, String> {
         }
         Format::MuseScore => {
             let import = import_musescore(&bytes)?;
+            (import.score, import.unsupported)
+        }
+        Format::Finale => {
+            let import = import_finale(&bytes)?;
             (import.score, import.unsupported)
         }
     };
@@ -123,6 +135,11 @@ pub fn save_document(path: &str, score: &Score) -> Result<(), String> {
         Format::MuseScore => {
             return Err("A score can't be saved as a MuseScore file. \
                         MuseScore opens MusicXML files, so save it as one of those."
+                .to_string())
+        }
+        Format::Finale => {
+            return Err("A score can't be saved as a Finale file. \
+                        Finale opens MusicXML files, so save it as one of those."
                 .to_string())
         }
     };
@@ -242,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn musescore_files_open_but_are_never_written() {
+    fn other_programs_files_are_never_written() {
         let dir = temp_dir("mscx");
         let path = dir.join("Song.mscx").to_string_lossy().into_owned();
         let text = "<museScore version=\"3.02\"><Score><Part><Staff/></Part>\
@@ -252,6 +269,11 @@ mod tests {
         assert_eq!((loaded.save_path, loaded.score.metadata.title.as_str()), (None, "Song"));
         assert!(save_document(&path, &loaded.score).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        let finale = dir.join("Song.musx").to_string_lossy().into_owned();
+        assert!(save_document(&finale, &loaded.score).is_err() && !Path::new(&finale).exists());
+        fs::write(dir.join("Old.MUS"), "ENIGMA").unwrap();
+        let error = load_document(&dir.join("Old.MUS").to_string_lossy()).unwrap_err();
+        assert!(error.contains("Finale 2012"), "{error}");
         fs::remove_dir_all(dir).unwrap();
     }
 

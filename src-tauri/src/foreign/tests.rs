@@ -291,3 +291,195 @@ fn musescore_samples() {
         }
     }
 }
+
+/// A Finale file with these records, in which all staves are listed.
+fn finale_file(staves: usize, options: &str, others: &str, details: &str, entries: &str, texts: &str) -> String {
+    let listed: String =
+        (1..=staves).map(|n| format!("<instUsed cmper=\"0\" inci=\"{}\"><inst>{n}</inst></instUsed>", n - 1)).collect();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><finale xmlns=\"http://www.makemusic.com/2012/finale\">\
+         <options>{options}<clefOptions>\
+         <clefDef index=\"0\"><adjust>-10</adjust><clefChar>38</clefChar><clefYDisp>-6</clefYDisp></clefDef>\
+         <clefDef index=\"3\"><adjust>2</adjust><clefChar>63</clefChar><clefYDisp>-2</clefYDisp></clefDef>\
+         </clefOptions></options><others>{listed}{others}</others><details>{details}</details>\
+         <entries>{entries}</entries><texts>{texts}</texts></finale>"
+    )
+}
+
+/// An entry with one note, or a rest if there is no `level`.
+fn entry(number: usize, edus: i64, level: Option<(i32, i32)>, more: &str) -> String {
+    let note = level.map_or(String::new(), |(level, alter)| {
+        format!("<isNote/><note id=\"1\"><harmLev>{level}</harmLev><harmAlt>{alter}</harmAlt></note>")
+    });
+    let next = number + 1;
+    format!("<entry entnum=\"{number}\" prev=\"0\" next=\"{next}\"><dura>{edus}</dura><isValid/>{more}{note}</entry>")
+}
+
+fn open_finale(xml: &str) -> MusicXmlImport {
+    let mut losses = Losses::default();
+    let piece = finale::read_xml(xml, &mut losses).unwrap();
+    convert(&piece, losses).unwrap()
+}
+
+fn bar(number: usize, more: &str) -> String {
+    format!("<measSpec cmper=\"{number}\"><beats>4</beats><divbeat>1024</divbeat>{more}<barline>normal</barline></measSpec>")
+}
+
+fn frame(number: usize, first: usize, last: usize) -> String {
+    format!("<frameSpec cmper=\"{number}\" inci=\"0\"><startEntry>{first}</startEntry><endEntry>{last}</endEntry></frameSpec>")
+}
+
+#[test]
+fn reads_a_finale_score() {
+    // G major, a triplet, a lone half note in a second layer, and a bar of nothing
+    let others = [
+        bar(1, "<keySig><key>1</key></keySig><hasExpr/>"),
+        bar(2, "<keySig><key>1</key></keySig><bacRepBar/>"),
+        frame(1, 1, 5),
+        frame(2, 6, 6),
+        "<staffSpec cmper=\"1\"><fullName>1</fullName><instUuid>a0445938-0</instUuid></staffSpec>\
+         <textBlock cmper=\"1\"><textID>7</textID></textBlock><textBlock cmper=\"2\"><textID>1</textID></textBlock>\
+         <textExprDef cmper=\"1\"><textIDKey>2</textIDKey><categoryID>1</categoryID></textExprDef>\
+         <markingsCategory cmper=\"1\"><categoryType>dynamics</categoryType></markingsCategory>\
+         <measExprAssign cmper=\"1\" inci=\"0\"><textExprID>1</textExprID><horzEduOff>1024</horzEduOff><staffAssign>1</staffAssign></measExprAssign>\
+         <articDef cmper=\"1\"><charMain>46</charMain></articDef>\
+         <smartShape cmper=\"1\"><shapeType>slurAuto</shapeType><entryBased/><startTermSeg><endPt><inst>1</inst><meas>1</meas><entryNum>1</entryNum></endPt></startTermSeg>\
+         <endTermSeg><endPt><inst>1</inst><meas>1</meas><entryNum>3</entryNum></endPt></endTermSeg></smartShape>\
+         <smartShape cmper=\"2\"><shapeType>cresc</shapeType><startTermSeg><endPt><inst>1</inst><meas>1</meas></endPt></startTermSeg>\
+         <endTermSeg><endPt><inst>1</inst><meas>1</meas><edu>2048</edu></endPt></endTermSeg></smartShape>"
+            .to_string(),
+    ]
+    .concat();
+    let details = "<gfhold cmper1=\"1\" cmper2=\"1\"><clefID>0</clefID><frame1>1</frame1><frame2>2</frame2></gfhold>\
+         <tupletDef entnum=\"1\" inci=\"0\"><symbolicNum>3</symbolicNum><symbolicDur>512</symbolicDur><refNum>2</refNum><refDur>512</refDur></tupletDef>\
+         <articAssign entnum=\"4\" inci=\"0\"><articDef>1</articDef></articAssign>\
+         <lyrDataVerse entnum=\"1\" inci=\"0\"><lyricNumber>1</lyricNumber><syll>1</syll></lyrDataVerse>\
+         <lyrDataVerse entnum=\"2\" inci=\"0\"><lyricNumber>1</lyricNumber><syll>2</syll></lyrDataVerse>";
+    let entries = [
+        entry(1, 512, Some((0, 0)), "<tupletStart/><beam/>"),
+        entry(2, 512, Some((6, 0)), ""),
+        entry(3, 512, Some((6, -1)), ""),
+        entry(4, 1024, Some((0, 0)), "<freezeStem/><upStem/>"),
+        entry(5, 2048, None, ""),
+        entry(6, 2048, Some((-7, 0)), ""),
+    ]
+    .concat();
+    let texts = "<fileInfo type=\"title\">Air</fileInfo><block number=\"7\">^font(Times,0)^size(12)Flute ^flat()</block>\
+         <expression number=\"1\">^fontMus(Font0,0)^size(24)F^fontTxt(Times,0) dolce</expression>\
+         <verse number=\"1\">^font(Times,0)La-la</verse>";
+    let import = open_finale(&finale_file(1, "", &others, details, &entries, texts));
+    assert_eq!(import.unsupported, Vec::<String>::new());
+    let score = &import.score;
+    assert_eq!((score.metadata.title.as_str(), score.staves[0].name.as_str()), ("Air", "Flute \u{266d}"));
+    // G4, F#5, F5, G4 and G3: middle C is 60.
+    let keys: Vec<u8> = {
+        let mut keys = played(score);
+        keys.truncate(5);
+        keys.sort();
+        keys.into_iter().map(|(_, key)| key).collect()
+    };
+    assert_eq!(keys, [55, 67, 78, 77, 67]);
+    let items = &score.staves[0].items;
+    let notes = notes(items);
+    assert!(notes[..3].iter().all(|n| n.duration.tuplet.is_some()));
+    assert_eq!(notes[3].stem, StemMode::Up);
+    assert!(notes[0].beam == BeamMode::Auto && notes[1].beam == BeamMode::Auto);
+    let text = crate::musicxml::export_musicxml(score);
+    for sign in ["<mf/>", "dolce", "<staccato", "crescendo", "<slur ", ">La<", "direction=\"backward\""] {
+        assert!(text.contains(sign), "{sign} is missing");
+    }
+}
+
+#[test]
+fn finale_notes_are_written_for_the_instrument() {
+    let staff = |transposition: &str, key: i32| {
+        let others = bar(1, &format!("<keySig><key>{key}</key></keySig>"))
+            + &frame(1, 1, 1)
+            + &format!("<staffSpec cmper=\"1\"><transposition>{transposition}</transposition></staffSpec>");
+        let details = "<gfhold cmper1=\"1\" cmper2=\"1\"><clefID>0</clefID><frame1>1</frame1></gfhold>";
+        // The keynote, raised
+        let xml = finale_file(1, "", &others, details, &entry(1, 4096, Some((0, 1)), ""), "");
+        let mut losses = Losses::default();
+        let piece = finale::read_xml(&xml, &mut losses).unwrap();
+        let part = &piece.parts[0];
+        let bar = &part.staves[0].bars[0];
+        let key = bar.marks.iter().find_map(|(_, m)| if let piece::Mark::Key(k) = m { Some(*k) } else { None });
+        let note = &bar.voices[0][0].notes[0];
+        (key.unwrap(), note.step - 28, note.alter, part.transposition)
+    };
+    let keysig = |steps: i32, fifths: i32| {
+        format!("<keysig><interval>{steps}</interval><adjust>{fifths}</adjust></keysig>")
+    };
+    assert_eq!(staff("", 0), (0, 0, 1, 0));
+    // B flat clarinet: C sharp is D sharp, in D major.
+    assert_eq!(staff(&keysig(1, 2), 0), (2, 1, 1, -2));
+    // Horn in F, and a tenor saxophone an octave lower
+    assert_eq!(staff(&keysig(4, 1), 0), (1, 4, 1, -7));
+    assert_eq!(staff(&keysig(8, 2), 0), (2, 8, 1, -14));
+    // B major would be seven sharps, so it is D flat major, where the raised keynote is D natural.
+    assert_eq!(staff(&keysig(1, 2), 5), (-5, 8, 0, -2));
+    // A horn without key signatures: G sharp is D sharp.
+    assert_eq!(staff("<chromatic><diatonic>4</diatonic></chromatic>", 1), (1, 8, 1, -7));
+}
+
+#[test]
+fn finale_pickups_shorten_the_first_bar() {
+    let others = bar(1, "") + &bar(2, "") + &frame(1, 1, 1) + &frame(2, 2, 2)
+        + "<frameSpec cmper=\"1\" inci=\"1\"><startTime>3072</startTime></frameSpec>";
+    let details = "<gfhold cmper1=\"1\" cmper2=\"1\"><clefID>3</clefID><frame1>1</frame1></gfhold>\
+                   <gfhold cmper1=\"1\" cmper2=\"2\"><clefID>3</clefID><frame1>2</frame1></gfhold>";
+    let entries = entry(1, 1024, Some((-7, 0)), "") + &entry(2, 4096, Some((-7, 0)), "");
+    let import = open_finale(&finale_file(1, "", &others, details, &entries, ""));
+    // At 120 to the minute
+    assert_eq!(played(&import.score), [(0, 48), (500, 48)]);
+    assert!(matches!(import.score.staves[0].items[0], StaffItem::Clef(ClefType::Bass)));
+}
+
+#[test]
+fn opens_scrambled_finale_files() {
+    let xml = finale_file(1, "", &(bar(1, "") + "<staffSpec cmper=\"1\"></staffSpec>"), "", "", "");
+    let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    packed.write_all(xml.as_bytes()).unwrap();
+    let mut data = packed.finish().unwrap();
+    // Doing it twice undoes it.
+    finale::unscramble(&mut data);
+    assert_ne!(data[..2], [0x1f, 0x8b]);
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("score.dat", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(&data).unwrap();
+    let file = zip.finish().unwrap().into_inner();
+    assert_eq!(import_finale(&file).unwrap().score.staves.len(), 1);
+
+    assert!(import_finale(b"no zip file").is_err());
+    let mut losses = Losses::default();
+    for xml in ["<score/>", "<finale/>", "<finale><others/></finale>", "not XML"] {
+        assert!(finale::read_xml(xml, &mut losses).is_err(), "{xml}");
+    }
+}
+
+/// Converts all files of a list and writes them next to each other as MusicXML.
+#[test]
+#[ignore]
+fn finale_samples() {
+    let list = std::env::var("KC_FINALE_LIST").expect("KC_FINALE_LIST");
+    let out = std::env::var("KC_FINALE_OUT").expect("KC_FINALE_OUT");
+    for path in std::fs::read_to_string(list).unwrap().lines() {
+        let bytes = std::fs::read(path).unwrap();
+        let opened = if path.ends_with("xml") {
+            let mut losses = Losses::default();
+            let piece = finale::read_xml(&String::from_utf8_lossy(&bytes), &mut losses);
+            piece.and_then(|piece| convert(&piece, losses))
+        } else {
+            import_finale(&bytes)
+        };
+        match opened {
+            Ok(import) => {
+                println!("{path}: {:?}", import.unsupported);
+                let name = std::path::Path::new(path).file_stem().unwrap().to_string_lossy();
+                let text = crate::musicxml::export_musicxml(&import.score);
+                std::fs::write(format!("{out}/{name}.musicxml"), text).unwrap();
+            }
+            Err(e) => println!("{path}: NOT OPENED: {e}"),
+        }
+    }
+}
