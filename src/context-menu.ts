@@ -25,6 +25,7 @@ const ACTIONS: Record<string, KeyAction> = {
   copy: { kind: "editor", cmd: { action: "Copy" } },
   paste: { kind: "editor", cmd: { action: "Paste" } },
   transpose: { kind: "transpose" },
+  cue: { kind: "editor", cmd: { action: "ToggleCue" } },
   textAbove: { kind: "text", below: false },
   textBelow: { kind: "text", below: true },
   beam: { kind: "editor", cmd: { action: "CycleBeamMode" } },

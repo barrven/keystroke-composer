@@ -630,6 +630,9 @@ impl PartWriter<'_> {
             if grace {
                 x.empty("grace");
             }
+            if note.cue {
+                x.empty("cue");
+            }
             if i > 0 {
                 x.empty("chord");
             }

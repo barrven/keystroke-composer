@@ -117,6 +117,8 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
         return { kind: "zoom", to: "reset" };
       case "t":
         return { kind: e.shiftKey ? "playbackTempo" : "transpose" };
+      case "g":
+        return { kind: "editor", cmd: { action: "ToggleCue" } };
       case "a":
         return { kind: "editor", cmd: { action: "SelectAll" } };
       case "c":

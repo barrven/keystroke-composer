@@ -34,6 +34,7 @@ const SHORTCUTS: { title: string; keys: [keys: string, does: string, also?: stri
       ["T", "Triplet (next or selected notes)", "tuplet"],
       ["Ctrl+4 5 6 7 8 9", "Tuplet of that many (next or selected notes)", "quadruplet quintuplet sextuplet septuplet triplet"],
       ["G", "Grace notes"],
+      ["Ctrl+G", "Cue note: small and silent. Again for a normal one (last or selected notes)", "small mute ossia"],
       ["7 8 9 0", "Sharp, flat, natural, double (next or selected notes)", "accidental"],
     ],
   },

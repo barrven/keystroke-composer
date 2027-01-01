@@ -339,6 +339,7 @@ struct RawNote {
     /// Slurred to the next note, known only for our own files.
     slur: bool,
     grace: bool,
+    cue: bool,
 }
 
 struct MeasureData<'a> {
@@ -1036,9 +1037,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             self.lost.add("slashes through grace notes");
         }
         let grace = grace.is_some();
-        if child(node, "cue").is_some() {
-            self.lost.add("cue-size notes (now full size)");
-        }
+        let cue = child(node, "cue").is_some();
         if node.attribute("print-object") == Some("no") && child(node, "rest").is_none() {
             self.lost.add("hidden notes (now visible)");
         }
@@ -1102,7 +1101,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
         let mut notes = Vec::new();
         if child(node, "rest").is_none() {
             if let Some(note) = self.read_pitch(node, tie, articulations, durations[0]) {
-                notes.push(RawNote { grace, ..note });
+                notes.push(RawNote { grace, cue, ..note });
             }
         }
 
@@ -1294,6 +1293,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             stem,
             slur,
             grace: false,
+            cue: false,
             step,
             alter: alter.round().clamp(-2.0, 2.0) as i8,
             accidental,
@@ -1569,6 +1569,7 @@ fn push_timed(
             beam: raw.beam,
             stem: raw.stem,
             grace: raw.grace,
+            cue: raw.cue,
             lyrics: Vec::new(),
         });
     }

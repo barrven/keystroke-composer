@@ -398,6 +398,7 @@ fn keeps_selection(cmd: &EditorCommand) -> bool {
             | EditorCommand::ToggleTie
             | EditorCommand::ToggleSlur
             | EditorCommand::ToggleStem
+            | EditorCommand::ToggleCue
             | EditorCommand::ToggleStaccato
             | EditorCommand::ToggleAccent
             | EditorCommand::ToggleTenuto
