@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{Part, Tags};
 use crate::beaming::item_ticks;
 use crate::editor::Cursor;
 use crate::fermatas::{fermata_on, ink_top};
@@ -448,6 +449,7 @@ pub(crate) fn draw_marks(
     range: Range<usize>,
     xs: &[f32],
     staff_top: f32,
+    tags: &mut Tags,
 ) {
     let barline_x = |i: usize| xs[i] + 8.0;
     for (i, mark) in marks(items).filter(|(i, _)| range.contains(i)) {
@@ -471,6 +473,7 @@ pub(crate) fn draw_marks(
             _ => xs[i],
         };
         let baseline = ink_top(&out[drawn..], x1, x1 + width).unwrap_or(staff_top).min(staff_top) - GAP;
+        let from = out.len();
         let mut text = |x: f32, y: f32, text: &str, size: f32, font: &str| {
             out.push(DrawPrimitive::Text {
                 x,
@@ -490,6 +493,7 @@ pub(crate) fn draw_marks(
             let y = baseline - if sign == CODA { 5.0 } else { 0.0 };
             text(x1 + words_width, y, sign, SIGN_SIZE, "smufl");
         }
+        tags.add(Part::Mark, i, from..out.len());
     }
 }
 

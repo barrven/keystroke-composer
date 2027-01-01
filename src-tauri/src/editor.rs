@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{self, ElementMove, Followed};
 use crate::bar_numbers;
 use crate::beaming::{self, item_ticks};
 use crate::caret;
@@ -107,6 +108,8 @@ pub struct StatusSnapshot {
     pub has_selection: bool,
     /// What the keys act on.
     pub context: InputContext,
+    /// Whether anything on the page was moved by hand.
+    pub arranged: bool,
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -222,6 +225,10 @@ pub enum EditorCommand {
         /// Key and time signatures only: change every staff at the same bar.
         all_staves: bool,
     },
+    /// Moves things on the page, as part of the undo step before with `goes_on`. See `arrange.rs`.
+    Arrange { moves: Vec<ElementMove>, goes_on: bool },
+    /// Puts everything that was moved back where it goes by itself.
+    ResetArrangement,
     /// Title, composer, and which staves there are.
     EditSetup { change: SetupChange },
     Undo,
@@ -288,6 +295,8 @@ pub struct EditorState {
     /// Shows the score on pages as it is printed, instead of on one line.
     pub page_view: Option<PageSetup>,
     pub(crate) page_cache: PageCache,
+    /// The page is arranged by hand, so the scene says what can be moved.
+    pub arranging: bool,
     /// As in the settings.
     pub bar_number_interval: u16,
     /// How fast the score is played, as a part of its written tempo. Not saved, and back to 1 when
@@ -339,6 +348,7 @@ impl EditorState {
             view_width: 960.0,
             page_view: None,
             page_cache: PageCache::default(),
+            arranging: false,
             bar_number_interval: 0,
             playback_speed: 1.0,
             lyric_verse: None,
@@ -392,6 +402,7 @@ impl EditorState {
             view_width: self.view_width,
             page_view: self.page_view,
             page_cache: self.page_cache.clone(),
+            arranging: self.arranging,
             lyric_verse: self.lyric_verse,
             on_sign: self.on_sign,
             open_rests: self.open_rests.clone(),
@@ -511,6 +522,7 @@ impl EditorState {
             notice: self.notice.clone(),
             has_selection: self.selection.as_ref().is_some_and(|s| !s.is_empty()),
             context: self.input_context(),
+            arranged: arrange::is_arranged(&self.score),
             dirty: self.dirty,
             can_undo: !self.undo_stack.is_empty(),
             can_redo: !self.redo_stack.is_empty(),
@@ -546,6 +558,7 @@ impl EditorState {
                 | EditorCommand::EditSetup { .. }
         );
         let place = (self.cursor.staff_index, self.cursor.item_index);
+        let followed = Followed::before(self, &cmd);
         self.run(cmd.clone());
         let moved = place != (self.cursor.staff_index, self.cursor.item_index);
         if !sets_on_sign && (moves || moved) || self.lyric_verse.is_some() {
@@ -553,6 +566,9 @@ impl EditorState {
         }
         rehearsal::settle(&mut self.score, &mut self.cursor);
         voices::sync(&mut self.score, &mut self.cursor);
+        if let Some(followed) = followed {
+            followed.follow(self);
+        }
         // A selection can end between two signs.
         if self.selection.is_none() {
             self.leave_signs();
@@ -970,6 +986,8 @@ impl EditorState {
                     self.dirty = true;
                 }
             }
+            EditorCommand::Arrange { moves, goes_on } => self.arrange(&moves, goes_on),
+            EditorCommand::ResetArrangement => self.reset_arrangement(),
             EditorCommand::NewScore => {
                 self.load_score(self.new_score.score(), None);
             }

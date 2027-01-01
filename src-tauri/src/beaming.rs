@@ -357,6 +357,7 @@ pub(crate) fn match_beams(items: Vec<StaffItem>, wanted: &[(usize, FileBeam)]) -
         transposition: 0,
         voice: Voice::Top,
         joined: StaffJoin::Apart,
+        layout: Default::default(),
         items,
     };
     // Setting one note can change how automatic beaming treats the next, hence several passes.

@@ -391,6 +391,7 @@ impl StaffBuilder {
                 transposition: 0,
                 voice: Voice::Top,
                 joined: StaffJoin::Apart,
+                layout: Default::default(),
                 items: Vec::new(),
             },
             with_next: false,

@@ -231,6 +231,7 @@ pub(crate) fn add_voice(
     let staff = Staff {
         voice,
         joined: StaffJoin::Apart,
+        layout: Default::default(),
         items: opening.iter().filter(|i| is_shared_sign(i)).cloned().collect(),
         ..first.clone()
     };

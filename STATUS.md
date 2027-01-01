@@ -54,6 +54,7 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
   - Cue notes (`NoteEvent::cue`): small, silent and keeping their time; `Ctrl+G`, the right-click and Insert menus; found in PDF files (`omr/src/cues.rs`), read from and saved to MusicXML, muted in NoteWorthy text
   - Bar numbers over every so many bars (`bar_numbers.rs`, **View > Bar Numbers**), on screen and in print
   - Page view (`V` or the View menu, `page_view.rs`): editing on pages as they are printed, or on one long line as before
+  - Adjusting the layout (`Shift+V`, `arrange.rs`, `src/arrange.ts`): moving marks, notes, barlines, lines of music, staves and headings on the pages with the mouse or the arrow keys
 - **Subtasks / Backlog:**
   - [ ] **More from PDF files** — chord names, pedal marks and fingerings; which note a tempo mark counts (now always a quarter or a dotted one); wedges that touch slurs or notes are missed; some rehearsal letters without a frame are missed
   - [ ] **Slurs that share a note** — `NoteEvent::slur` only says "slurred to the next", so back-to-back slurs become one
@@ -168,12 +169,14 @@ Living tracker for **Keystroke Composer**—state, decisions, and learnings in o
 | 2027-01-01 | **Imported cue notes stay in the score, small and silent** | Picked without the user's word, as the closest to print; leaving them out or importing them as normal notes would be a small change. |
 | 2027-01-01 | **Page view is the print layout, with the paper and staff size of the print panel** (`page_view.rs`, `pagination::page_out`) | What you edit is what prints, and there are no extra settings. Only a last line that ends in a plain barline differs a little: it keeps room for the cursor (`CURSOR_ROOM`). The view itself is kept on the computer, not in the score. |
 | 2027-01-01 | **Scene coordinates have the same unit in both views** (a staff is 48 high); `LayoutScene::scale` says how large to show them | Cursor, selection, fields and clicks work the same way in both. Each view has its own zoom level in `src/zoom.ts`. |
+| 2027-01-01 | **What is moved by hand is kept as its distance from the automatic place** (`Staff::layout`, `arrange.rs`) | It follows its note, can be reset, and doesn't push anything else around: marks are moved after the line is laid out. Only notes and barlines change the spacing, and the distance between staves is one for all lines. Parts and continuous view leave it out. MusicXML keeps it in the app's own field, so other programs don't see it. |
 | 2027-01-01 | **Where items are is asked from a `PageMap`**: one line of music, or the lines on all pages | Pages are laid out again only when something they depend on changes (`PageCache`), so moving the cursor stays fast. |
 
 ## Learnings / Gotchas
 
 - **Code that goes from a point to an item or back must use `EditorState::page_map`** and stay within the range of a `MusicLine`, or it only works on one long line. A new `DrawPrimitive` must be moved in `placed` (`page_view.rs`), and new state that changes the drawing belongs in the key of `PageCache`.
 - **Lyrics or ordinary text in a PDF file:** sung words are as far apart as their notes, a sentence such as an address has the same narrow gap between all words (`is_sentence` in `omr/src/words.rs`). Being under notes says little where there are many notes.
+- **`StaffLayout` refers to items by index.** `EditorState::apply` updates the indices after each command by comparing the items before and after (`Followed`), so commands need not care. Code that copies a staff with other items must map them (`with_places`) or leave them out. New marks must be tagged where they are drawn (`Tags`), or they can't be moved.
 - **Count bars for the reader with `bar_numbers.rs`**, so that the page, the print and the BAR readout agree. A repeat sign right after a barline doesn't open a bar.
 - **Never take the canvas's own position for the page's:** the canvas moves along while scrolling. Go through `src/page.ts` between window and score coordinates.
 - **New `StaffItem` or `NoteEvent` data must also go through `musicxml/`**, or saving loses it. Extend the random score generator in `musicxml/tests.rs`; it checks that every score survives a save and reopen.

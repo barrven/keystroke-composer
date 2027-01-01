@@ -4,7 +4,7 @@ use std::ops::Range;
 use roxmltree::{Document, Node, ParsingOptions};
 
 use super::{
-    AccidentalState, AppExtras, MusicXmlImport, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
+    AccidentalState, AppExtras, SavedLayout, MusicXmlImport, AFTER_JUMP_INSTRUCTION, APP_NAME, APP_TAG, BEAM_INSTRUCTIONS,
     AFTER_VOICES_INSTRUCTION, COMMENTS_FIELD, FERMATA_INSTRUCTION, HAIRPIN_END_INSTRUCTIONS,
     LINE_BREAK_INSTRUCTION, REPEAT_START_INSTRUCTION, SLUR_INSTRUCTION, SPACE_INSTRUCTION,
     STEM_INSTRUCTIONS, TEXT_INSTRUCTION, VOICE_INSTRUCTIONS,
@@ -73,7 +73,7 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
     let mut lost = Lost::default();
     let mut score = Score::new_starter();
     score.staves.clear();
-    read_header(root, own, &mut score, &mut lost);
+    let layout = read_header(root, own, &mut score, &mut lost);
 
     let mut base_bpm = None;
     let mut part_ends = Vec::new();
@@ -96,6 +96,13 @@ pub fn import_musicxml(bytes: &[u8]) -> Result<MusicXmlImport, String> {
     let marks = rehearsal::of(&score);
     rehearsal::set(&mut score, &mut Cursor::default(), &marks);
     voices::sync(&mut score, &mut Cursor::default());
+    if let Some(layout) = layout.filter(|l| l.staves.len() == score.staves.len()) {
+        score.metadata.heading_moves = layout.headings;
+        for (staff, layout) in score.staves.iter_mut().zip(layout.staves) {
+            let end = staff.items.len();
+            staff.layout = layout.with_places(|index| (index < end).then_some(index));
+        }
+    }
     Ok(MusicXmlImport {
         score,
         unsupported: lost.phrases(),
@@ -227,7 +234,9 @@ impl Lost {
     }
 }
 
-fn read_header(root: Node, own: bool, score: &mut Score, lost: &mut Lost) {
+/// Returns what was moved by hand, which can only be put in place once the staves are there.
+fn read_header(root: Node, own: bool, score: &mut Score, lost: &mut Lost) -> Option<SavedLayout> {
+    let mut layout = None;
     let meta = &mut score.metadata;
     let work_title = child(root, "work").and_then(|w| child(w, "work-title"));
     let movement_title = child(root, "movement-title");
@@ -281,6 +290,7 @@ fn read_header(root: Node, own: bool, score: &mut Score, lost: &mut Lost) {
                 meta.margin_bottom,
             ] = extras.margins;
             score.tempo_map.changes = extras.tempo_changes;
+            layout = extras.layout;
         }
     }
     for node in root.children().filter(Node::is_element) {
@@ -291,6 +301,7 @@ fn read_header(root: Node, own: bool, score: &mut Score, lost: &mut Lost) {
             _ => lost.add_element(node),
         }
     }
+    layout
 }
 
 /// Something placed at a point in a measure.
@@ -458,6 +469,7 @@ impl<'a, 'l> PartReader<'a, 'l> {
             transposition,
             voice,
             joined: StaffJoin::Apart,
+            layout: Default::default(),
             items,
         };
         let mut staves = Vec::new();

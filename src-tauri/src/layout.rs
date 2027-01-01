@@ -3,6 +3,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{Movable, Part, Tag, Tags};
 use crate::bar_numbers::draw_bar_numbers;
 use crate::beaming::{layout_beams, note_scale, BeamedStem, BEAM_THICKNESS, GRACE_SCALE};
 use crate::editor::EditorState;
@@ -108,6 +109,8 @@ pub struct LayoutScene {
     pub text_at_cursor: Vec<NameLabel>,
     /// The rehearsal mark of the cursor's bar, empty where there is none yet.
     pub rehearsal_at_cursor: Option<NameLabel>,
+    /// What can be moved, while the page is arranged by hand.
+    pub movables: Vec<Movable>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -520,7 +523,7 @@ fn draw_strip(editor: &EditorState) -> LayoutScene {
             edges: (margin_left, line_end_x),
             staff_top: top_y + rows.tops[index],
         };
-        rehearsals.extend(lane.draw(&mut boxes).into_iter().map(|mark| (index, mark)));
+        rehearsals.extend(lane.draw(&mut boxes, &mut Tags::default()).into_iter().map(|mark| (index, mark)));
     }
     let drawn = DrawnLine { map: &map, number: 0, ink, texts: &music.texts, rehearsals: &rehearsals };
     let overlay = draw_overlay(editor, &drawn);
@@ -595,6 +598,7 @@ fn draw_strip(editor: &EditorState) -> LayoutScene {
         names,
         text_at_cursor: overlay.text_at_cursor,
         rehearsal_at_cursor: overlay.rehearsal_at_cursor,
+        movables: Vec::new(),
     }
 }
 
@@ -920,6 +924,7 @@ pub(crate) struct Music {
     /// Which of them belong to each entry of the score. Voices on one staff share theirs.
     pub staves: Vec<Range<usize>>,
     pub texts: Vec<DrawnText>,
+    pub tags: Vec<Tag>,
 }
 
 /// Draws the staff lines and music of one system, without anything that only the editor shows, and
@@ -940,6 +945,7 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
     let mut primitives = Vec::new();
     let mut staves = Vec::new();
     let mut texts = Vec::new();
+    let mut tags = Tags::default();
 
     // Subtle system connector bar joining multiple staves
     if score.staves.len() > 1 {
@@ -962,6 +968,7 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
     let mut bars: Vec<Vec<(f32, BarlineType)>> = Vec::new();
     for (staff_idx, staff) in score.staves.iter().enumerate() {
         let shares_lines = shares_staff(&score.staves, staff_idx);
+        tags.staff = staff_idx;
         if !shares_lines {
             drawn = primitives.len();
             bars.push(Vec::new());
@@ -1076,7 +1083,9 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                     });
                 }
                 StaffItem::Barline(kind) => {
+                    let before = primitives.len();
                     draw_barline(&mut primitives, x + 8.0, staff_top, staff_bottom, *kind);
+                    tags.add(Part::Column, item_idx, before..primitives.len());
                     bars.last_mut().expect("a staff begins with its first voice").push((x, *kind));
                 }
                 StaffItem::Note(_) | StaffItem::Chord(_) => {
@@ -1085,6 +1094,9 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                     let before = primitives.len();
                     draw_note_stack(&mut primitives, center, center_y, item.notes(), stem, placed[item_idx]);
                     let center = center + placed[item_idx].head_dx;
+                    if !item.is_grace() {
+                        tags.add(Part::Column, item_idx, before..primitives.len());
+                    }
                     note_inks.insert(item_idx, NoteInk::of(&primitives[before..], center));
                 }
                 // The first voice shows it for all, as in `multi_rests::find`.
@@ -1099,7 +1111,11 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                     let Placement { filler, rest_steps, head_dx, .. } = placed[item_idx];
                     if !filler || fillers_of == Some(staff_idx) {
                         let color = if filler { "accent-ghost" } else { "ink" };
+                        let before = primitives.len();
                         draw_rest(&mut primitives, x + 16.0 + head_dx, center_y, *dur, rest_steps, color);
+                        if !filler {
+                            tags.add(Part::Mark, item_idx, before..primitives.len());
+                        }
                     }
                 }
                 StaffItem::Dynamic(_) | StaffItem::Tempo(_) => {} // drawn once the notes are
@@ -1117,6 +1133,7 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
             xs,
             top_y + rows.lyrics[staff_idx],
             right,
+            &mut tags,
         );
 
         for beam in &beams.segments {
@@ -1133,7 +1150,7 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
         }
         let slurs_from = primitives.len();
         let edges = (left, xs[range.end].min(right));
-        draw_slurs(&mut primitives, &staff.items, range.clone(), &note_inks, placed, edges);
+        draw_slurs(&mut primitives, &staff.items, range.clone(), &note_inks, placed, edges, &mut tags);
         let slurs = slurs_from..primitives.len();
         for label in &beams.tuplets {
             // Center over the stems, which sit on opposite sides of the notehead.
@@ -1170,7 +1187,8 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
             for voice in group(&score.staves, staff_idx) {
                 let items = &score.staves[voice].items;
                 let range = &item_ranges[voice];
-                draw_endings(&mut primitives, notes.clone(), items, range, &item_xs[voice], (left, right), staff_top);
+                tags.staff = voice;
+                draw_endings(&mut primitives, notes.clone(), items, range, &item_xs[voice], (left, right), staff_top, &mut tags);
             }
             // Over the top staff, counted along its first voice
             if bars.len() == 1 {
@@ -1181,10 +1199,11 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                 let range = item_ranges[voice].clone();
                 let items = &score.staves[voice].items;
                 let xs = &item_xs[voice];
-                draw_dynamics(&mut primitives, drawn, items, range.clone(), xs, staff_bottom);
-                draw_fermatas(&mut primitives, drawn, items, range.clone(), xs, staff_top);
-                draw_marks(&mut primitives, drawn, items, range.clone(), xs, staff_top);
-                draw_tempos(&mut primitives, drawn, items, range, xs, (left, right), staff_top, tempo_scale);
+                tags.staff = voice;
+                draw_dynamics(&mut primitives, drawn, items, range.clone(), xs, staff_bottom, &mut tags);
+                draw_fermatas(&mut primitives, drawn, items, range.clone(), xs, staff_top, &mut tags);
+                draw_marks(&mut primitives, drawn, items, range.clone(), xs, staff_top, &mut tags);
+                draw_tempos(&mut primitives, drawn, items, range, xs, (left, right), staff_top, tempo_scale, &mut tags);
             }
             let voices = group(&score.staves, staff_idx);
             for voice in voices.clone() {
@@ -1192,13 +1211,14 @@ pub(crate) fn draw_music(score: &Score, slice: &SystemSlice) -> Music {
                 let range = item_ranges[voice].clone();
                 let staff_ys = (staff_top, staff_bottom);
                 let edges = (left, right);
-                texts.extend(draw_texts(&mut primitives, drawn, staff, range, &item_xs[voice], edges, staff_ys));
+                tags.staff = voice;
+                texts.extend(draw_texts(&mut primitives, drawn, staff, range, &item_xs[voice], edges, staff_ys, &mut tags));
             }
             staves.extend(voices.map(|_| drawn..primitives.len()));
         }
     }
     draw_shared_barlines(&mut primitives, score, rows, top_y, &bars);
-    Music { primitives, staves, texts }
+    Music { primitives, staves, texts, tags: tags.list }
 }
 
 /// Room that braces and brackets take to the left of the staff lines.
@@ -1299,6 +1319,7 @@ fn draw_bar_warning(out: &mut Vec<DrawPrimitive>, x: f32, top: f32) {
 
 /// Draws the brackets of the endings in `range`, clear of `out[notes]`, which are the notes of all
 /// voices on the staff.
+#[allow(clippy::too_many_arguments)]
 fn draw_endings(
     out: &mut Vec<DrawPrimitive>,
     notes: Range<usize>,
@@ -1307,6 +1328,7 @@ fn draw_endings(
     xs: &[f32],
     (left, right): (f32, f32),
     staff_top: f32,
+    tags: &mut Tags,
 ) {
     /// From the line of a bracket to the notes, with room for its hooks and number.
     const GAP: f32 = 19.0;
@@ -1325,7 +1347,9 @@ fn draw_endings(
         };
         let x2 = if span.end < range.end { xs[span.end] + 8.0 } else { xs[range.end].min(right) };
         let top = ink_top(&out[notes.clone()], x1, x2).unwrap_or(staff_top);
+        let from = out.len();
         draw_ending(out, &span, x1, x2, (staff_top - 30.0).min(top - GAP), range);
+        tags.add(Part::Mark, span.start, from..out.len());
     }
 }
 
@@ -1341,6 +1365,7 @@ fn draw_tempos(
     (left, right): (f32, f32),
     staff_top: f32,
     scale: f32,
+    tags: &mut Tags,
 ) {
     for i in range {
         let StaffItem::Tempo(mark) = &items[i] else { continue };
@@ -1349,6 +1374,7 @@ fn draw_tempos(
         let width = tempo_width(mark) * scale;
         let x = xs[i].min(right - width).max(left);
         let top = ink_top(&out[drawn..], x, x + width).unwrap_or(staff_top);
+        tags.add(Part::Mark, i, out.len()..out.len() + 1);
         out.push(DrawPrimitive::Text {
             x,
             y: (staff_top - 26.0).min(top - TEMPO_GAP),

@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use crate::arrange::{Part, Tags};
 use crate::editor::Cursor;
 use crate::fermatas::ink_top;
 use crate::hairpins::is_played;
@@ -250,6 +251,8 @@ fn box_width(label: &str) -> f32 {
 /// Where the text of a mark is.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DrawnMark {
+    /// Index of its item.
+    pub index: usize,
     pub bar: usize,
     pub label: String,
     /// Center of the text.
@@ -294,11 +297,11 @@ impl Lane<'_> {
         let top = ink_top(self.drawn, x - LINE, x + width + LINE).unwrap_or(self.staff_top);
         let bottom = top.min(self.staff_top) - GAP;
         let bar = items[..index].iter().filter(|i| is_barline(i)).count();
-        DrawnMark { bar, label: label.to_string(), x: x + width * 0.5, y: bottom - BOX_BELOW }
+        DrawnMark { index, bar, label: label.to_string(), x: x + width * 0.5, y: bottom - BOX_BELOW }
     }
 
     /// Draws the marks of this system above everything else.
-    pub fn draw(&self, out: &mut Vec<DrawPrimitive>) -> Vec<DrawnMark> {
+    pub fn draw(&self, out: &mut Vec<DrawPrimitive>, tags: &mut Tags) -> Vec<DrawnMark> {
         let mut marks: Vec<DrawnMark> = Vec::new();
         for index in self.range.clone() {
             let StaffItem::Rehearsal(label) = &self.items[index] else { continue };
@@ -314,6 +317,7 @@ impl Lane<'_> {
             let (x1, x2) = (mark.x - half_width, mark.x + half_width);
             let (top, bottom) = (mark.y - BOX_ABOVE, mark.y + BOX_BELOW);
             let end = LINE * 0.25;
+            let from = out.len();
             for (x1, y1, x2, y2) in [
                 (x1 - end, top, x2 + end, top),
                 (x1 - end, bottom, x2 + end, bottom),
@@ -331,6 +335,7 @@ impl Lane<'_> {
                 font: FONT.to_string(),
                 align: "center".to_string(),
             });
+            tags.add(Part::Mark, index, from..out.len());
             marks.push(mark);
         }
         marks

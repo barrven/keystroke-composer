@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{Part, Tags};
 use crate::hairpins::{
     before_starts, hairpins, is_level, is_played, layout_hairpins, note_bottom, HairpinShape,
     LEAST_WIDTH, NOTE_GAP,
@@ -209,6 +210,7 @@ pub(crate) fn draw_dynamics(
     range: Range<usize>,
     xs: &[f32],
     staff_bottom: f32,
+    tags: &mut Tags,
 ) {
     let mut levels: Vec<Piece> = Vec::new();
     for i in range.clone().rev() {
@@ -258,6 +260,7 @@ pub(crate) fn draw_dynamics(
     for row in pieces.chunk_by_mut(adjacent) {
         let y = row.iter().map(|p| p.y).fold(0.0, f32::max);
         for piece in row {
+            let from = out.len();
             match &piece.shape {
                 Shape::Level(text) => out.push(DrawPrimitive::Text {
                     x: (piece.x1 + piece.x2) * 0.5,
@@ -270,6 +273,8 @@ pub(crate) fn draw_dynamics(
                 }),
                 Shape::Hairpin(shape) => shape.draw(out, y),
             }
+            let part = if matches!(piece.shape, Shape::Level(_)) { Part::Mark } else { Part::Wedge };
+            tags.add(part, piece.items.start, from..out.len());
         }
     }
 }

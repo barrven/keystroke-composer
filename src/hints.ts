@@ -1,3 +1,4 @@
+import type { Arranging } from "./arrange";
 import type { EditorFrame, InputContext, Labeled, StatusSnapshot } from "./types";
 
 /**
@@ -21,6 +22,8 @@ export interface HintState {
   /** What is being typed, if it is the title, a staff's name or a text. */
   naming: Labeled["kind"] | null;
   playing: boolean;
+  /** What is selected while the layout is adjusted. */
+  arranging: Arranging | null;
   /** Whether tapping Alt enters a note. */
   altEnters: boolean;
 }
@@ -144,7 +147,28 @@ function forContext(context: InputContext, status: StatusSnapshot, altEnters: bo
   }
 }
 
-function choose({ frame, naming, altEnters }: HintState): Hints {
+function forLayout({ name, sideways, upright }: Arranging): Hints {
+  if (!name) {
+    return {
+      title: "Adjusting layout",
+      hints: [["Drag", "Move"], ["Shift+Click", "Select more"], ["Tab", "Next on the page"], ["Esc", "Done"]],
+    };
+  }
+  const arrows = [sideways ? "← →" : "", upright ? "↑ ↓" : ""].filter(Boolean).join(" ");
+  return {
+    title: name,
+    hints: [
+      [arrows, "Move"],
+      [`Shift+${arrows}`, "Move further"],
+      ["Del", "Back to automatic"],
+      ["Tab", "Next on the page"],
+      ["Esc", "Deselect"],
+    ],
+  };
+}
+
+function choose({ frame, naming, altEnters, arranging }: HintState): Hints {
+  if (arranging) return forLayout(arranging);
   const lyrics = frame.scene.lyric_field;
   if (naming === "Text") {
     return {

@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::{Part, Tags, PER_UNIT};
 use crate::bar_numbers;
 use crate::beaming::{stem_directions, tuplet_brackets, STEM_LENGTH};
 use crate::hairpins::ROOM_UNDER_NOTES;
@@ -109,7 +110,33 @@ pub struct StaffRows {
     pub end: f32,
 }
 
+/// Staves can't be brought closer than this, from top line to top line.
+const CLOSEST_STAVES: f32 = 5.0 * STAFF_LINE_SPACING;
+
 impl StaffRows {
+    /// With the distances that were set by hand, which only count on paper.
+    pub fn on_paper(staves: &[Staff]) -> Self {
+        let mut rows = Self::new(staves);
+        let mut by = 0.0;
+        for voices in groups(staves).into_iter().skip(1) {
+            by += Self::gap(&rows, staves, voices.start, by);
+            for i in voices {
+                rows.tops[i] += by;
+                rows.lyrics[i] += by;
+            }
+        }
+        rows.end += by;
+        rows
+    }
+
+    /// How much is added above the staff whose first voice is at `index`. Those before it have
+    /// been moved already, by `moved`.
+    fn gap(&self, staves: &[Staff], index: usize, moved: f32) -> f32 {
+        let distance = self.tops[index] + moved - self.tops[index - 1];
+        (staves[index].layout.gap as f32 / PER_UNIT).max(CLOSEST_STAVES - distance)
+    }
+
+
     pub fn new(staves: &[Staff]) -> Self {
         let mut rows = Self { tops: Vec::new(), lyrics: Vec::new(), end: 0.0 };
         let stems: Vec<StemRoom> =
@@ -285,8 +312,9 @@ pub(crate) fn draw_lyrics(
     xs: &[f32],
     baseline: f32,
     right: f32,
+    tags: &mut Tags,
 ) {
-    let mut text = |x: f32, y: f32, text: &str| {
+    let text = |out: &mut Vec<DrawPrimitive>, x: f32, y: f32, text: &str| {
         out.push(DrawPrimitive::Text {
             x,
             y,
@@ -316,7 +344,8 @@ pub(crate) fn draw_lyrics(
         for lyric in items[index].lyrics() {
             let y = baseline + f32::from(lyric.verse) * VERSE_GAP;
             let end = center(index) + text_width(&lyric.text) * 0.5;
-            text(center(index), y, &lyric.text);
+            tags.add(Part::Syllable(lyric.verse), index, out.len()..out.len() + 1);
+            text(out, center(index), y, &lyric.text);
             if lyric.hyphen {
                 let next = (index + 1..range.end)
                     .find_map(|i| Some((i, items[i].lyrics().iter().find(|l| l.verse == lyric.verse)?)));
@@ -324,7 +353,7 @@ pub(crate) fn draw_lyrics(
                 let room = next_start - end;
                 let count = (room / HYPHEN_DISTANCE).floor().max(1.0);
                 for i in 0..count as usize {
-                    text(end + room * (i as f32 + 0.5) / count, y, "-");
+                    text(out, end + room * (i as f32 + 0.5) / count, y, "-");
                 }
             } else if let Some(last) = held_until(items, index, lyric.verse) {
                 let to = if last < range.end { center(last) + 6.0 } else { right };
@@ -450,7 +479,7 @@ mod tests {
         let items = [sung("A", true), slurred(sung("men", false)), slurred(plain.clone()), plain];
         let xs = [0.0, 60.0, 120.0, 180.0, 240.0];
         let mut out = Vec::new();
-        draw_lyrics(&mut out, &items, 0..4, &xs, 100.0, 300.0);
+        draw_lyrics(&mut out, &items, 0..4, &xs, 100.0, 300.0, &mut Tags::default());
         let texts: Vec<&str> = out
             .iter()
             .filter_map(|p| match p {
@@ -463,7 +492,7 @@ mod tests {
 
         // The word goes on below a system that starts in the middle of it.
         out.clear();
-        draw_lyrics(&mut out, &items, 2..4, &xs, 100.0, 300.0);
+        draw_lyrics(&mut out, &items, 2..4, &xs, 100.0, 300.0, &mut Tags::default());
         assert!(matches!(out[..], [DrawPrimitive::Line { x1, x2, .. }] if x1 == 128.0 && x2 == 202.0));
     }
 

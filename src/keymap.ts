@@ -19,6 +19,8 @@ export type KeyAction =
   | { kind: "theme"; to: ThemeChoice }
   /** One long line or pages; the other one when left out. */
   | { kind: "view"; pages?: boolean }
+  /** Starts or ends adjusting the layout of the pages. */
+  | { kind: "arrange" }
   | { kind: "barWarnings" }
   | { kind: "barNumbers"; interval: number }
   | { kind: "zoom"; to: ZoomChange }
@@ -258,7 +260,7 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
       return { kind: "editor", cmd: { action: "ToggleLineBreak" } };
     case "v":
     case "V":
-      return { kind: "view" };
+      return { kind: e.shiftKey ? "arrange" : "view" };
     case "7":
       return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Sharp" } };
     case "8":

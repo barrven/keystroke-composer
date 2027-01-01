@@ -9,10 +9,11 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use crate::arrange::Movable;
 use crate::editor::EditorState;
 use crate::hairpins::{is_played, item_before, skip_marks};
 use crate::layout::{
-    draw_overlay, first_item_x, first_staff_top, DrawPrimitive, DrawnLine, Labeled, LayoutScene,
+    draw_overlay, first_item_x, first_staff_top, CursorBox, DrawPrimitive, DrawnLine, Labeled, LayoutScene,
     NameLabel, Overlay, PageBox, STAFF_LINE_SPACING,
 };
 use crate::lyrics::StaffRows;
@@ -211,7 +212,7 @@ fn map_of(pages: &Pages, score: &Score) -> PageMap {
             });
         }
     }
-    PageMap { rows: StaffRows::new(&score.staves), lines }
+    PageMap { rows: StaffRows::on_paper(&score.staves), lines }
 }
 
 impl EditorState {
@@ -222,6 +223,11 @@ impl EditorState {
             None => Arc::new(PageMap::strip(&self.score)),
         }
     }
+}
+
+/// A primitive moved by `by`.
+pub(crate) fn shifted(primitive: &DrawPrimitive, by: (f32, f32)) -> DrawPrimitive {
+    placed(primitive, by, 1.0)
 }
 
 /// A primitive of something that has its own origin and scale, where it is on the page.
@@ -281,6 +287,18 @@ impl MusicLine {
         primitives.iter().map(|p| placed(p, (self.x, self.y), self.scale))
     }
 
+    fn place_cursor(&self, mut cursor: CursorBox) -> CursorBox {
+        (cursor.x, cursor.y) = self.on_page(cursor.x, cursor.y);
+        cursor.height *= self.scale;
+        cursor
+    }
+
+    fn place_movable(&self, movable: &Movable) -> Movable {
+        let (x, y) = self.on_page(movable.x, movable.y);
+        let scale = movable.scale * self.scale;
+        Movable { x, y, w: movable.w * self.scale, h: movable.h * self.scale, scale, ..movable.clone() }
+    }
+
     fn place_label(&self, mut label: NameLabel) -> NameLabel {
         (label.x, label.y) = self.on_page(label.x, label.y);
         label.size *= self.scale;
@@ -329,12 +347,21 @@ pub(crate) fn draw(editor: &EditorState, setup: PageSetup) -> LayoutScene {
         names: vec![title],
         text_at_cursor: Vec::new(),
         rehearsal_at_cursor: None,
+        movables: Vec::new(),
     };
 
+
+    if editor.arranging {
+        let place = |v: f32| v * units;
+        scene.movables.extend(pages.headings.iter().map(|m| {
+            Movable { x: place(m.x), y: place(m.y), w: place(m.w), h: place(m.h), ..m.clone() }
+        }));
+    }
     let mut number = 0;
     for (i, page) in pages.pages.iter().enumerate() {
         primitives.extend(page.texts.iter().map(|p| placed(p, (0.0, page_top(pages, i)), units)));
-        for system in page.systems.iter().map(|placed| &placed.system) {
+        for placed in &page.systems {
+            let system = &placed.system;
             let line = &map.lines[number];
             let music = &system.music;
             let drawn = DrawnLine {
@@ -345,6 +372,15 @@ pub(crate) fn draw(editor: &EditorState, setup: PageSetup) -> LayoutScene {
                 rehearsals: &music.rehearsals,
             };
             let overlay = draw_overlay(editor, &drawn);
+            if editor.arranging {
+                // Only the paper, without the cursor and the selection
+                primitives.extend(line.place_all(&system.primitives));
+                let movables = system.movables.iter().chain([&placed.handle]);
+                scene.movables.extend(movables.map(|m| line.place_movable(m)));
+                scene.cursor = overlay.cursor.map_or(scene.cursor, |c| line.place_cursor(c));
+                number += 1;
+                continue;
+            }
             primitives.extend(line.place_all(&overlay.behind));
             primitives.extend(line.place_all(&system.primitives));
             primitives.extend(line.place_all(&overlay.on_top));
@@ -365,10 +401,8 @@ fn take_cursor(scene: &mut LayoutScene, overlay: Overlay, line: &MusicLine) {
         (field.x, field.y) = line.on_page(field.x, field.y);
         scene.lyric_field = Some(field);
     }
-    if let Some(mut cursor) = overlay.cursor {
-        (cursor.x, cursor.y) = line.on_page(cursor.x, cursor.y);
-        cursor.height *= line.scale;
-        scene.cursor = cursor;
+    if let Some(cursor) = overlay.cursor {
+        scene.cursor = line.place_cursor(cursor);
     }
     if let Some(mut caret) = overlay.caret {
         (caret.x, caret.y) = line.on_page(caret.x, caret.y);
@@ -384,6 +418,7 @@ fn take_cursor(scene: &mut LayoutScene, overlay: Overlay, line: &MusicLine) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arrange::{Element, ElementMove, Offset, Part};
     use crate::editor::EditorCommand;
     use crate::layout::{build_layout, head_center, overlaps::random_score};
     use crate::model::{BarlineType, DurationBase, TempoMark};
@@ -738,6 +773,16 @@ mod tests {
                     }
                     println!("{bars} bars, {staves} staves, pages {}: {what} {:?}", view.is_some(), start.elapsed() / 3);
                 }
+                ed.arranging = view.is_some();
+                let start = std::time::Instant::now();
+                for dx in [10, 20, 30] {
+                    let element = Element::Item { staff: 0, index: 5, part: Part::Column };
+                    let moves = vec![ElementMove { element, to: Offset { dx, dy: 0 } }];
+                    ed.apply(EditorCommand::Arrange { moves, goes_on: dx > 10 });
+                    build_layout(&ed);
+                }
+                println!("{bars} bars, {staves} staves, pages {}: drag {:?}", view.is_some(), start.elapsed() / 3);
+                ed.arranging = false;
             }
         }
     }

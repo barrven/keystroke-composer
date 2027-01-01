@@ -60,6 +60,8 @@ const ACTIONS: Record<string, KeyAction> = {
   synthwave: { kind: "theme", to: "synthwave" },
   strip: { kind: "view", pages: false },
   pages: { kind: "view", pages: true },
+  arrange: { kind: "arrange" },
+  resetArrangement: editor({ action: "ResetArrangement" }),
   barWarnings: { kind: "barWarnings" },
   ...Object.fromEntries(
     [0, 1, 2, 4, 5, 8, 10].map((interval) => [`barNumbers${interval}`, { kind: "barNumbers", interval }]),

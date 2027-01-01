@@ -26,6 +26,7 @@ mod mxl;
 
 use std::collections::HashMap;
 
+use crate::arrange::{HeadingMove, StaffLayout};
 use crate::model::{key_signature_accidentals, Accidental, BeamMode, DynamicMarking, Score, StemMode, Voice};
 
 pub use export::export_musicxml;
@@ -76,6 +77,16 @@ struct AppExtras {
     /// Top, left, right, bottom, in canvas units.
     margins: [f32; 4],
     tempo_changes: Vec<crate::model::TempoChange>,
+    /// What was moved by hand on the page, if anything was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layout: Option<SavedLayout>,
+}
+
+/// Goes by the indices of staves and items, which a file of ours keeps.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedLayout {
+    headings: Vec<HeadingMove>,
+    staves: Vec<StaffLayout>,
 }
 
 /// Tracks which accidentals are in force, so a written note maps to a sounding pitch and back.

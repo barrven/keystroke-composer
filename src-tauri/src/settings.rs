@@ -160,6 +160,7 @@ impl NewScore {
                 transposition: if name == "Tenor" { -12 } else { 0 },
                 voice: Voice::Top,
                 joined,
+                layout: Default::default(),
                 items: vec![
                     StaffItem::Clef(clef),
                     StaffItem::KeySignature(0),
