@@ -60,6 +60,7 @@ const ACTIONS: Record<string, KeyAction> = {
   synthwave: { kind: "theme", to: "synthwave" },
   strip: { kind: "view", pages: false },
   pages: { kind: "view", pages: true },
+  parts: { kind: "parts" },
   arrange: { kind: "arrange" },
   resetArrangement: editor({ action: "ResetArrangement" }),
   barWarnings: { kind: "barWarnings" },

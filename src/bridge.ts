@@ -111,7 +111,7 @@ export async function printLayout(options: PrintOptions): Promise<PrintJob> {
   return invoke<PrintJob>("print_layout", { options });
 }
 
-/** The parts that can be printed on their own. */
+/** The parts that can be shown or printed on their own. */
 export async function getParts(): Promise<Part[]> {
   return isTauriRuntime() ? invoke<Part[]>("get_parts") : [];
 }
@@ -246,6 +246,8 @@ function fallbackNoticeFrame(): EditorFrame {
       has_selection: false,
       context: "Entry",
       arranged: false,
+      parts: 1,
+      parts_shown: 1,
       dirty: false,
       can_undo: false,
       can_redo: false,

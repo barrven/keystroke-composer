@@ -37,6 +37,7 @@ pub mod recovery;
 pub mod rehearsal;
 pub mod selected_notes;
 pub mod score_setup;
+pub mod shown_parts;
 pub mod selected_beams;
 pub mod selection;
 pub mod settings;
@@ -68,7 +69,7 @@ use mixer::{channel_setups, Mixer, MixerStaff};
 use layout::{build_layout, LayoutScene, PlayheadTrack};
 use page_view::PageSetup;
 use pagination::{print_pages, printed_title, PaperSize, PrintLayout, PrintOptions};
-use parts::{list_parts, Part};
+use shown_parts::ShownPart;
 use recovery::{FoundCopy, Recovery, UnsavedWork};
 use score_setup::ScoreSetup;
 use settings::Settings;
@@ -210,6 +211,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     }
     let staves = editor.staff_ids().to_vec();
     let open_rests = editor.open_rests.clone();
+    let hidden = editor.hidden_staves.clone();
     // On pages, anything that changes can move the lines.
     let playing = state.audio.position().is_some();
     let before = (playing && editor.page_view.is_some()).then(|| editor.score.clone());
@@ -247,7 +249,7 @@ fn apply_command(state: State<'_, AppState>, cmd: EditorCommand) -> Result<Edito
     {
         state.audio.audition(notes);
     }
-    let moved = open_rests != editor.open_rests || before.is_some_and(|score| score != editor.score);
+    let moved = open_rests != editor.open_rests || hidden != editor.hidden_staves || before.is_some_and(|score| score != editor.score);
     let frame = if moved { moved_frame(&state, &editor) } else { frame_from(&editor) };
     drop(editor);
     if replaces_score {
@@ -570,14 +572,14 @@ fn print_layout(state: State<'_, AppState>, options: PrintOptions) -> Result<Pri
     Ok(PrintJob { title, part, layout })
 }
 
-/// The parts that can be printed on their own.
+/// The parts that can be shown or printed on their own, and which are on the page.
 #[tauri::command]
-fn get_parts(state: State<'_, AppState>) -> Result<Vec<Part>, String> {
+fn get_parts(state: State<'_, AppState>) -> Result<Vec<ShownPart>, String> {
     let editor = state
         .editor
         .lock()
         .map_err(|_| "Editor state mutex poisoned".to_string())?;
-    Ok(list_parts(&editor.score))
+    Ok(editor.shown_parts())
 }
 
 /// Writes a copy of the score for another program.

@@ -419,9 +419,11 @@ fn accidental_glyph(acc: Accidental) -> &'static str {
 }
 
 pub fn build_layout(editor: &EditorState) -> LayoutScene {
-    editor.draw_page(|editor| match editor.page_view {
-        Some(setup) => page_view::draw(editor, setup),
-        None => draw_strip(editor),
+    editor.draw_shown(|editor| {
+        editor.draw_page(|editor| match editor.page_view {
+            Some(setup) => page_view::draw(editor, setup),
+            None => draw_strip(editor),
+        })
     })
 }
 

@@ -34,6 +34,7 @@ import { createPlaybackTempo } from "./playback-tempo";
 import { createScorePointer } from "./pointer";
 import { createNameField } from "./names";
 import { createScorePage } from "./page";
+import { createPartsPanel } from "./parts";
 import { createPrintPanel, loadPageSetup } from "./print-panel";
 import { createSetupWindow } from "./score-setup";
 import { createSettingsWindow } from "./settings";
@@ -170,11 +171,19 @@ function setPageView(pages: boolean): void {
 /** Which view to go back to when the layout is adjusted. */
 let pagesBefore = pageView;
 
-/** Starts or ends moving things on the page, which needs page view. */
+function somePartsHidden(): boolean {
+  const status = currentFrame?.status;
+  return status !== undefined && status.parts_shown < status.parts;
+}
+
+/** Starts or ends moving things on the page, which needs page view and all parts. */
 function toggleArranging(): void {
   if (arranger.state()) {
     endArranging();
     setPageView(pagesBefore);
+  } else if (somePartsHidden()) {
+    showToast("Show all parts to adjust the layout");
+    return;
   } else {
     pagesBefore = pageView;
     setPageView(true);
@@ -289,6 +298,7 @@ function updateUI(frame: EditorFrame): void {
   lyrics.show(frame);
   names.show(frame);
   setup.sync();
+  partsPanel.show(frame);
   showHints();
   if (s.notice) showToast(s.notice);
   elUndo.disabled = !s.can_undo;
@@ -518,6 +528,12 @@ const printPanel = createPrintPanel({
   focusScore: () => canvas.focus(),
 });
 
+const partsPanel = createPartsPanel({
+  update: updateUI,
+  toast: showToast,
+  focusScore: () => canvas.focus(),
+});
+
 /** For menus, which close after their choice may already have opened a text field. */
 function focusUnlessTyping(): void {
   if (!lyrics.active() && !names.active()) canvas.focus();
@@ -625,7 +641,9 @@ function menuItemState(item: string): ItemState {
     case "pages":
       return { checked: pageView };
     case "arrange":
-      return { checked: arranger.state() !== null };
+      return { checked: arranger.state() !== null, disabled: somePartsHidden() };
+    case "parts":
+      return { disabled: (status?.parts ?? 1) < 2 };
     case "resetArrangement":
       return { disabled: !status?.arranged };
     case "barWarnings":
@@ -745,7 +763,7 @@ window.addEventListener("keydown", (e) => {
   if (playbackTempo.owns(e.target) && e.key !== "F5") return; // to hear the tempo
   if (transposeDialog.owns(e.target)) return;
   if (contextMenu.owns(e.target) && !e.ctrlKey && !e.metaKey) return;
-  if (printPanel.owns(e.target)) return;
+  if (printPanel.owns(e.target) || partsPanel.owns(e.target)) return;
   // The score setup window leaves the playback keys alone, to listen while changing sounds.
   if (setup.owns(e.target) && !["F5", "F6"].includes(e.key)) return;
   if (settings.owns(e.target) && e.key !== "F5") return; // to hear the volume
@@ -802,6 +820,16 @@ function runAction(action: KeyAction, repeat: boolean): void {
   }
   if (action.kind === "arrange") {
     if (!repeat) toggleArranging();
+    return;
+  }
+  if (action.kind === "parts") {
+    if (repeat) return;
+    if ((currentFrame?.status.parts ?? 1) < 2) {
+      showToast("This score has only one part");
+      return;
+    }
+    if (arranger.state()) toggleArranging();
+    partsPanel.toggle();
     return;
   }
   if (action.kind === "menu") {

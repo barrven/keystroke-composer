@@ -43,17 +43,21 @@ pub(crate) fn set(score: &mut Score, cursor: &mut Cursor, breaks: &BTreeSet<usiz
         }
     }
     for &count in breaks {
-        let place = |s: &Staff| barlines(&s.items).nth(count.checked_sub(1)?);
-        let found = score.staves.iter().enumerate().find_map(|(i, s)| Some((i, place(s)?)));
-        if let Some((index, barline)) = found {
-            let items = &mut score.staves[index].items;
-            let at = marks_end(items, barline);
-            items.insert(at, StaffItem::LineBreak);
+        if let Some((index, at)) = place(&score.staves, count) {
+            score.staves[index].items.insert(at, StaffItem::LineBreak);
             if cursor.staff_index == index && cursor.item_index >= at {
                 cursor.item_index += 1;
             }
         }
     }
+}
+
+/// The staff and index where the line break after this many barlines goes.
+pub(crate) fn place(staves: &[Staff], count: usize) -> Option<(usize, usize)> {
+    staves.iter().enumerate().find_map(|(i, s)| {
+        let barline = barlines(&s.items).nth(count.checked_sub(1)?)?;
+        Some((i, marks_end(&s.items, barline)))
+    })
 }
 
 /// Starts the bar at the cursor on a new line, or no longer does. On a barline, that is the bar

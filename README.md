@@ -209,6 +209,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `Ctrl` + mouse wheel | Zoom in or out at the mouse pointer (also a pinch on a touchpad) |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / zoom out / normal size, keeping the cursor in place |
 | `V` | Switch between page view and continuous view |
+| `I` | Choose which parts show |
 | `Shift+V` | Adjust the layout of the pages with the mouse, or stop adjusting it |
 | `Ctrl+A` | Select everything |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
@@ -262,7 +263,7 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 | `F1` | List of keyboard shortcuts, with a search by name or key (`Ctrl+F`). `Esc` clears the search, then closes the list |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As |
 | `Ctrl+O` / `Ctrl+N` | Open / New score |
-| `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score or one part, staff size and paper |
+| `Ctrl+P` / `Ctrl+Shift+P` | Print / Export as PDF: the full score, one part or the parts that show, staff size and paper |
 | `Ctrl+E` | Export as PDF, NoteWorthy text or MIDI |
 
 ## Page View
@@ -270,6 +271,12 @@ The bar at the bottom of the window names what the keys act on, such as **Enteri
 **View > Page View**, or `V`, shows the score on pages while you edit, with the title, line breaks and page breaks it has in print. **View > Continuous View**, or `V` again, goes back to one long line. Everything works the same in both, and the app opens in the view you used last.
 
 The pages have the paper and staff size last chosen in the print panel (`Ctrl+P`). Each view keeps its own zoom. In page view, 100% is the size on paper.
+
+### Choosing which parts show
+
+**View > Show Parts**, or `I`, lists the parts of the score. Clear a check mark to hide that part, or press **Only** to see nothing else, in page view and in continuous view. While something is hidden, the bar at the bottom says how many parts show; click that to choose again.
+
+Hidden parts stay in the score. They still play (`F6` mutes a staff), they are saved and exported, and changes for the whole score, such as a time signature for all staves, reach them too. The print panel starts with the parts that show. Opening another score shows everything again. Both hands of a piano are one part.
 
 ### Adjusting the layout
 
@@ -281,7 +288,7 @@ The pages have the paper and staff size last chosen in the print panel (`Ctrl+P`
 - `Shift+Click`, or dragging over an empty place, selects several things. `Tab` goes from one to the next, the arrow keys move what is selected a little, and `Shift` with them moves it further.
 - `Delete` puts what is selected back where it goes by itself. **View > Reset Layout** does that for everything.
 
-What you move keeps its distance from its note when the music changes. It is undone with `Ctrl+Z`, saved with the score (MusicXML and `.ksc`, for this app only), and printed with the full score. Single parts and continuous view keep the automatic layout.
+What you move keeps its distance from its note when the music changes. It is undone with `Ctrl+Z`, saved with the score (MusicXML and `.ksc`, for this app only), and printed with the full score. Single parts, continuous view and a page with hidden parts keep the automatic layout.
 
 ## Color Themes
 

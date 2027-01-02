@@ -177,6 +177,8 @@ export type EditorCommand =
   /** Distances from where things go by themselves, in tenths of a unit of the scene. */
   | { action: "Arrange"; moves: { element: LayoutElement; dx: number; dy: number }[]; goes_on: boolean }
   | { action: "ResetArrangement" }
+  /** Shows the parts with these staves and hides the others. */
+  | { action: "ShowParts"; staves: number[] }
   | { action: "EditSetup"; change: SetupChange }
   | { action: "Undo" }
   | { action: "Redo" }
@@ -386,6 +388,8 @@ export interface PrintOptions {
 export interface Part {
   name: string;
   staves: number[];
+  /** Whether it is on the page; see `shown_parts.rs`. */
+  shown: boolean;
 }
 
 export interface StatusSnapshot {
@@ -440,6 +444,9 @@ export interface StatusSnapshot {
   context: InputContext;
   /** Whether anything on the page was moved by hand. */
   arranged: boolean;
+  /** How many parts the score has, and how many of them are on the page. */
+  parts: number;
+  parts_shown: number;
   dirty: boolean;
   can_undo: boolean;
   can_redo: boolean;
