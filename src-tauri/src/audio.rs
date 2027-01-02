@@ -32,6 +32,11 @@ const VOLUME_GLIDE: f32 = 0.002;
 const KEPT_SOUNDS: usize = 16;
 const RENDER_CHUNK: usize = 512;
 const MICROS_BITS: u32 = 40;
+/// How often to check, while playing, that the sound still goes to the right device.
+const DEVICE_CHECK: Duration = Duration::from_millis(300);
+/// Checks in a row without a usable device before playback ends. Windows needs a moment to settle
+/// on another device after one is unplugged.
+const DEVICE_ATTEMPTS: u32 = 10;
 
 /// Playback state shared with the audio callback.
 ///
@@ -94,8 +99,7 @@ impl PlaybackStatus {
     pub fn seconds(&self) -> Option<f64> {
         let requested = self.requested.load(Ordering::Acquire);
         let session = requested >> MICROS_BITS;
-        let stopped = self.finished.load(Ordering::Acquire) >= session;
-        if stopped || self.device_lost.load(Ordering::Acquire) {
+        if self.finished.load(Ordering::Acquire) >= session {
             return None;
         }
         let position = self.position.load(Ordering::Acquire);
@@ -433,7 +437,11 @@ impl AudioEngine {
 }
 
 struct Output {
-    _stream: cpal::Stream,
+    _stream: Option<cpal::Stream>,
+    /// The device it plays on, if another one being chosen in the system has to be noticed here.
+    device: Option<cpal::DeviceId>,
+    /// The latest session it was told to play.
+    session: u32,
     player: rtrb::Producer<PlayerCommand>,
     retired: rtrb::Consumer<Box<Synthesizer>>,
     sample_rate: u32,
@@ -518,8 +526,13 @@ fn new_synth(font: &Arc<SoundFont>, sample_rate: u32) -> Result<Box<Synthesizer>
     Ok(Box::new(synth))
 }
 
+/// Opens the device; replaced in tests, which have none.
+type OpenOutput =
+    fn(&Arc<SoundFont>, Arc<Vec<bool>>, &Arc<PlaybackStatus>) -> Result<Output, String>;
+
 /// Everything the control thread owns.
 struct Controller {
+    open: OpenOutput,
     sounds: Result<Sounds, String>,
     output: Option<Output>,
     status: Arc<PlaybackStatus>,
@@ -530,12 +543,29 @@ struct Controller {
     // Kept here until the callback has let go, so it never frees memory itself.
     timelines: Vec<Arc<Timeline>>,
     old_silent: Vec<Arc<Vec<bool>>>,
+    /// Failed attempts in a row to carry on playing on another device.
+    failed_moves: u32,
 }
 
 impl Controller {
+    fn new(sounds: Result<Sounds, String>, status: Arc<PlaybackStatus>, open: OpenOutput) -> Self {
+        Self {
+            open,
+            sounds,
+            output: None,
+            status,
+            score_channels: Vec::new(),
+            silent: Arc::default(),
+            session: 0,
+            timelines: Vec::new(),
+            old_silent: Vec::new(),
+            failed_moves: 0,
+        }
+    }
+
     /// Opens the device if needed and makes sure it can play `channels`.
     fn ready(&mut self, channels: &[ChannelSetup]) -> Result<(), String> {
-        if self.status.device_lost.load(Ordering::Acquire) {
+        if self.must_reopen() {
             self.output = None;
         }
         let sounds = self.sounds.as_mut().map_err(|e| e.clone())?;
@@ -545,7 +575,7 @@ impl Controller {
         match &mut self.output {
             None => {
                 let silent = Arc::clone(&self.silent);
-                self.output = Some(open_output(sounds.font(), silent, &self.status)?);
+                self.output = Some((self.open)(sounds.font(), silent, &self.status)?);
             }
             Some(output) if replaced => {
                 while output.retired.pop().is_ok() {}
@@ -557,25 +587,76 @@ impl Controller {
         Ok(())
     }
 
+    /// Whether the device is gone, or another one was chosen in the system.
+    fn must_reopen(&self) -> bool {
+        let Some(output) = &self.output else {
+            return false;
+        };
+        self.status.device_lost.load(Ordering::Acquire)
+            || (output.device.is_some() && output.device != default_device_id())
+    }
+
+    /// Carries on playing where it was if the sound has to go to another device.
+    fn follow_device(&mut self) {
+        let interrupted = match &self.output {
+            Some(output) => output.session != self.session || self.must_reopen(),
+            None => true,
+        };
+        let Some(seconds) = self.status.seconds().filter(|_| interrupted) else {
+            return;
+        };
+        match self.resume(seconds) {
+            Ok(()) => self.failed_moves = 0,
+            Err(_) => {
+                self.failed_moves += 1;
+                if self.failed_moves >= DEVICE_ATTEMPTS {
+                    self.status.finish(self.session);
+                }
+            }
+        }
+    }
+
+    fn resume(&mut self, start: f64) -> Result<(), String> {
+        self.ready(&[])?;
+        let mut timeline = Arc::clone(self.timelines.last().ok_or("Nothing was playing")?);
+        // Instruments may have been changed since it started.
+        if timeline.channels != self.score_channels {
+            Arc::make_mut(&mut timeline).channels = self.score_channels.clone();
+            self.timelines.push(Arc::clone(&timeline));
+        }
+        self.start(timeline, start)
+    }
+
     fn play(&mut self, timeline: Arc<Timeline>, start: f64) -> Result<(), String> {
         self.score_channels = timeline.channels.clone();
         self.ready(&[])?;
         self.session += 1;
+        self.failed_moves = 0;
         self.timelines.push(Arc::clone(&timeline));
         self.status
             .requested
             .store(pack(self.session, start), Ordering::Release);
-        send(
-            &mut self.output,
-            PlayerCommand::Play {
-                timeline,
-                start,
-                session: self.session,
-            },
-        )
+        self.start(timeline, start)
+    }
+
+    /// Has the audio callback play the current session from `start`.
+    fn start(&mut self, timeline: Arc<Timeline>, start: f64) -> Result<(), String> {
+        let session = self.session;
+        let command = PlayerCommand::Play {
+            timeline,
+            start,
+            session,
+        };
+        send(&mut self.output, command)?;
+        if let Some(output) = &mut self.output {
+            output.session = session;
+        }
+        Ok(())
     }
 
     fn handle(&mut self, request: Control) {
+        // The latest one may have to be continued on another device.
+        let _latest = self.timelines.last().cloned();
         self.timelines.retain(|t| Arc::strong_count(t) > 1);
         self.old_silent.retain(|s| Arc::strong_count(s) > 1);
         match request {
@@ -624,21 +705,22 @@ fn control_loop(
     status: Arc<PlaybackStatus>,
     custom_font: Option<PathBuf>,
 ) {
-    let mut controller = Controller {
-        sounds: Sounds::load(custom_font.as_deref()),
-        output: None,
-        status,
-        score_channels: Vec::new(),
-        silent: Arc::default(),
-        session: 0,
-        timelines: Vec::new(),
-        old_silent: Vec::new(),
-    };
+    let sounds = Sounds::load(custom_font.as_deref());
+    let mut controller = Controller::new(sounds, status, open_output);
     // Open the device up front so the first note sounds without delay. Any failure is reported
     // when the user presses play.
     let _ = controller.ready(&[]);
-    while let Ok(request) = requests.recv() {
-        controller.handle(request);
+    loop {
+        if controller.status.seconds().is_none() {
+            let Ok(request) = requests.recv() else { return };
+            controller.handle(request);
+            continue;
+        }
+        match requests.recv_timeout(DEVICE_CHECK) {
+            Ok(request) => controller.handle(request),
+            Err(mpsc::RecvTimeoutError::Timeout) => controller.follow_device(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 
@@ -652,14 +734,35 @@ fn send(output: &mut Option<Output>, command: PlayerCommand) -> Result<(), Strin
     }
 }
 
+/// The device chosen in the system, and its id if `must_reopen` has to compare it.
+///
+/// On Windows this is the device itself and not cpal's "default device". That one is opened with
+/// `ActivateAudioInterfaceAsync`, which can fail with "Cannot change thread mode after it is set"
+/// after devices were switched: cpal's own listener for such changes seems to initialize COM in
+/// the wrong mode on a thread that Windows uses for opening devices, too. A device opened directly
+/// needs neither, but stays in use when another one is chosen, so that has to be checked here.
+#[cfg(windows)]
+fn output_device() -> Option<(cpal::Device, Option<cpal::DeviceId>)> {
+    let id = default_device_id()?;
+    let device = cpal::default_host().device_by_id(&id)?;
+    Some((device, Some(id)))
+}
+
+#[cfg(not(windows))]
+fn output_device() -> Option<(cpal::Device, Option<cpal::DeviceId>)> {
+    Some((cpal::default_host().default_output_device()?, None))
+}
+
+fn default_device_id() -> Option<cpal::DeviceId> {
+    cpal::default_host().default_output_device()?.id().ok()
+}
+
 fn open_output(
     font: &Arc<SoundFont>,
     silent: Arc<Vec<bool>>,
     status: &Arc<PlaybackStatus>,
 ) -> Result<Output, String> {
-    let device = cpal::default_host()
-        .default_output_device()
-        .ok_or("No audio output device was found")?;
+    let (device, id) = output_device().ok_or("No audio output device was found")?;
     let config = device
         .default_output_config()
         .map_err(|e| format!("Could not use the audio output device: {e}"))?;
@@ -684,7 +787,9 @@ fn open_output(
     .map_err(|e| format!("Could not start audio output: {e}"))?;
 
     Ok(Output {
-        _stream: stream,
+        _stream: Some(stream),
+        device: id,
+        session: 0,
         player: producer,
         retired,
         sample_rate,
@@ -884,6 +989,79 @@ mod tests {
         assert_eq!(status.seconds(), None);
         render(&mut p, 6.0);
         assert_eq!(rms(&render(&mut p, 0.1)), 0.0);
+    }
+
+    /// An output without a device. What is sent to it can't be heard, only counted.
+    fn open_nothing(
+        _: &Arc<SoundFont>,
+        _: Arc<Vec<bool>>,
+        status: &Arc<PlaybackStatus>,
+    ) -> Result<Output, String> {
+        status.device_lost.store(false, Ordering::Release);
+        Ok(Output {
+            _stream: None,
+            device: None,
+            session: 0,
+            player: rtrb::RingBuffer::new(64).0,
+            retired: rtrb::RingBuffer::new(64).1,
+            sample_rate: RATE,
+        })
+    }
+
+    fn playing_controller() -> Controller {
+        let status = Arc::new(PlaybackStatus::default());
+        let mut controller = Controller::new(Sounds::load(None), status, open_nothing);
+        let timeline = Arc::new(build_timeline(&score(&[0, 1, 2, 3])));
+        controller.play(timeline, 0.5).expect("plays");
+        controller.status.position.store(pack(1, 1.25), Ordering::Release);
+        controller
+    }
+
+    fn lose_device(controller: &Controller) {
+        controller.status.device_lost.store(true, Ordering::Release);
+    }
+
+    #[test]
+    fn carries_on_where_it_was_on_another_device() {
+        let mut controller = playing_controller();
+        lose_device(&controller);
+        assert_eq!(controller.status.seconds(), Some(1.25));
+        // Other requests may open the new device first.
+        controller.handle(Control::Prepare(controller.score_channels.clone()));
+        assert_eq!(controller.output.as_ref().unwrap().session, 0);
+        controller.follow_device();
+        assert_eq!(controller.output.as_ref().unwrap().session, 1);
+        assert_eq!(controller.status.seconds(), Some(1.25));
+    }
+
+    #[test]
+    fn waits_for_another_device_and_then_gives_up() {
+        let mut controller = playing_controller();
+        lose_device(&controller);
+        controller.open = |_, _, _| Err("none".into());
+        controller.follow_device();
+        controller.handle(Control::SetSilent(Vec::new()));
+        assert_eq!(controller.status.seconds(), Some(1.25));
+        controller.open = open_nothing;
+        controller.follow_device();
+        assert_eq!(controller.output.as_ref().unwrap().session, 1);
+
+        lose_device(&controller);
+        controller.open = |_, _, _| Err("none".into());
+        for _ in 0..DEVICE_ATTEMPTS {
+            controller.follow_device();
+        }
+        assert_eq!(controller.status.seconds(), None);
+    }
+
+    #[test]
+    fn stays_stopped_when_the_device_changes() {
+        let mut controller = playing_controller();
+        controller.handle(Control::Stop);
+        lose_device(&controller);
+        controller.follow_device();
+        assert_eq!(controller.status.seconds(), None);
+        assert!(controller.status.device_lost.load(Ordering::Acquire));
     }
 
     #[test]
