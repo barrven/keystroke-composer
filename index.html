@@ -306,6 +306,11 @@
         <span class="kc-menu-keys">V</span>
       </button>
       <div class="kc-menu-separator" role="separator"></div>
+      <button data-item="parts" class="kc-menu-item" type="button" role="menuitem" data-key="h">
+        <span>Show Parts…</span>
+        <span class="kc-menu-keys">I</span>
+      </button>
+      <div class="kc-menu-separator" role="separator"></div>
       <button data-item="arrange" class="kc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-key="a">
         <span>Adjust Layout</span>
         <span class="kc-menu-keys">Shift+V</span>
@@ -763,6 +768,14 @@
       </div>
     </form>
 
+    <!-- Which parts are on the page, run by src/parts.ts -->
+    <div id="panel-parts" class="kc-panel kc-parts" popover tabindex="-1" aria-labelledby="parts-title">
+      <strong id="parts-title">Show parts</strong>
+      <div id="parts-list" class="kc-parts-list"></div>
+      <button id="parts-all" class="kc-btn" type="button">Show All</button>
+      <p class="kc-hint">Hidden parts stay in the score and still play.</p>
+    </div>
+
     <!-- Ending panel, run by src/endings.ts -->
     <div id="panel-ending" class="kc-panel" popover tabindex="-1" aria-label="Ending">
       <form id="ending-form" class="kc-panel-row">
@@ -1059,6 +1072,7 @@
     <!-- Shortcuts for what the keys act on, filled in by src/hints.ts -->
     <footer id="statusbar" class="kc-statusbar" aria-label="Keyboard shortcuts">
       <strong id="hint-context" class="kc-hint-context" role="status"></strong>
+      <button id="parts-shown" class="kc-parts-shown hidden" type="button" title="Choose which parts show (I)"></button>
       <div id="hint-keys" class="kc-hint-keys"></div>
       <div id="hint-always" class="kc-hint-always"></div>
     </footer>

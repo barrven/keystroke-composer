@@ -21,6 +21,8 @@ export type KeyAction =
   | { kind: "view"; pages?: boolean }
   /** Starts or ends adjusting the layout of the pages. */
   | { kind: "arrange" }
+  /** Opens the panel that chooses which parts show. */
+  | { kind: "parts" }
   | { kind: "barWarnings" }
   | { kind: "barNumbers"; interval: number }
   | { kind: "zoom"; to: ZoomChange }
@@ -261,6 +263,9 @@ export function mapKeyEvent(e: KeyboardEvent): KeyAction | null {
     case "v":
     case "V":
       return { kind: e.shiftKey ? "arrange" : "view" };
+    case "i":
+    case "I":
+      return { kind: "parts" };
     case "7":
       return { kind: "editor", cmd: { action: "ToggleAccidental", accidental: "Sharp" } };
     case "8":

@@ -65,6 +65,8 @@ export function createPrintPanel(host: PrintHost): PrintPanel {
   const summary = byId("print-summary");
   /** Counts the summaries asked for, so that a slow one can't replace a newer one. */
   let asked = 0;
+  /** Whether the part was chosen here, because others are hidden on the page. */
+  let follows = false;
 
   staff.replaceChildren(
     ...STAFF_SIZES.map(({ mm, note }) => new Option(`${mm} mm${note ? ` (${note})` : ""}`, String(mm))),
@@ -80,16 +82,25 @@ export function createPrintPanel(host: PrintHost): PrintPanel {
     };
   }
 
-  /** Lists the parts, keeping the chosen one if the score still has it. */
+  /**
+   * Lists the parts. With some of them hidden on the page, starts with what shows, and otherwise
+   * keeps the chosen one if the score still has it.
+   */
   async function open(target: PrintTarget): Promise<void> {
     const parts = await getParts();
-    const chosen = part.selectedOptions[0]?.text;
+    const shown = parts.filter((p) => p.shown);
+    const hides = shown.length < parts.length;
+    const chosen = follows ? undefined : part.selectedOptions[0]?.text;
+    follows = hides;
     part.replaceChildren(
       new Option("Full score", "[]"),
+      ...(hides && shown.length > 1 ? [new Option("Parts on the page", JSON.stringify(shown.flatMap((p) => p.staves)))] : []),
       // A score with one part has nothing to choose.
       ...(parts.length > 1 ? parts : []).map((p) => new Option(p.name, JSON.stringify(p.staves))),
     );
-    part.selectedIndex = Math.max(0, [...part.options].findIndex((o) => o.text === chosen));
+    const wanted = JSON.stringify(shown.flatMap((p) => p.staves));
+    const starts = (o: HTMLOptionElement) => (hides ? o.value === wanted : o.text === chosen);
+    part.selectedIndex = Math.max(0, [...part.options].findIndex(starts));
     for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-print]")) {
       button.classList.toggle("primary", button.dataset.print === target);
     }

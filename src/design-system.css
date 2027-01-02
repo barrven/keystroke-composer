@@ -1478,6 +1478,53 @@ button.kc-readout:focus-visible {
   color: var(--kc-accent);
 }
 
+/* ---------- Parts on the page ---------- */
+.kc-parts {
+  min-width: 220px;
+  max-width: 340px;
+}
+.kc-parts-list {
+  justify-self: stretch;
+  max-height: 50vh;
+  overflow: auto;
+  display: grid;
+  gap: 2px;
+}
+.kc-parts-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.kc-parts-list label {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kc-parts-list label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kc-parts-list .kc-btn {
+  padding: 2px 8px;
+}
+.kc-parts-shown {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--kc-accent);
+  border-radius: var(--kc-radius-pill);
+  background: transparent;
+  color: var(--kc-accent);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 /* A staff is muted or solo */
 :is(.kc-menubar-item, .kc-menu-item).lit {
   color: var(--kc-accent);

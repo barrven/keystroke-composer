@@ -21,7 +21,7 @@ use crate::hairpins::is_played;
 use crate::layout::{draw_music, item_span, DrawPrimitive, Labeled, NameLabel, SystemSlice, GROUP_SIGN_ROOM, STAFF_LINE_SPACING};
 use crate::lyrics::StaffRows;
 use crate::model::{BarlineType, Score, Staff, StaffItem, StaffJoin};
-use crate::parts::{extract, list_parts, part_name};
+use crate::parts::{extract, list_parts, part_name, select};
 use crate::spacing::system_item_xs;
 use crate::texts::DrawnText;
 use crate::staff_groups;
@@ -180,13 +180,18 @@ pub fn print_pages(
     if options.staves.is_empty() {
         return Ok((paginate(score, title, None, options), None));
     }
-    let part = list_parts(score)
-        .into_iter()
-        .find(|p| p.staves == options.staves)
-        .ok_or("That part is no longer in the score")?;
+    let parts = list_parts(score);
+    let Some(part) = parts.iter().find(|p| p.staves == options.staves) else {
+        let chosen = parts.iter().filter(|p| p.staves.iter().all(|s| options.staves.contains(s)));
+        if chosen.flat_map(|p| &p.staves).ne(&options.staves) {
+            return Err("That part is no longer in the score".to_string());
+        }
+        // Several parts together look like the page does with only them on it.
+        return Ok((paginate(&select(score, &options.staves).score, title, None, options), None));
+    };
     let staves = extract(score, &part.staves);
     let layout = paginate(&staves, title, Some(&part.name), options);
-    Ok((layout, Some(part.name)))
+    Ok((layout, Some(part.name.clone())))
 }
 
 fn paginate(

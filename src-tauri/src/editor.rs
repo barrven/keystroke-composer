@@ -23,7 +23,7 @@ use crate::recovery::UnsavedWork;
 use crate::rehearsal;
 use crate::selected_notes::Interval;
 use crate::score_setup::{self, SetupChange};
-use crate::selection::{music_start, opening_end, staff_above, staff_below, Clip, Extent, Selection};
+use crate::selection::{music_start, opening_end, Clip, Extent, Selection};
 use crate::settings::NewScore;
 use crate::signatures::{self, SignatureChange};
 use crate::texts;
@@ -110,6 +110,9 @@ pub struct StatusSnapshot {
     pub context: InputContext,
     /// Whether anything on the page was moved by hand.
     pub arranged: bool,
+    /// How many parts the score has, and how many of them are on the page.
+    pub parts: usize,
+    pub parts_shown: usize,
     pub dirty: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -229,6 +232,8 @@ pub enum EditorCommand {
     Arrange { moves: Vec<ElementMove>, goes_on: bool },
     /// Puts everything that was moved back where it goes by itself.
     ResetArrangement,
+    /// Shows the parts with these staves on the page and hides the others; see `shown_parts.rs`.
+    ShowParts { staves: Vec<usize> },
     /// Title, composer, and which staves there are.
     EditSetup { change: SetupChange },
     Undo,
@@ -309,6 +314,8 @@ pub struct EditorState {
     /// Rests for several bars whose bars show because the cursor went into them, by the tick they
     /// start at. See `multi_rests.rs`.
     pub(crate) open_rests: Vec<u32>,
+    /// Ids of the staves that aren't on the page. See `shown_parts.rs`.
+    pub(crate) hidden_staves: Vec<u32>,
     /// The duration to go back to when grace notes are switched on or off.
     other_duration: Duration,
     pub dirty: bool,
@@ -354,6 +361,7 @@ impl EditorState {
             lyric_verse: None,
             on_sign: false,
             open_rests: Vec::new(),
+            hidden_staves: Vec::new(),
             other_duration: Duration { base: DurationBase::Eighth, ..Duration::default() },
             dirty: false,
             file_path: None,
@@ -383,6 +391,7 @@ impl EditorState {
         self.lyric_verse = None;
         self.on_sign = false;
         self.open_rests.clear();
+        self.hidden_staves.clear();
         self.leave_signs();
         self.dirty = false;
         self.file_path = file_path;
@@ -406,6 +415,7 @@ impl EditorState {
             lyric_verse: self.lyric_verse,
             on_sign: self.on_sign,
             open_rests: self.open_rests.clone(),
+            hidden_staves: Vec::new(),
             staff_ids: self.staff_ids.clone(),
             next_staff_id: self.next_staff_id,
             bar_number_interval: self.bar_number_interval,
@@ -483,6 +493,7 @@ impl EditorState {
             false => Voice::Top,
         };
         let beams = self.beam_status();
+        let parts = self.shown_parts();
         StatusSnapshot {
             staff_index: self.cursor.staff_index,
             staff_name: staff.name.clone(),
@@ -523,6 +534,8 @@ impl EditorState {
             has_selection: self.selection.as_ref().is_some_and(|s| !s.is_empty()),
             context: self.input_context(),
             arranged: arrange::is_arranged(&self.score),
+            parts: parts.len(),
+            parts_shown: parts.iter().filter(|p| p.shown).count(),
             dirty: self.dirty,
             can_undo: !self.undo_stack.is_empty(),
             can_redo: !self.redo_stack.is_empty(),
@@ -569,6 +582,7 @@ impl EditorState {
         if let Some(followed) = followed {
             followed.follow(self);
         }
+        self.settle_on_shown(&cmd);
         // A selection can end between two signs.
         if self.selection.is_none() {
             self.leave_signs();
@@ -577,7 +591,7 @@ impl EditorState {
     }
 
     pub(crate) fn run(&mut self, cmd: EditorCommand) {
-        if self.run_in_view(&cmd) {
+        if self.run_in_shown(&cmd) || self.run_in_view(&cmd) {
             return;
         }
         self.notice = None;
@@ -641,13 +655,13 @@ impl EditorState {
                 self.cursor.item_index = self.score.staves[self.cursor.staff_index].items.len();
             }
             EditorCommand::StaffUp => {
-                if let Some(staff) = staff_above(&self.score.staves, self.cursor.staff_index) {
+                if let Some(staff) = self.staff_beside(true) {
                     self.cursor.staff_index = staff;
                     self.clamp_item_index();
                 }
             }
             EditorCommand::StaffDown => {
-                if let Some(staff) = staff_below(&self.score.staves, self.cursor.staff_index) {
+                if let Some(staff) = self.staff_beside(false) {
                     self.cursor.staff_index = staff;
                     self.clamp_item_index();
                 }
@@ -988,6 +1002,7 @@ impl EditorState {
             }
             EditorCommand::Arrange { moves, goes_on } => self.arrange(&moves, goes_on),
             EditorCommand::ResetArrangement => self.reset_arrangement(),
+            EditorCommand::ShowParts { staves } => self.show_parts(&staves),
             EditorCommand::NewScore => {
                 self.load_score(self.new_score.score(), None);
             }

@@ -1,4 +1,4 @@
-//! Taking single parts out of a score, to print them on their own.
+//! Taking parts out of a score, to print them on their own or to show only them.
 
 use std::collections::BTreeMap;
 
@@ -8,11 +8,13 @@ use crate::arrange;
 use crate::beaming::item_ticks;
 use crate::endings::endings_to_follow;
 use crate::hairpins::is_played;
+use crate::line_breaks;
 use crate::editor::Cursor;
 use crate::jumps::marks_missing;
 use crate::rehearsal;
 use crate::model::{Score, Staff, StaffItem, StaffJoin, TempoMark};
-use crate::voices::shares_staff;
+use crate::staff_groups;
+use crate::voices::{groups, shares_staff};
 
 /// The staves one player reads from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -89,35 +91,7 @@ fn is_unnamed(name: &str) -> bool {
 /// the others. Its staves have no names: the name of the part is printed at the top of the page.
 pub fn extract(score: &Score, indices: &[usize]) -> Score {
     let mut staves: Vec<Staff> = indices.iter().map(|&i| score.staves[i].clone()).collect();
-    if let Some((first, others)) = staves.split_first_mut() {
-        let has_ending = |s: &Staff| s.items.iter().any(|i| matches!(i, StaffItem::Ending(_)));
-        if !has_ending(first) && !others.iter().any(has_ending) {
-            let endings = &endings_to_follow(&score.staves)[indices[0]];
-            for (&at, &passes) in endings.iter().rev() {
-                first.items.insert(at, StaffItem::Ending(passes));
-            }
-        }
-
-        let known: Vec<Staff> = [&*first].into_iter().chain(&*others).cloned().collect();
-        for (at, mark) in marks_missing(&first.items, &known, &score.staves).into_iter().rev() {
-            first.items.insert(at, StaffItem::Flow(mark));
-        }
-
-        let mut tempos = BTreeMap::new();
-        for staff in &score.staves {
-            tempos.extend(tempo_marks(staff));
-        }
-        for staff in [&*first].into_iter().chain(&*others) {
-            for (tick, _) in tempo_marks(staff) {
-                tempos.remove(&tick);
-            }
-        }
-        for (tick, mark) in tempos {
-            if let Some(at) = place_for_mark(&first.items, tick) {
-                first.items.insert(at, StaffItem::Tempo(mark));
-            }
-        }
-    }
+    take_shared_marks(score, indices, &mut staves);
     let marks = rehearsal::of(score);
     let is_whole_score = indices.len() == score.staves.len();
     for staff in &mut staves {
@@ -137,6 +111,112 @@ pub fn extract(score: &Score, indices: &[usize]) -> Score {
     arrange::clear(&mut part);
     rehearsal::set(&mut part, &mut Cursor::default(), &marks);
     part
+}
+
+/// Gives the first of some staves of a score the endings, tempo marks and marks such as D.C. that
+/// are only on the others, as they hold for all. Returns where each of its items, and its end, was
+/// before; one that was added has the place of what comes after it.
+fn take_shared_marks(score: &Score, indices: &[usize], staves: &mut [Staff]) -> Vec<usize> {
+    let Some((first, others)) = staves.split_first_mut() else { return Vec::new() };
+    let mut origin: Vec<usize> = (0..=first.items.len()).collect();
+    let mut add = |items: &mut Vec<StaffItem>, at: usize, item: StaffItem| {
+        items.insert(at, item);
+        origin.insert(at, origin[at]);
+    };
+    let has_ending = |s: &Staff| s.items.iter().any(|i| matches!(i, StaffItem::Ending(_)));
+    if !has_ending(first) && !others.iter().any(has_ending) {
+        let endings = &endings_to_follow(&score.staves)[indices[0]];
+        for (&at, &passes) in endings.iter().rev() {
+            add(&mut first.items, at, StaffItem::Ending(passes));
+        }
+    }
+
+    let known: Vec<Staff> = [&*first].into_iter().chain(&*others).cloned().collect();
+    for (at, mark) in marks_missing(&first.items, &known, &score.staves).into_iter().rev() {
+        add(&mut first.items, at, StaffItem::Flow(mark));
+    }
+
+    let mut tempos = BTreeMap::new();
+    for staff in &score.staves {
+        tempos.extend(tempo_marks(staff));
+    }
+    for staff in [&*first].into_iter().chain(&*others) {
+        for (tick, _) in tempo_marks(staff) {
+            tempos.remove(&tick);
+        }
+    }
+    for (tick, mark) in tempos {
+        if let Some(at) = place_for_mark(&first.items, tick) {
+            add(&mut first.items, at, StaffItem::Tempo(mark));
+        }
+    }
+    origin
+}
+
+/// Some staves of a score as they are on the page when the others are hidden.
+pub(crate) struct Selected {
+    pub score: Score,
+    /// Which staves of the whole score these are, in order.
+    pub staves: Vec<usize>,
+    /// For each of them the index in the whole score of every item, and of the end. Marks taken
+    /// over from other staves have that of what comes after them.
+    indices: Vec<Vec<usize>>,
+}
+
+impl Selected {
+    /// From a place in `score` to the one in the whole score.
+    pub fn in_score(&self, staff: usize, index: usize) -> (usize, usize) {
+        let indices = &self.indices[staff];
+        (self.staves[staff], indices[index.min(indices.len() - 1)])
+    }
+
+    /// The other way around; `None` on a staff that isn't there.
+    pub fn in_copy(&self, staff: usize, index: usize) -> Option<(usize, usize)> {
+        let copy = self.staves.iter().position(|&s| s == staff)?;
+        Some((copy, self.indices[copy].partition_point(|&i| i <= index).saturating_sub(1)))
+    }
+
+    /// Whether an item was taken over from another staff.
+    pub fn is_added(&self, staff: usize, index: usize) -> bool {
+        matches!(self.indices[staff].get(index..index + 2), Some([a, b]) if a == b)
+    }
+
+    fn add(&mut self, (staff, at): (usize, usize), item: StaffItem) {
+        self.score.staves[staff].items.insert(at, item);
+        let index = self.indices[staff][at];
+        self.indices[staff].insert(at, index);
+    }
+}
+
+/// The score with only these staves, which must exist, be in order, and have all their voices.
+/// Unlike a part from `extract`, it keeps the names of the staves and the line breaks.
+pub(crate) fn select(score: &Score, indices: &[usize]) -> Selected {
+    let mut staves: Vec<Staff> = indices.iter().map(|&i| score.staves[i].clone()).collect();
+    let first = take_shared_marks(score, indices, &mut staves);
+    let others = staves.iter().skip(1).map(|s| (0..=s.items.len()).collect());
+    let origins = std::iter::once(first).chain(others).collect();
+
+    let rows = groups(&score.staves).into_iter().enumerate();
+    let rows: Vec<usize> = rows.filter(|(_, g)| indices.contains(&g.start)).map(|(row, _)| row).collect();
+    let joins = staff_groups::reordered(&staff_groups::joins(&score.staves), &rows);
+    staff_groups::set_joins(&mut staves, &joins);
+
+    let mut copy = Score { metadata: score.metadata.clone(), staves, tempo_map: score.tempo_map.clone() };
+    // The lines are others, so what was moved in the full score doesn't fit them.
+    arrange::clear(&mut copy);
+    let (marks, breaks) = (rehearsal::of(&copy), line_breaks::of(&copy));
+    let mut selected = Selected { score: copy, staves: indices.to_vec(), indices: origins };
+    for (bar, label) in rehearsal::of(score).into_iter().filter(|(bar, _)| !marks.contains_key(bar)) {
+        if let Some(place) = rehearsal::place(&selected.score.staves, bar) {
+            selected.add(place, StaffItem::Rehearsal(label));
+        }
+    }
+    for count in line_breaks::of(score).difference(&breaks) {
+        if let Some(place) = line_breaks::place(&selected.score.staves, *count) {
+            selected.add(place, StaffItem::LineBreak);
+        }
+    }
+    selected
 }
 
 /// Every tempo mark with the time it stands at.

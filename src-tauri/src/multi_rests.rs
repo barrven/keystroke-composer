@@ -21,7 +21,7 @@ use crate::editor::{Cursor, EditorCommand, EditorState};
 use crate::hairpins::{item_before, skip_marks, takes_no_place};
 use crate::layout::{build_playhead, LayoutScene, Labeled, NameLabel, PlayheadTrack};
 use crate::model::{BarlineType, Duration, DurationBase, Score, Staff, StaffItem};
-use crate::playback::build_timeline;
+use crate::playback::Timeline;
 use crate::rehearsal;
 use crate::selection::Extent;
 use crate::voices::{group, shares_staff};
@@ -226,7 +226,7 @@ fn is_inside(rest: &MultiRest, staff: usize, index: usize) -> bool {
 }
 
 /// Commands that go by places on the page, or for which such a rest is a single bar.
-fn goes_by_view(cmd: &EditorCommand) -> bool {
+pub(crate) fn goes_by_view(cmd: &EditorCommand) -> bool {
     use EditorCommand::*;
     goes_by_point(cmd)
         || matches!(
@@ -235,7 +235,7 @@ fn goes_by_view(cmd: &EditorCommand) -> bool {
         )
 }
 
-fn goes_by_point(cmd: &EditorCommand) -> bool {
+pub(crate) fn goes_by_point(cmd: &EditorCommand) -> bool {
     use EditorCommand::*;
     matches!(cmd, PointAt { .. } | HighlightAt { .. } | SelectArea { .. } | EditLyricAt { .. })
 }
@@ -251,6 +251,11 @@ impl EditorState {
     /// The mouse leaves them as they are, or the page would move away under it.
     pub(crate) fn update_open_rests(&mut self, after: &EditorCommand) {
         if goes_by_point(after) {
+            return;
+        }
+        if let Some((mut view, _)) = self.shown_view() {
+            view.update_open_rests(after);
+            self.open_rests = view.open_rests;
             return;
         }
         let mut places = vec![(self.cursor.staff_index, self.cursor.item_index)];
@@ -278,7 +283,7 @@ impl EditorState {
             item_index: kept.in_copy(self.cursor.staff_index, self.cursor.item_index),
             ..self.cursor
         };
-        let selection = self.selection.as_ref().map(|s| s.moved(|staff, i| kept.in_copy(staff, i)));
+        let selection = self.selection.as_ref().and_then(|s| s.mapped(|staff, i| Some((staff, kept.in_copy(staff, i)))));
         Some((self.with_score(score, cursor, selection), kept))
     }
 
@@ -289,7 +294,7 @@ impl EditorState {
         }
         let Some((mut view, kept)) = self.view() else { return false };
         view.run(cmd.clone());
-        let selection = view.selection.take().map(|s| s.moved(|staff, i| kept.in_score(staff, i)));
+        let selection = view.selection.take().and_then(|s| s.mapped(|staff, i| Some((staff, kept.in_score(staff, i)))));
         let cursor = Cursor {
             item_index: kept.in_score(view.cursor.staff_index, view.cursor.item_index),
             ..view.cursor
@@ -302,6 +307,11 @@ impl EditorState {
     /// items from its first bar to its last. Right after the barline, that goes with it, so that
     /// `Backspace` takes back what `InsertBarRests` entered.
     pub(crate) fn rest_beside_cursor(&self, after: bool) -> Option<Range<usize>> {
+        if let Some((view, shown)) = self.shown_view() {
+            let bars = view.rest_beside_cursor(after)?;
+            let in_score = |index| shown.in_score(view.cursor.staff_index, index).1;
+            return Some(in_score(bars.start)..in_score(bars.end - 1) + 1);
+        }
         let staff = self.cursor.staff_index;
         let items = &self.score.staves[staff].items;
         let index = match after {
@@ -345,13 +355,13 @@ impl EditorState {
         scene
     }
 
-    /// The playheads for the page as it is now. They go along a rest one bar after the other.
-    pub fn playhead(&self) -> Vec<PlayheadTrack> {
+    /// The playheads for a page with all staves. They go along a rest one bar after the other.
+    pub(crate) fn playhead_along(&self, timeline: &Timeline) -> Vec<PlayheadTrack> {
         let rests = self.closed_rests();
         let (staves, kept) = collapse_rests(&self.score.staves, &rests);
         let score = Score { staves, ..self.score.clone() };
         let view = self.with_score(score, self.cursor, None);
-        build_playhead(&view.score, &view.page_map(), &build_timeline(&self.score), |staff, index| {
+        build_playhead(&view.score, &view.page_map(), timeline, |staff, index| {
             let inside = |r: &&MultiRest| r.rests[staff].is_some_and(|(a, b)| (a..=b).contains(&index));
             match rests.iter().find(inside).and_then(|r| Some((r.bars, r.rests[staff]?.0))) {
                 // A rest and a barline for every bar
